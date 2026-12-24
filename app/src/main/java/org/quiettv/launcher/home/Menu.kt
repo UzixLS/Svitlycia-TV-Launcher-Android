@@ -1,13 +1,13 @@
 package org.quiettv.launcher.home
 
+import android.app.Activity
 import android.content.Intent
-import android.net.Uri
 import androidx.core.net.toUri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -38,11 +38,13 @@ fun MenuPanel(
         model.update(value)
         onMenu(menu.parent, menu.name)
     }
-    val photo = rememberLauncherForActivityResult(OpenDocument()) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            if (wallpaper.set(uri)) {
-                choose(model.prefs.copy(backdrop = Backdrop.PHOTO, photoToken = System.currentTimeMillis()))
-            } else fail(R.string.bg_fail)
+    val photo = rememberLauncherForActivityResult(StartActivityForResult()) { result ->
+        when (result.resultCode) {
+            Activity.RESULT_OK -> choose(
+                model.prefs.copy(backdrop = Backdrop.PHOTO, photoToken = System.currentTimeMillis())
+            )
+            Activity.RESULT_CANCELED -> Unit
+            else -> fail(R.string.bg_fail)
         }
     }
     val modes = listOf(R.string.theme_auto, R.string.theme_light, R.string.theme_dark)
@@ -89,7 +91,9 @@ fun MenuPanel(
             Menu.BACKGROUND -> Backdrop.entries.forEach { bg ->
                 add(Choice(bg.name, t(backgrounds[bg.ordinal]), tick = p.backdrop == bg) {
                     if (bg == Backdrop.PHOTO) {
-                        runCatching { photo.launch(arrayOf("image/*")) }.onFailure { fail() }
+                        runCatching {
+                            photo.launch(Intent(owner, WallpaperImportActivity::class.java))
+                        }.onFailure { fail() }
                     } else {
                         if (p.backdrop == Backdrop.PHOTO) scope.launch { wallpaper.remove() }
                         choose(p.copy(backdrop = bg, photoToken = 0))

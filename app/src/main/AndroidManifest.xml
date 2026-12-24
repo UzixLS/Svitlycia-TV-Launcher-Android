@@ -43,6 +43,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity
+            android:name=".data.WallpaperImportActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
+            android:configChanges="uiMode|screenSize|keyboard|keyboardHidden|navigation|orientation"/>
         <service android:name=".data.SessionListener"
             android:label="@string/session_label"
             android:exported="true"

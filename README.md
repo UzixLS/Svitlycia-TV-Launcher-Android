@@ -11,7 +11,9 @@ QuietTV is a remote-first Android TV home screen and an ordinary TV app. It list
 3. Pick a file with the D-pad and OK. The top bar opens the app drawer, the TV notification panel when supported, and settings. The menu key is a shortcut to settings.
 4. Optionally select QuietTV as your Home app in Android settings. Availability depends on firmware. Installing the APK does not select a default or disable the previous launcher. You can switch back in the same system settings.
 
-The settings cover system, light and dark themes, background colors or a picture, font size, Russian, Ukrainian and English, filters, visible drives, list or tile view, and external media controls. A chosen background is scaled and saved privately so it remains usable after the source drive is removed. The optional controls for other players require notification access granted in Android settings. QuietTV observes media sessions and does not read or retain notification text.
+The settings cover system, light and dark themes, background colors or a picture, font size, Russian, Ukrainian and English, filters, visible drives, list or tile view, and external media controls. A chosen background is scaled and saved privately so it remains usable after the source drive is removed. A separate import activity finishes after reading the picture, releasing the system picker's temporary access to the original. Choosing a color or the default theme background removes the private copy.
+
+The optional controls for other players require notification access granted in Android settings. QuietTV observes media sessions and does not read or retain notification text.
 
 ## Remote
 
