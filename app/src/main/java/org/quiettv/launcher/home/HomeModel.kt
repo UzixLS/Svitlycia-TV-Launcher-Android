@@ -1,0 +1,107 @@
+package org.quiettv.launcher.home
+
+import android.Manifest.permission.*
+import android.app.Application
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.quiettv.launcher.data.*
+import org.quiettv.launcher.prefs.PreferenceStore
+import org.quiettv.launcher.prefs.Preferences
+
+fun requiredMediaPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(READ_MEDIA_AUDIO, READ_MEDIA_VIDEO, READ_MEDIA_IMAGES, READ_MEDIA_VISUAL_USER_SELECTED)
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(READ_MEDIA_AUDIO, READ_MEDIA_VIDEO, READ_MEDIA_IMAGES)
+    else -> arrayOf(READ_EXTERNAL_STORAGE)
+}
+
+enum class Access { NONE, PARTIAL, FULL }
+
+fun mediaAccess(context: Context): Access {
+    val permissions = requiredMediaPermissions()
+    val granted = permissions.filter { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    return when {
+        granted.isEmpty() -> Access.NONE
+        permissions.all { it in granted || it == READ_MEDIA_VISUAL_USER_SELECTED } -> Access.FULL
+        else -> Access.PARTIAL
+    }
+}
+
+class HomeModel(private val app: Application) : AndroidViewModel(app) {
+    private val store = PreferenceStore(app)
+    private val sources: List<CatalogSource> = listOf(UsbSource(app))
+    private val sessions = RemoteSessions(app)
+    private var scan: Job? = null
+    private var remoteJob: Job? = null
+
+    var prefs by mutableStateOf(store.read())
+        private set
+    var access by mutableStateOf(mediaAccess(app))
+        private set
+    var listenerAllowed by mutableStateOf(notificationAccess(app))
+        private set
+    var apps by mutableStateOf(emptyList<TvApp>())
+        private set
+    var volumes by mutableStateOf(emptyList<Volume>())
+        private set
+    var playing by mutableStateOf<NowPlaying?>(null)
+        private set
+    var homeRequest by mutableIntStateOf(0)
+        private set
+    var player by mutableStateOf<Playback?>(null)
+
+    init {
+        viewModelScope.launch {
+            DeviceApps(app).observe().flowOn(Dispatchers.IO).collect { apps = it }
+        }
+        reload()
+        watchPlayback()
+    }
+
+    fun home() {
+        player = null
+        homeRequest++
+    }
+
+    fun resume() {
+        val old = access
+        access = mediaAccess(app)
+        listenerAllowed = notificationAccess(app)
+        if (old != access || access == Access.PARTIAL) reload()
+        watchPlayback()
+    }
+
+    fun update(next: Preferences) {
+        val before = prefs
+        prefs = next
+        store.save(next)
+        if ((Kind.OTHER in next.types) != (Kind.OTHER in before.types)) reload()
+        if (next.remote != before.remote) watchPlayback()
+    }
+
+    fun reload() {
+        scan?.cancel()
+        scan = viewModelScope.launch {
+            val streams = sources.map { it.volumes(Kind.OTHER in prefs.types) }
+            combine(streams) { it.toList().flatten() }
+                .flowOn(Dispatchers.IO)
+                .collect { volumes = it }
+        }
+    }
+
+    private fun watchPlayback() {
+        remoteJob?.cancel()
+        if (!prefs.remote || !listenerAllowed) {
+            playing = null
+            return
+        }
+        remoteJob = viewModelScope.launch {
+            sessions.observe().catch { emit(null) }.collect { playing = it }
+        }
+    }
+}

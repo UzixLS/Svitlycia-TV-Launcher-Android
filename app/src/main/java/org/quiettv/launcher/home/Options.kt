@@ -1,0 +1,145 @@
+package org.quiettv.launcher.home
+
+import android.view.KeyEvent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import org.quiettv.launcher.data.TvApp
+
+class Choice(
+    val id: String,
+    val title: String,
+    val value: String = "",
+    val tick: Boolean? = null,
+    val app: TvApp? = null,
+    val next: Boolean = false,
+    val move: ((Int) -> Unit)? = null,
+    val apply: () -> Unit,
+)
+
+@Composable
+fun Options(title: String, options: List<Choice>, help: String, initial: String?) {
+    val ids = options.map { it.id }
+    val start = initial?.takeIf { it in ids }
+        ?: options.singleOrNull { it.tick == true }?.takeIf { it.app == null && it.move == null }?.id
+        ?: ids.firstOrNull()
+    var selected by remember { mutableStateOf(start) }
+    val current = selected?.takeIf { it in ids } ?: start
+    val index = ids.indexOf(current).coerceAtLeast(0)
+    val requester = remember { FocusRequester() }
+    val list = rememberLazyListState(index)
+    val density = LocalDensity.current
+    val height = 90.dp * density.fontScale
+    val pixels = with(density) { height.roundToPx() }.coerceAtLeast(1)
+    var viewport by remember { mutableIntStateOf(0) }
+    val page = (viewport / pixels).coerceAtLeast(1)
+
+    LaunchedEffect(Unit) { requester.requestFocus() }
+    LaunchedEffect(ids, current, page, viewport) {
+        if (current == null) return@LaunchedEffect
+        if (selected != current) selected = current
+        if (viewport == 0) return@LaunchedEffect
+        val top = list.firstVisibleItemIndex
+        when {
+            index < top || (index == top && list.firstVisibleItemScrollOffset > 0) ->
+                list.scrollToItem(index)
+            (index - top + 1) * pixels - list.firstVisibleItemScrollOffset > viewport ->
+                list.scrollToItem((index - page + 1).coerceAtLeast(0))
+        }
+    }
+
+    fun handle(key: KeyEvent): Boolean {
+        val down = key.action == KeyEvent.ACTION_DOWN
+        val at = ids.indexOf(selected).takeIf { it >= 0 } ?: index
+        val item = options.getOrNull(at)
+        fun step(amount: Int) {
+            if (down && ids.isNotEmpty()) selected = ids[(at + amount).coerceIn(ids.indices)]
+        }
+        when (key.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> step(-1)
+            KeyEvent.KEYCODE_DPAD_DOWN -> step(1)
+            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> step(-page)
+            KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> step(page)
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (down) item?.move?.invoke(-1)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) item?.move?.invoke(1)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_BUTTON_A -> if (down && key.repeatCount == 0) item?.apply?.invoke()
+            else -> return false
+        }
+        return true
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+        // A separate scrim consumes outside taps without intercepting the list's touch scroll.
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .68f)).pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+            }
+        })
+        Column(
+            Modifier.width(1240.dp).height(1080.dp).background(palette.panel)
+                .focusRequester(requester).onPreviewKeyEvent { handle(it.nativeKeyEvent) }
+                .focusable().padding(58.dp),
+        ) {
+            Label(title, 49, strong = true)
+            if (help.isNotBlank()) {
+                Spacer(Modifier.height(20.dp))
+                Label(help, 29, color = palette.secondary, lines = 6)
+            }
+            Spacer(Modifier.height(30.dp))
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewport = it.height },
+            ) {
+                items(options, key = { it.id }) { item ->
+                    val active = item.id == current
+                    val tint = if (active) palette.focusText else palette.text
+                    Row(
+                        Modifier.fillMaxWidth().height(height).target(active, {
+                            selected = item.id
+                            item.apply()
+                        }).padding(horizontal = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (item.app != null) {
+                            Image(item.app.icon.asImageBitmap(), null, Modifier.size(66.dp))
+                            Spacer(Modifier.width(24.dp))
+                        }
+                        Label(item.title, 34, Modifier.weight(1f), color = tint, strong = active)
+                        if (item.value.isNotBlank()) {
+                            Spacer(Modifier.width(20.dp))
+                            Label(
+                                item.value, 32, Modifier.widthIn(max = 470.dp),
+                                color = if (active) tint else palette.secondary,
+                            )
+                        }
+                        if (item.tick == true) {
+                            Spacer(Modifier.width(16.dp))
+                            Glyph(Icons.Rounded.Check, 46, if (active) tint else palette.accent)
+                        }
+                        if (item.next) Glyph(Icons.AutoMirrored.Rounded.KeyboardArrowRight, 46, tint)
+                    }
+                }
+            }
+        }
+    }
+}
