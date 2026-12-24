@@ -2,6 +2,8 @@
 
 QuietTV is a remote-first Android TV home screen and an ordinary TV app. It lists videos, photos and audio on connected removable storage. The file browser and player are built in. There are no thumbnail crawlers, recommendations, external player dependencies or bundled media.
 
+[Памятка для пульта на русском](docs/remote.ru.md)
+
 ## First use
 
 1. Open QuietTV from the TV app drawer. Grant the media categories you want to see. Access to the devices is read-only. QuietTV never formats, renames or deletes media.
