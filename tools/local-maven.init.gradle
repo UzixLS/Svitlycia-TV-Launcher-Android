@@ -1,0 +1,15 @@
+// Optional local-only build. Use a developer-provided, trusted copy of the exact
+// Google Maven and Maven Central artifacts. Normal wrapper builds never load this script.
+settingsEvaluated { settings ->
+    def base = new File(settings.rootDir, ".local/maven")
+    def google = new File(base, "google")
+    def central = new File(base, "central")
+    if (!google.isDirectory() || !central.isDirectory()) {
+        throw new GradleException("Expected private Maven trees in .local/maven/{google,central}")
+    }
+    [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repos ->
+        repos.clear()
+        repos.maven { url = google.toURI() }
+        repos.maven { url = central.toURI() }
+    }
+}
