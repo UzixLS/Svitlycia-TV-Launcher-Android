@@ -1,0 +1,16 @@
+<resources>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_rewind">Rewind 10 seconds</string>
+    <string name="player_forward">Forward 10 seconds</string>
+    <string name="player_previous">Previous track</string>
+    <string name="player_next">Next track</string>
+    <string name="player_music">Music</string>
+    <string name="player_track">Track %1$d of %2$d</string>
+    <string name="player_tracks">Tracks</string>
+    <string name="player_sound">Audio</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_off">Off</string>
+    <string name="player_error">Cannot open this file</string>
+    <string name="player_retry">OK to retry   •   Back to return</string>
+</resources>

@@ -1,0 +1,44 @@
+package org.quiettv.launcher.data
+
+import android.graphics.Bitmap
+import android.net.Uri
+import kotlinx.coroutines.flow.Flow
+
+/** The declaration order is also the default order within a directory. */
+enum class Kind { FOLDER, VIDEO, PHOTO, AUDIO, OTHER }
+
+data class Entry(
+    val id: String,
+    val title: String,
+    val kind: Kind,
+    val uri: Uri? = null,
+    val durationMs: Long = 0,
+    val modified: Long = 0,
+    val size: Long = 0,
+    val children: List<Entry> = emptyList(),
+)
+
+enum class VolumeStatus { READY, SCANNING, EMPTY, NO_ACCESS, ERROR }
+
+data class Volume(
+    val id: String,
+    val title: String,
+    val status: VolumeStatus,
+    val entries: List<Entry> = emptyList(),
+)
+
+interface CatalogSource {
+    /** Each source owns its volume ID namespace. Entry IDs are relative to the volume. */
+    fun volumes(showOther: Boolean): Flow<List<Volume>>
+}
+
+data class TvApp(val id: String, val title: String, val icon: Bitmap)
+
+data class NowPlaying(
+    val title: String,
+    val artist: String,
+    val playing: Boolean,
+    val previous: (() -> Unit)?,
+    val toggle: (() -> Unit)?,
+    val next: (() -> Unit)?,
+)

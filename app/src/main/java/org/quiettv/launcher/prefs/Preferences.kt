@@ -1,0 +1,75 @@
+package org.quiettv.launcher.prefs
+
+import android.content.Context
+import androidx.core.content.edit
+import org.json.JSONArray
+import org.quiettv.launcher.data.Kind
+
+enum class Mode { SYSTEM, LIGHT, DARK }
+enum class Backdrop(val rgb: Long?) {
+    DEFAULT(null), BLUE(0xFF0D2841), GREEN(0xFF0D342E), GRAPHITE(0xFF24262A), SAND(0xFFE9DCC6), PHOTO(null)
+}
+
+data class Preferences(
+    val favorites: List<String> = emptyList(),
+    val hiddenVolumes: Set<String> = emptySet(),
+    val types: Set<Kind> = setOf(Kind.VIDEO, Kind.PHOTO, Kind.AUDIO),
+    val grid: Boolean = false,
+    val remote: Boolean = false,
+    val mode: Mode = Mode.SYSTEM,
+    val backdrop: Backdrop = Backdrop.DEFAULT,
+    val language: String = "",
+    val scale: Int = 0,
+    val photoToken: Long = 0,
+) {
+    val fontScale get() = listOf(1f, 1.15f, 1.30f)[scale.coerceIn(0, 2)]
+
+    fun reorder(id: String, delta: Int): Preferences {
+        val old = favorites.indexOf(id)
+        val new = old + delta
+        if (old < 0 || new !in favorites.indices) return this
+        return copy(favorites = favorites.toMutableList().apply { add(new, removeAt(old)) })
+    }
+
+    fun toggleFavorite(id: String) = copy(
+        favorites = if (id in favorites) favorites - id else favorites + id
+    )
+}
+
+/** User choices only. Navigation and file names do not belong in this store. */
+class PreferenceStore(context: Context) {
+    private val data = context.getSharedPreferences("preferences", Context.MODE_PRIVATE)
+
+    fun read() = Preferences(
+        favorites = runCatching {
+            val a = JSONArray(data.getString("favorites", "[]"))
+            List(a.length()) { a.getString(it) }.distinct()
+        }.getOrDefault(emptyList()),
+        hiddenVolumes = data.getStringSet("hidden", emptySet()).orEmpty().toSet(),
+        types = Kind.entries.filterTo(mutableSetOf()) {
+            it != Kind.FOLDER && data.getBoolean("show.$it", it != Kind.OTHER)
+        },
+        grid = data.getBoolean("grid", false),
+        remote = data.getBoolean("remote", false),
+        mode = Mode.entries.find { it.name == data.getString("mode", null) } ?: Mode.SYSTEM,
+        backdrop = Backdrop.entries.find { it.name == data.getString("background", null) } ?: Backdrop.DEFAULT,
+        language = data.getString("language", "").orEmpty(),
+        scale = data.getInt("scale", 0).coerceIn(0, 2),
+        photoToken = data.getLong("photoToken", 0),
+    )
+
+    fun save(p: Preferences) {
+        data.edit {
+            putString("favorites", JSONArray(p.favorites).toString())
+            putStringSet("hidden", p.hiddenVolumes)
+            for (type in Kind.entries) putBoolean("show.$type", type in p.types)
+            putBoolean("grid", p.grid)
+            putBoolean("remote", p.remote)
+            putString("mode", p.mode.name)
+            putString("background", p.backdrop.name)
+            putString("language", p.language)
+            putInt("scale", p.scale)
+            putLong("photoToken", p.photoToken)
+        }
+    }
+}

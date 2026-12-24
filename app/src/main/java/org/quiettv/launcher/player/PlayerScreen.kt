@@ -1,0 +1,151 @@
+package org.quiettv.launcher.player
+
+import android.view.ViewTreeObserver
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import org.quiettv.launcher.data.Entry
+import org.quiettv.launcher.data.Kind
+
+@Composable
+fun PlayerScreen(queue: List<Entry>, startIndex: Int, muted: Boolean, onExit: () -> Unit) {
+    val initial = queue.getOrNull(startIndex)
+    if (initial == null) {
+        LaunchedEffect(Unit) { onExit() }
+        return
+    }
+
+    val latestExit by rememberUpdatedState(onExit)
+    val context = LocalContext.current
+    val playback = remember(queue, startIndex, muted) {
+        if (initial.kind == Kind.PHOTO) null
+        else Playback(context, queue, startIndex, muted) { latestExit() }
+    }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, playback) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                playback?.close()
+                latestExit()
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        playback?.start()
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            playback?.close()
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        // Use the physical canvas as the reference so TV boxes with different reported densities match.
+        val scale = minOf(constraints.maxWidth / 960f, constraints.maxHeight / 540f)
+        val density = Density(scale.coerceAtLeast(0.5f), LocalDensity.current.fontScale.coerceIn(0.95f, 1.25f))
+        CompositionLocalProvider(LocalDensity provides density) {
+            if (playback == null) PhotoViewer(queue, startIndex, onExit)
+            else PlaybackViewer(playback, onExit)
+        }
+    }
+}
+
+@Composable
+private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
+    val latestExit by rememberUpdatedState(onExit)
+    val input = remember(session) { PlaybackInput(session) { latestExit() } }
+    val focus = remember { FocusRequester() }
+    val view = LocalView.current
+    var showControls by remember { mutableStateOf(true) }
+    var showSpinner by remember { mutableStateOf(false) }
+    val video = session.current.kind == Kind.VIDEO
+
+    DisposableEffect(view, session.playing) {
+        val previous = view.keepScreenOn
+        if (session.playing) view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previous }
+    }
+    // A settings overlay can swallow ACTION_UP without changing the Compose focus tree.
+    DisposableEffect(view, input) {
+        val observer = view.viewTreeObserver
+        val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (!focused) input.cancelPress()
+        }
+        observer.addOnWindowFocusChangeListener(listener)
+        onDispose {
+            input.cancelPress()
+            if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
+        }
+    }
+    BackHandler { input.back() }
+    LaunchedEffect(focus) { focus.requestFocus() }
+    LaunchedEffect(input.press) { input.press?.let { input.repeatWhileHeld(it) } }
+    LaunchedEffect(session) {
+        while (true) {
+            session.updateTime()
+            delay(250)
+        }
+    }
+    LaunchedEffect(session.loading) {
+        showSpinner = false
+        if (session.loading) {
+            delay(600)
+            showSpinner = true
+        }
+    }
+    LaunchedEffect(input.lastInteraction, session.playing, session.loading, input.menuIndex) {
+        showControls = true
+        if (session.playing && !session.loading && input.menuIndex == null) {
+            delay(3_500)
+            showControls = false
+        }
+    }
+    LaunchedEffect(session.choices.isEmpty()) {
+        if (session.choices.isEmpty() && input.menuIndex != null) input.back()
+    }
+
+    Box(
+        Modifier.fillMaxSize()
+            .focusRequester(focus)
+            .onFocusChanged { if (!it.hasFocus) input.cancelPress() }
+            .onPreviewKeyEvent { input.handle(it.nativeKeyEvent) }
+            .focusable(),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            session.failed -> PlaybackError(session.current.title)
+            video -> VideoViewer(session, input, showControls)
+            else -> AudioViewer(session, input)
+        }
+        if (showSpinner && !session.failed) CircularProgressIndicator(color = Color.White)
+        if (input.menuIndex != null && session.choices.isNotEmpty()) {
+            TrackMenu(session.choices, input.menuIndex ?: 0, input::choose)
+        }
+    }
+}
