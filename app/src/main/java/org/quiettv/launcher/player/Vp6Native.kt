@@ -4,7 +4,7 @@ import android.view.Surface
 import androidx.annotation.Keep
 import java.nio.ByteBuffer
 
-/** The optional VP6F library is never loaded when inspecting a different video or audio format. */
+/** Shared native module for the VP6F and legacy video adapters. Loaded lazily. */
 @Keep
 internal object Vp6Native {
     val available: Boolean by lazy {

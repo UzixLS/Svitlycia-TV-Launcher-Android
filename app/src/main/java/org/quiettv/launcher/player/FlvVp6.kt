@@ -55,6 +55,19 @@ internal class FlvVp6(
         input.peekFully(bytes, 3, 6)
         val start = bytes.flv32(5)
         if (start !in 9..65536) return false
+        // Old muxers sometimes left one reserved bit set. Only accept that
+        // signature if the independent VP6F reader can validate the first key.
+        if (start == 9 && bytes.flvByte(3) == 1 && bytes.flvByte(4) == 0x0d) {
+            return try {
+                if (!confirmedVp6(input, bytes)) return false
+                vp6 = Vp6Packets(probe)
+                true
+            } catch (_: EOFException) {
+                false
+            } finally {
+                input.resetPeekPosition()
+            }
+        }
         input.resetPeekPosition()
         if (!super.sniff(input)) return false
         try {
@@ -77,6 +90,32 @@ internal class FlvVp6(
             input.resetPeekPosition()
         }
         return true
+    }
+
+    private fun confirmedVp6(input: ExtractorInput, bytes: ByteArray): Boolean {
+        input.peekFully(bytes, 0, 4)
+        if (bytes.flv32(0) != 0) return false
+        repeat(128) {
+            input.peekFully(bytes, 0, 11)
+            val type = bytes.flvByte(0)
+            val count = bytes.flv24(1)
+            if (count < 1 || input.peekPosition - input.position + count + 4 > 2_097_152 ||
+                bytes.flv24(8) != 0) return false
+            when (type) {
+                9 -> {
+                    if (count < 10) return false
+                    input.peekFully(bytes, 0, 10)
+                    if (vp6Dimensions(bytes, 0, 10) == null) return false
+                    input.advancePeekPosition(count - 10)
+                }
+                8, 18 -> input.advancePeekPosition(count)
+                else -> return false
+            }
+            input.peekFully(bytes, 0, 4)
+            if (bytes.flv32(0) != count + 11) return false
+            if (type == 9) return true
+        }
+        return false
     }
 
     override fun init(output: ExtractorOutput) {

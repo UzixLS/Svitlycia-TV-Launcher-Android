@@ -77,6 +77,19 @@ class FlvVp6Test {
             start.toLong(), data.size.toLong())
     }
 
+    @Test fun reservedMuxerFlagRequiresACompleteValidatedVp6Key() {
+        val prefix = header.clone().apply { this[4] = 13 } +
+            tag(18, 0, byteArrayOf(1, 2)) + tag(8, 0, byteArrayOf(0x2f, 1, 2))
+        val data = prefix + tag(9, 0, key)
+        fun accepts(bytes: ByteArray) = FlvVp6(FlvExtractor()) { null }.sniff(input(bytes))
+        assertTrue(accepts(data))
+        assertFalse(accepts(data.clone().apply { this[12] = 1 }))
+        assertFalse(accepts(data.clone().apply { this[lastIndex] = 0 }))
+        assertFalse(accepts(data.copyOf(data.size - 1)))
+        assertFalse(accepts(prefix + tag(9, 0, key.clone().apply { this[0] = 0x17 })))
+        assertFalse(accepts(prefix + tag(9, 0, delta)))
+    }
+
     private fun memory(data: ByteArray) = object : PositionedInput {
         override fun size() = data.size.toLong()
         override fun read(buffer: ByteBuffer, position: Long): Int {

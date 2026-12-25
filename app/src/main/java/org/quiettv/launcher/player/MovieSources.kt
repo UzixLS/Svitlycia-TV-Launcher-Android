@@ -38,6 +38,8 @@ internal class MovieSources(private val context: Context) {
         private set
     private val handler = Handler(Looper.getMainLooper())
     private var generation = 0
+    private var primaryExtractors: LocalExtractors? = null
+    val declaredVideo get() = primaryExtractors?.declaredVideo == true
     var sidecars: List<Entry> = emptyList()
         private set
     var failedSidecar: Entry? = null
@@ -45,6 +47,7 @@ internal class MovieSources(private val context: Context) {
 
     fun create(file: Entry, exclude: Set<String>): MediaSource {
         val token = ++generation
+        primaryExtractors = null
         failedSidecar = null
         sidecars = emptyList()
         length?.cancel()
@@ -61,6 +64,7 @@ internal class MovieSources(private val context: Context) {
             return sound(file, media, 0)
         }
         val extractors = LocalExtractors(context, length)
+        primaryExtractors = extractors
         val primary = DefaultMediaSourceFactory(data, extractors).createMediaSource(media)
         if (file.kind != Kind.VIDEO) return primary
 

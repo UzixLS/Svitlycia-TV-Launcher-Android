@@ -35,6 +35,16 @@ class SmbSourceTest {
         assertFalse(file.toString().contains("Медиатека"))
     }
 
+    @Test fun divxExtensionIsVisibleWithTheDefaultVideoFilter() {
+        val catalog = SmbCatalog(id, "", false) { null }
+        catalog.add("Film.DiVX", false, 8192L, 1)
+        catalog.add("Film.divx.txt", false, 32L, 1)
+        val entry = catalog.entries().single()
+        assertEquals(Kind.VIDEO, entry.kind)
+        assertEquals("Film", entry.title)
+        assertTrue(entry.id.endsWith(".DiVX"))
+    }
+
     @Test fun sortByKindThenNaturalOrderAndLazyFolderStatus() {
         val catalog = SmbCatalog(id, "", false) { null }
         for (name in listOf("10", "2")) catalog.add("Сезон " + name, true, 0, 0)

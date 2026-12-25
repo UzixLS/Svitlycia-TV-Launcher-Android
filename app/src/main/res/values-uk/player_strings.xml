@@ -1,4 +1,5 @@
 <resources>
+    <string name="player_unsupported_video">Пристрій не підтримує формат або роздільну здатність цього відео.</string>
     <string name="player_play">Відтворити</string>
     <string name="player_pause">Пауза</string>
     <string name="player_rewind">Назад на 10 секунд</string>

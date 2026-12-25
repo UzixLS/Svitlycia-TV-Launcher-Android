@@ -2,6 +2,9 @@ package org.quiettv.launcher.player
 
 import android.content.Context
 import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
@@ -9,6 +12,8 @@ import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.ForwardingExtractor
 import androidx.media3.extractor.ForwardingExtractorOutput
+import androidx.media3.extractor.ForwardingTrackOutput
+import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
@@ -22,14 +27,24 @@ internal class LocalExtractors(
     private val length: MovieLength?,
     private val defaults: ExtractorsFactory = AviExtractorsFactory(),
 ) : ExtractorsFactory by defaults {
+    @Volatile var declaredVideo: Boolean = false
+        private set
+
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
         val extractors = defaults.createExtractors(uri, responseHeaders)
         if (!canInspect(uri)) return extractors
-        return Array(extractors.size) { i ->
-            val extractor = extractors[i]
+        return Array(extractors.size + 1) { i ->
+            if (i == 0) return@Array LegacyExtractor(context, uri)
+            val extractor = extractors[i - 1]
             when (extractor) {
-                is FlvExtractor -> FlvVp6(extractor) { read -> inspectInput(context, uri, read) }
-                is MatroskaExtractor -> UnindexedMatroska(extractor, length) { us -> locate(uri, us) }
+                is androidx.media3.extractor.mp4.Mp4Extractor -> ClassicMov(extractor) { declaredVideo = true }
+                is androidx.media3.extractor.ts.PsExtractor -> DvdExtractor(extractor)
+                is FlvExtractor -> FlvAvc(FlvVp6(extractor) { read -> inspectInput(context, uri, read) }) {
+                    inspectInput(context, uri, it)
+                }
+                is MatroskaExtractor -> UnindexedMatroska(extractor, length) { us -> locate(uri, us) }.apply {
+                    vfw = { id, format -> inspectInput(context, uri) { VfwAvc.format(it, id, format) } }
+                }
                 is LocalAviExtractor -> extractor.apply {
                     indexLoader = { data, offset, length ->
                         inspectInput(context, uri) { channel -> OpenDmlIndex.parse(data, offset, length, channel) }
@@ -66,11 +81,26 @@ internal class UnindexedMatroska(
     private val length: MovieLength? = null,
     private val locate: (Long) -> ClusterLocator?,
 ) : ForwardingExtractor(extractor) {
+    var vfw: ((Int, Format) -> Format?)? = null
     private var clusters: ClusterLocator? = null
     private var pendingUs: Long? = null
 
     override fun init(output: ExtractorOutput) {
         super.init(object : ForwardingExtractorOutput(output) {
+            override fun track(id: Int, type: Int): TrackOutput {
+                val delegate = super.track(id, type)
+                val adapt = vfw ?: return delegate
+                if (type != C.TRACK_TYPE_VIDEO) return delegate
+                return object : ForwardingTrackOutput(delegate) {
+                    override fun format(format: Format) {
+                        val adjusted = if (format.sampleMimeType == MimeTypes.VIDEO_UNKNOWN &&
+                            format.drmInitData == null && format.initializationData.isEmpty()
+                        ) adapt(id, format) else null
+                        super.format(adjusted ?: format)
+                    }
+                }
+            }
+
             override fun seekMap(seekMap: SeekMap) {
                 length?.notice(seekMap)
                 val duration = seekMap.durationUs

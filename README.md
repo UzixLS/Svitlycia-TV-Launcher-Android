@@ -92,7 +92,7 @@ On removable storage, SRT, VTT, SSA and ASS text tracks can accompany a video in
 
 ### Older Flash Video files
 
-Files containing On2 VP6F video and MP3 or AAC audio open in the built-in player from USB and saved SMB folders. They use the standard controls, including seeking and resume. QuietTV bundles a [small FFmpeg video decoder and rebuild instructions](docs/VP6.md) for this stream type. Other FLV codecs still depend on the platform and Media3.
+Files containing On2 VP6F video and MP3 or AAC audio open in the built-in player from USB and saved SMB folders. They use the standard controls, including seeking and resume. See the [legacy container guide](docs/LEGACY.md) for the other supported combinations including Sorenson Spark, and [native build instructions](docs/VP6.md) for the bundled FFmpeg components.
 
 ### Large multipart AVI files
 

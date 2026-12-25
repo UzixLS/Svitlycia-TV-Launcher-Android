@@ -1,0 +1,39 @@
+# Playing older files
+
+QuietTV uses one Media3 playback session. The container adapters, decoder choices and timestamps can vary by input. Pause, resume, playback speed, the audio clock, track controls and the return to the selected item use the same code as other videos.
+
+## Dispatch
+
+The read-only input must have a known length and support random access. The custom routes accept a selected content URI or the launcher's existing SMB reader. The native code gets a synchronous byte callback. No URI, file name, share credential or playlist is passed to FFmpeg. File protocols and network support are disabled in this build. The regular reader continues to serve IPTV and other inputs.
+
+| Recognized structure | Selected path |
+| --- | --- |
+| ASF with unencrypted WMV3 video | libavformat ASF demuxer and software video |
+| AVI with MPEG-4 v3 (DIV3 family) or On2 VP6 | libavformat AVI demuxer and software video |
+| FLV with a Sorenson Spark video tag | libavformat FLV demuxer and software video |
+| MPEG-1 program stream with a sequence header | libavformat MPEG-PS and software video |
+| MPEG-2 program stream with small video and MPEG audio | Restricted software route for low-resolution files |
+| FLV with VP6F | [VP6 Flash adapter](VP6.md) |
+| FLV with AVC | Media3 FLV extractor with optional validated keyframe search |
+| Classic QuickTime or Video for Windows AVC in Matroska | Targeted header adaptation for the existing MP4 or Matroska reader |
+| DVD VOB with a discontinuous clock | Media3 program stream reader with a conditional sequential timeline |
+
+The allow-list in LegacySignature.kt checks stream headers and codec IDs. The FFmpeg configuration may include additional decoder dependencies. Those do not automatically enable other inputs. Encrypted streams are outside these routes. The adapters never modify the original media.
+
+## Resource limits and seeking
+
+LegacyCursor keeps progressive reads in the existing Media3 buffering path. Its auxiliary handle serves bounded random reads such as a header or index. The extractor runs on the media loader. The native bridge bounds read and seek work, stream counts, packet sizes, picture dimensions and initialization data. Selected audio codecs such as WMA, MPEG audio and Microsoft ADPCM are decoded to PCM for the normal renderer. Video frames go through the surface renderer with presentation timestamps and bounded queues. The native module uses the same four Android ABIs and [build and licensing procedure](VP6.md) as VP6F.
+
+With a known positive duration, a seek repositions the demuxer and flushes decoder state. Split audio frames can be invalid directly after a seek. The reader tolerates two consecutive invalid compressed audio packets and reports persistent errors. MPEG-1 sequence parameters can appear only in the first GOP. Keep these parameters and start decoding at a nearby key frame before displaying the requested position.
+
+For DVD material, a clock reset can look like a 33-bit wrap, or a very short positive duration with an impossible data rate. Before switching to a sequential timeline, validate aligned sectors, the file length and DVD navigation (PCI and DSI) records. Use the same offset for video and audio when a linked navigation record confirms a clock reset. An arbitrary jump would require knowing all earlier discontinuities. A standalone VOB may lack a reliable global time map. These files omit unsupported random access and resume. There is no DVD menu, navigation VM or decryption.
+
+When Media3 reports video tracks but none can be played or selected, a file with video stops with an explicit compatibility warning. The regular MP4 parser may omit an av01 entry without its codec initialization box. QuietTV checks complete visual sample descriptions in the parser’s existing header buffer so that this case is distinguishable from an audio-only MP4. Audio-only files, live streams, delayed track discovery and working fallback renderers are excluded.
+
+Other limitations include malformed headers, missing indexes, split or incomplete files, and unadvertised subtitle or audio formats. A valid start does not imply reliable seeking. Embedded streams with independent end times can legitimately leave an audio-only tail.
+
+## Checking a change
+
+Run the unit tests for LegacySignature, LegacyCursor, LegacyVideoTiming, DvdTimeline, ClassicMov, VfwAvc, and FlvAvc together with the existing media tests. Rebuild the native libraries when changing the C sources and verify the checked-in SHA-256 values.
+
+For device checks, use an isolated instrumentation harness with a read-only source and no history updates. Feed the regular playback chain into an image reader that closes each frame and a PCM sink that consumes bytes without audio output. Record first frame, count, timing, position, audio bytes, container and decoder errors. Seek to half the declared duration and near the end. Treat missing positions or missing expected streams separately from a successful start. For discontinuous VOBs, follow the clock, frame count and audio across a known boundary. Repeat on ordinary AVC, MPEG-4 Part 2, VP6F and other existing paths. Decoder counters alone cannot verify perceptual audio/video synchronization.

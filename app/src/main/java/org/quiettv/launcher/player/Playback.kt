@@ -24,6 +24,11 @@ import org.quiettv.launcher.iptv.StreamIssue
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
 
+/** A missing track list during preparation is not a verdict about decoder support. */
+internal fun unsupportedFileVideo(
+    kind: Kind, live: Boolean, hasVideo: Boolean, selected: Boolean, supported: Boolean,
+): Boolean = kind == Kind.VIDEO && !live && hasVideo && !selected && !supported
+
 /** Owns a foreground-only player. One item at a time lets each long track resume independently. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class Playback(
@@ -79,6 +84,8 @@ internal class Playback(
         private set
     var streamIssue by mutableStateOf<StreamIssue?>(null)
         private set
+    var unsupportedVideo by mutableStateOf(false)
+        private set
     var failed by mutableStateOf(false)
         private set
     var choices by mutableStateOf(emptyList<TrackChoice>())
@@ -127,6 +134,7 @@ internal class Playback(
         duration = if (live) 0L else current.durationMs.coerceAtLeast(0)
         loading = true
         failed = false
+        unsupportedVideo = false
         streamIssue = null
         restored = false
         excluded.clear()
@@ -159,7 +167,7 @@ internal class Playback(
 
     override fun onPlaybackStateChanged(state: Int) {
         val player = engine ?: return
-        if (closed) return
+        if (closed || unsupportedVideo) return
         loading = state == Player.STATE_BUFFERING
         when (state) {
             Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
@@ -233,7 +241,7 @@ internal class Playback(
 
     override fun onPlayerError(error: PlaybackException) {
         val player = engine ?: return
-        if (closed) return
+        if (closed || unsupportedVideo) return
         if (live) {
             streamIssue = generateSequence<Throwable>(error) { it.cause }.take(8)
                 .filterIsInstance<IptvException>().firstNotNullOfOrNull { it.stream }
@@ -362,7 +370,22 @@ internal class Playback(
     }
 
     override fun onTracksChanged(tracks: Tracks) {
-        if (closed) return
+        if (closed || unsupportedVideo) return
+        val player = engine
+        if (player != null && videoSource != null && player.playerError == null &&
+            player.playbackState != Player.STATE_IDLE && player.currentTracks == tracks &&
+            C.TRACK_TYPE_VIDEO !in player.trackSelectionParameters.disabledTrackTypes &&
+            unsupportedFileVideo(current.kind, live, tracks.containsType(C.TRACK_TYPE_VIDEO) ||
+                (sources.declaredVideo && tracks.containsType(C.TRACK_TYPE_AUDIO)),
+                tracks.isTypeSelected(C.TRACK_TYPE_VIDEO), tracks.isTypeSupported(C.TRACK_TYPE_VIDEO))
+        ) {
+            // Some files otherwise play only their audio, with no error from the renderer.
+            unsupportedVideo = true
+            choices = emptyList()
+            fail()
+            player.stop()
+            return
+        }
         refreshChoices(tracks, engine?.audioFormat?.id)
         if (initialAudio && choices.any { it.type == C.TRACK_TYPE_AUDIO }) {
             initialAudio = false

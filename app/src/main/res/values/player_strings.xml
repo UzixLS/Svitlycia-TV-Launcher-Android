@@ -1,4 +1,5 @@
 <resources>
+    <string name="player_unsupported_video">This device does not support the video format or resolution.</string>
     <string name="player_play">Play</string>
     <string name="player_pause">Pause</string>
     <string name="player_rewind">Rewind 10 seconds</string>

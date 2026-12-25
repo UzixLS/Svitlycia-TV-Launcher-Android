@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the VP6 Flash decoder for one Android ABI. See docs/VP6.md.
+# Build the VP6F and legacy media module for one Android ABI. See docs/VP6.md.
 set -euo pipefail
 abi=${1:?pass an Android ABI}
 : "${ANDROID_NDK_ROOT:?set the NDK location}"
@@ -33,21 +33,24 @@ if [[ ! -f ffbuild/config.mak ]]; then
         --ar=llvm-ar --nm=llvm-nm --ranlib=llvm-ranlib --strip=llvm-strip \
         --host-cc="${HOST_CC:-cc}" \
         --disable-autodetect --disable-debug --disable-doc --disable-programs \
-        --disable-everything --disable-network --disable-asm --disable-avformat \
-        --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample \
+        --disable-everything --disable-network --disable-asm --enable-avformat \
+        --disable-avdevice --disable-avfilter --disable-swscale --enable-swresample \
         --enable-small --enable-pic --enable-static --disable-shared \
-        --enable-decoder=vp6f --extra-cflags="-ffunction-sections -fdata-sections"
+        --enable-decoder=vp6f,vp6,wmv1,wmv2,wmv3,vc1,msmpeg4v1,msmpeg4v2,msmpeg4v3,flv,wmav1,wmav2,wmapro,adpcm_ms,mp1,mp2,mp3,mpeg1video,mpeg2video \
+        --enable-demuxer=asf,avi,flv,mpegps --enable-parser=ac3,mpegaudio,mpeg4video,mpegvideo,vc1,h264,aac \
+        --extra-cflags="-ffunction-sections -fdata-sections"
 fi
 # Clang expands __FILE__ in libavutil assertions. Map the source path, including
 # MSYS2's conversion to a Windows drive letter, before compiling any C file.
 ffpath="$FFMPEG_ROOT"
 if [[ "$host" = windows-x86_64 ]]; then ffpath=$(cygpath -m "$ffpath"); fi
 make -j"${JOBS:-3}" CC="clang --target=$triple -ffile-prefix-map=$ffpath=ffmpeg" \
-    libavcodec/libavcodec.a libavutil/libavutil.a
+    libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a
 clang --target="$triple" -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
     -I. -I"$FFMPEG_ROOT" -shared -Wl,--no-undefined -Wl,--gc-sections \
     -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,-z,relro,-z,now \
     -Wl,-soname,libquietvp6.so -Wl,--build-id=sha1 \
-    "$src/vp6.c" libavcodec/libavcodec.a libavutil/libavutil.a -landroid -lm -latomic \
+    "$src/vp6.c" "$src/legacy_video.c" "$src/legacy_demux.c" \
+    libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a -landroid -lm -latomic \
     -o "$build/lib/$abi/libquietvp6.so"
 llvm-strip --strip-unneeded "$build/lib/$abi/libquietvp6.so"

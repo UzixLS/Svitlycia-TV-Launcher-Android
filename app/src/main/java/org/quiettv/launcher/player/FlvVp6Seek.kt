@@ -12,7 +12,7 @@ internal fun ByteArray.flv24(at: Int) = (flvByte(at) shl 16) or (flvByte(at + 1)
 internal fun ByteArray.flv32(at: Int) = (flvByte(at) shl 24) or flv24(at + 1)
 internal fun ByteArray.flvTimeUs(at: Int) = ((flvByte(at + 7).toLong() shl 24) or flv24(at + 4).toLong()) * 1000
 
-private fun PositionedInput.fill(buffer: ByteArray, start: Long, length: Int): Boolean {
+internal fun PositionedInput.fillFlv(buffer: ByteArray, start: Long, length: Int): Boolean {
     if (start < 0 || start > size() - length) return false
     val slice = ByteBuffer.wrap(buffer, 0, length)
     while (slice.hasRemaining()) {
@@ -26,11 +26,11 @@ internal fun flvEndUs(input: PositionedInput): Long? {
     var end = input.size()
     val scratch = ByteArray(11)
     repeat(8) {
-        if (!input.fill(scratch, end - 4, 4)) return null
+        if (!input.fillFlv(scratch, end - 4, 4)) return null
         val size = scratch.flv32(0)
         if (size !in 11..0x100000a) return null
         end -= 4L + size
-        if (end < 13 || !input.fill(scratch, end, 11) ||
+        if (end < 13 || !input.fillFlv(scratch, end, 11) ||
             scratch.flv24(1) != size - 11 || scratch.flv24(8) != 0) return null
         val type = scratch.flvByte(0)
         val time = scratch.flvTimeUs(0)
@@ -42,12 +42,14 @@ internal fun flvEndUs(input: PositionedInput): Long? {
 /**
  * SeekMap is called on the playback thread and never performs IO. The extractor thread can
  * refine a distant seek using one independent read-only descriptor. Script offsets are hints
- * only. Each accepted key has both a VP6 intra-frame header and a matching PreviousTagSize.
+ * only. Each key requires codec-level validation and a matching PreviousTagSize.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class FlvVp6Seek(
     private val duration: Long, private val length: Long, private val metadata: FlvVp6Metadata?,
+    private val avc: FlvAvcTags? = null,
 ) : SeekMap {
+    private val flags = if (avc == null) VIDEO_FLAGS else AVC_FLAGS
     private val keys = TreeMap<Long, Long>().apply { put(0L, 0L) }
 
     override fun isSeekable() = duration > 0L && length > 13L
@@ -84,27 +86,26 @@ internal class FlvVp6Seek(
             val guess = hint?.takeIf { it in low.position until high.position } ?:
                 low.position + ((high.position - low.position) * fraction).roundToLong()
             val start = (guess - scratch.size * 3 / 4).coerceIn(0L, length - scratch.size)
-            if (previous == start || !input.fill(scratch, start, scratch.size)) return known(targetUs).position
+            if (previous == start || !input.fillFlv(scratch, start, scratch.size)) return known(targetUs).position
             previous = start
             // A candidate must fit completely in the window. An arbitrary payload match
             // cannot be accepted from the three-byte tag ID and frame flags alone.
             var index = 0
             while (index <= scratch.size - 24) {
                 val at = index++
-                if (scratch[at].toInt() != 9 || scratch.flvByte(at + 11) !in VIDEO_FLAGS ||
+                if (scratch[at].toInt() != 9 || scratch.flvByte(at + 11) !in flags ||
                     scratch.flv24(at + 8) != 0 || start + at < 13) continue
                 val count = scratch.flv24(at + 1)
                 val tail = at + 11 + count
                 if (count < 4 || tail > scratch.size - 4 || scratch.flv32(tail) != 11 + count) continue
                 if (tail + 15 <= scratch.size &&
                     (scratch.flvByte(tail + 4) !in TAG_TYPES || scratch.flv24(tail + 12) != 0)) continue
-                val us = scratch.flvTimeUs(at)
+                val us = if (avc == null) scratch.flvTimeUs(at) else avc.timestamp(scratch, at, count) ?: continue
                 val position = start + at
                 if (us <= 0L || us >= duration) continue
-                if (scratch.flvByte(at + 11) == 0x14 && count >= 10 &&
-                    vp6Dimensions(scratch, at + 11, count) != null) {
-                    remember(us, position)
-                }
+                val key = avc?.isKey(scratch, at + 11, count) ?: (scratch.flvByte(at + 11) == 0x14 &&
+                    count >= 10 && vp6Dimensions(scratch, at + 11, count) != null)
+                if (key) remember(us, position)
                 if (us <= targetUs && us > low.timeUs && position > low.position) low = SeekPoint(us, position)
                 if (us > targetUs && us < high.timeUs && position < high.position) high = SeekPoint(us, position)
                 index = tail + 4
@@ -126,6 +127,7 @@ internal class FlvVp6Seek(
         const val CLOSE_US = 1_500_000L
         const val WINDOW = 192 * 1024
         val VIDEO_FLAGS = setOf(0x14, 0x24)
+        val AVC_FLAGS = setOf(0x17, 0x27)
         val TAG_TYPES = setOf(8, 9, 18)
     }
 }

@@ -86,7 +86,7 @@ internal class SmbCatalog(
     private companion object {
         val uuid = Regex("(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
         val video = setOf(
-            "avi", "mkv", "mp4", "mov", "m4v", "webm", "3gp", "3g2", "ts", "m2ts", "mts",
+            "avi", "divx", "mkv", "mp4", "mov", "m4v", "webm", "3gp", "3g2", "ts", "m2ts", "mts",
             "m2v", "mpg", "mpeg", "vob", "flv", "f4v", "ogv", "asf", "wmv",
         )
         val photo = setOf(

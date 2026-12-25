@@ -61,6 +61,7 @@ internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(c
         }
         if (extensionRendererMode != EXTENSION_RENDERER_MODE_OFF) {
             out.add(Vp6VideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener))
+            out.add(LegacyVideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener))
         }
     }
 

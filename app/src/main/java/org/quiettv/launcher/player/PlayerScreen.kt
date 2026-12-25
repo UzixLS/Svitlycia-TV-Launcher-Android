@@ -27,11 +27,13 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
+import org.quiettv.launcher.R
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
 
@@ -150,6 +152,7 @@ private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
     ) {
         when {
             session.failed && session.live -> LiveFailure(session, input)
+            session.failed && session.unsupportedVideo -> PlaybackError(stringResource(R.string.player_unsupported_video))
             session.failed -> PlaybackError(session.current.title)
             video -> VideoViewer(session, input, showControls)
             else -> AudioViewer(session, input)

@@ -1,4 +1,5 @@
 <resources>
+    <string name="player_unsupported_video">Устройство не поддерживает формат или разрешение этого видео.</string>
     <string name="player_play">Воспроизвести</string>
     <string name="player_pause">Пауза</string>
     <string name="player_rewind">Назад на 10 секунд</string>
