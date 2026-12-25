@@ -49,10 +49,10 @@ private class AviLayerTwoExtractor(delegate: AviExtractor) : ForwardingExtractor
     private var headerSize = -1
     private var layerTwoTracks: Set<Int> = emptySet()
     private val labels = mutableMapOf<Int, String>()
-    private val audio = mutableListOf<AviAc3Frames>()
+    private val resetters = mutableListOf<(Long) -> Unit>()
 
     override fun seek(position: Long, timeUs: Long) {
-        audio.forEach { it.reset(timeUs) }
+        resetters.forEach { reset -> reset(timeUs) }
         super.seek(position, timeUs)
     }
 
@@ -86,7 +86,8 @@ private class AviLayerTwoExtractor(delegate: AviExtractor) : ForwardingExtractor
             override fun track(id: Int, type: Int): TrackOutput {
                 val delegate = super.track(id, type)
                 if (type != C.TRACK_TYPE_AUDIO) return delegate
-                val track = AviAc3Frames(delegate).also { audio.add(it) }
+                val ac3 = AviAc3Frames(delegate).also { resetters.add(it::reset) }
+                val track = AviMpegFrames(ac3).also { resetters.add(it::reset) }
                 if (id !in layerTwoTracks && id !in labels) return track
                 return object : ForwardingTrackOutput(track) {
                     override fun format(format: Format) {
