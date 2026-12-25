@@ -33,6 +33,8 @@
     <string name="background_error">Не вдалося прочитати папку. Перевірте диск і доступ до фото.</string>
     <string name="background_loading">Завантаження зображень…</string>
     <string name="background_retry">Повторити</string>
-    <string name="background_browse_hint">OK відкриває попередній перегляд. Кнопки P+ і P− гортають сторінки.</string>
+    <string name="background_browse_hint">OK — вибрати  ·  P+ і P− — гортати сторінки</string>
+    <string name="background_loading_picture">Завантаження зображення…</string>
+    <string name="background_retry_picture">OK — спробувати ще раз</string>
     <string name="background_apply">Застосувати</string>
 </resources>

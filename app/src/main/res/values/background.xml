@@ -33,6 +33,8 @@
     <string name="background_error">Could not read the folder. Check the drive or photo access.</string>
     <string name="background_loading">Loading pictures…</string>
     <string name="background_retry">Try again</string>
-    <string name="background_browse_hint">OK opens a preview. Use P+ and P− to change pages.</string>
+    <string name="background_browse_hint">OK to choose · P+ and P− to change pages</string>
+    <string name="background_loading_picture">Loading picture…</string>
+    <string name="background_retry_picture">OK to try again</string>
     <string name="background_apply">Apply</string>
 </resources>

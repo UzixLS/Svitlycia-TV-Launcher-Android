@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.quiettv.launcher.R
@@ -63,11 +64,8 @@ internal fun PictureBrowser(
 
     var folderId by remember { mutableStateOf<String?>(null) }
     var currentFolder by remember { mutableStateOf<String?>(null) }
-    var pictureId by remember { mutableStateOf<Long?>(null) }
-    var currentPicture by remember { mutableStateOf<Long?>(null) }
     fun back() {
         when {
-            pictureId != null -> pictureId = null
             folderId != null -> folderId = null
             else -> onCancel()
         }
@@ -90,7 +88,6 @@ internal fun PictureBrowser(
         }
         if (folderId != null) {
             LaunchedEffect(Unit) {
-                pictureId = null
                 folderId = null
             }
         }
@@ -104,7 +101,6 @@ internal fun PictureBrowser(
                 ) {
                     folderId = album.id
                     currentFolder = album.id
-                    currentPicture = null
                 }
             }
         }
@@ -123,27 +119,7 @@ internal fun PictureBrowser(
         UnavailablePictures(result.isFailure, { refresh++ }, request, onSystem, ::back)
         return
     }
-    val choices = remember(pictures) {
-        IndexedChoices(pictures.size) { index, id ->
-            val photo = pictures[index]
-            Choice(id, photo.name, symbol = Icons.Rounded.Photo) {
-                pictureId = photo.id
-                currentPicture = photo.id
-            }
-        }
-    }
-    val rememberedIndex = remember(pictures, currentPicture) {
-        currentPicture?.let { id -> pictures.indexOfFirst { it.id == id } }
-    }
-    val selected = if (pictureId != null && rememberedIndex != null) pictures.getOrNull(rememberedIndex) else null
-    if (selected == null) {
-        Options(
-            folder.directory.ifBlank { folder.device }, choices,
-            stringResource(R.string.background_browse_hint), rememberedIndex?.toString(),
-        )
-    } else {
-        PicturePreview(wallpaper, folder, selected, onChoose, ::back)
-    }
+    key(folder.id, mounts, refresh) { PictureFiles(wallpaper, folder, pictures, onChoose) }
 }
 
 @Composable
@@ -194,32 +170,113 @@ internal fun BackgroundNotice(message: String) {
     }
 }
 
-@Composable
-private fun PicturePreview(
-    wallpaper: Wallpaper, folder: PictureFolder, picture: Picture, apply: (Bitmap) -> Unit, back: () -> Unit,
-) {
-    var loading by remember(picture.id) { mutableStateOf(true) }
-    val result by produceState<Bitmap?>(null, picture.id) {
-        value = wallpaper.preview(picture.uri(folder))
+/** A new request object distinguishes A → B → A, including late completions and retries. */
+internal class PictureSelection<T : Any> {
+    class Request(val index: Int)
+
+    var request by mutableStateOf(Request(0))
+        private set
+    var image by mutableStateOf<T?>(null)
+        private set
+    var loading by mutableStateOf(true)
+        private set
+    var confirming by mutableStateOf(false)
+        private set
+
+    fun focus(index: Int) {
+        if (index == request.index) return
+        start(index)
+    }
+
+    private fun start(index: Int) {
+        request = Request(index)
+        image = null
+        loading = true
+        confirming = false
+    }
+
+    fun complete(forRequest: Request, result: T?) {
+        if (forRequest !== request || !loading) return
+        image = result
         loading = false
+        if (result == null) confirming = false
     }
-    val image = result
-    if (loading) {
-        BackgroundNotice(stringResource(R.string.background_loading))
+
+    fun open(index: Int) {
+        focus(index)
+        if (!loading && image == null) start(index) else confirming = true
+    }
+
+    fun cancel() { confirming = false }
+}
+
+@Composable
+private fun PictureFiles(
+    wallpaper: Wallpaper, folder: PictureFolder, pictures: List<Picture>, onChoose: (Bitmap) -> Unit,
+) {
+    val selection = remember { PictureSelection<Bitmap>() }
+    val request = selection.request
+    val focused = pictures[request.index]
+    val choices = remember(pictures) {
+        IndexedChoices(pictures.size) { index, id ->
+            Choice(id, pictures[index].name, symbol = Icons.Rounded.Photo) { selection.open(index) }
+        }
+    }
+
+    // One in-memory image serves both the inline preview and explicit confirmation.
+    // Leaving the folder or moving focus cancels the effect, without any disk write.
+    LaunchedEffect(request) {
+        selection.complete(request, wallpaper.preview(focused.uri(folder)))
+    }
+    BackHandler(enabled = selection.confirming) { selection.cancel() }
+    val image = selection.image
+    if (selection.confirming) {
+        if (image == null) BackgroundNotice(stringResource(R.string.background_loading_picture))
+        else PictureConfirmation(focused, image, onChoose, selection::cancel)
         return
     }
-    if (image == null) {
-        Options(
-            stringResource(R.string.background_preview),
-            listOf(Choice("back", stringResource(R.string.go_back), apply = back)),
-            stringResource(R.string.bg_fail), null,
-        )
-        return
+
+    Options(
+        folder.directory.ifBlank { folder.device }, choices,
+        stringResource(R.string.background_browse_hint), request.index.toString(),
+        onFocus = selection::focus,
+    ) {
+        Column(
+            Modifier.fillMaxSize().background(palette.canvas).padding(horizontal = 48.dp, vertical = 44.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Label(stringResource(R.string.background_preview), 42, Modifier.weight(1f), strong = true)
+                Label("${request.index + 1} / ${pictures.size}", 32, color = palette.secondary)
+            }
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                if (image != null) {
+                    Image(image.asImageBitmap(), focused.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                } else if (selection.loading) {
+                    Label(stringResource(R.string.background_loading_picture), 34, color = palette.secondary)
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Label(stringResource(R.string.bg_fail), 36, strong = true, lines = 2)
+                        Spacer(Modifier.height(20.dp))
+                        Label(stringResource(R.string.background_retry_picture), 32, color = palette.secondary)
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(86.dp * LocalDensity.current.fontScale), contentAlignment = Alignment.Center) {
+                Label(focused.name, 34, lines = 2)
+            }
+        }
     }
+}
+
+@Composable
+private fun PictureConfirmation(
+    picture: Picture, image: Bitmap, apply: (Bitmap) -> Unit, back: () -> Unit,
+) {
     val focus = remember { FocusRequester() }
     var confirm by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Box(
+    Column(
         Modifier.fillMaxSize().background(palette.canvas)
             .focusRequester(focus).onPreviewKeyEvent {
                 val event = it.nativeKeyEvent
@@ -237,16 +294,15 @@ private fun PicturePreview(
             }.focusable(),
     ) {
         Image(
-            image.asImageBitmap(), picture.name, Modifier.fillMaxSize().pointerInput(Unit) {
+            image.asImageBitmap(), picture.name, Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent().changes.forEach { it.consume() }
                 }
-            }, contentScale = ContentScale.Crop,
+            }, contentScale = ContentScale.Fit,
         )
-        Box(Modifier.fillMaxSize().background(palette.canvas.copy(alpha = if (palette.light) .72f else .62f)))
         Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(palette.panel)
-                .padding(horizontal = 80.dp, vertical = 56.dp),
+            Modifier.fillMaxWidth().background(palette.panel)
+                .padding(horizontal = 80.dp, vertical = 32.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {

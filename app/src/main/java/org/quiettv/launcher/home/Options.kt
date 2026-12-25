@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ internal class IndexedChoices(
 @Composable
 fun Options(
     title: String, options: List<Choice>, help: String, initial: String?,
+    onFocus: ((Int) -> Unit)? = null,
     preview: (@Composable () -> Unit)? = null,
 ) {
     val indexed = options as? IndexedChoices
@@ -101,7 +103,10 @@ fun Options(
         val at = selected?.let(::position) ?: index
         val item = options.getOrNull(at)
         fun step(amount: Int) {
-            if (down && options.isNotEmpty()) selected = options[(at + amount).coerceIn(options.indices)].id
+            if (!down || options.isEmpty()) return
+            val next = (at + amount).coerceIn(options.indices)
+            selected = options[next].id
+            if (next != at) onFocus?.invoke(next)
         }
         when (key.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> step(-1)
@@ -127,12 +132,12 @@ fun Options(
             }
         })
         if (preview != null) {
-            Box(Modifier.align(Alignment.CenterStart).width(680.dp).fillMaxHeight()) { preview() }
+            Box(Modifier.align(Alignment.CenterStart).width(1080.dp).fillMaxHeight()) { preview() }
         }
         Column(
-            Modifier.width(1240.dp).height(1080.dp).background(palette.panel)
+            Modifier.width(if (preview == null) 1240.dp else 840.dp).height(1080.dp).background(palette.panel)
                 .focusRequester(requester).onPreviewKeyEvent { handle(it.nativeKeyEvent) }
-                .focusable().padding(58.dp),
+                .focusable().padding(if (preview == null) 58.dp else 44.dp),
         ) {
             Label(title, 49, strong = true)
             if (help.isNotBlank()) {
@@ -142,7 +147,15 @@ fun Options(
             Spacer(Modifier.height(30.dp))
             LazyColumn(
                 state = list,
-                modifier = Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewport = it.height },
+                modifier = Modifier.fillMaxWidth().weight(1f)
+                    .then(if (preview == null) Modifier else Modifier.layout { measurable, constraints ->
+                        // A fractional last row looks like a cut-off filename beside the full preview.
+                        val full = constraints.maxHeight
+                        val visible = (full / pixels * pixels).takeIf { it > 0 } ?: full
+                        val rows = measurable.measure(constraints.copy(minHeight = visible, maxHeight = visible))
+                        layout(rows.width, full) { rows.placeRelative(0, 0) }
+                    })
+                    .onSizeChanged { viewport = it.height },
             ) {
                 items(options, key = { it.id }) { item ->
                     val active = item.id == current
@@ -150,6 +163,7 @@ fun Options(
                     Row(
                         Modifier.fillMaxWidth().height(height).target(active, {
                             selected = item.id
+                            if (onFocus != null) position(item.id)?.let(onFocus)
                             item.apply()
                         }).padding(horizontal = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,

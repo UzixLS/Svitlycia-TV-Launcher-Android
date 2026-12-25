@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -37,14 +38,16 @@ class Wallpaper(context: Context) {
     }
 
     /** Preview is in memory only. Neither browsing nor cancellation touches the saved copy. */
-    internal suspend fun preview(uri: Uri): Bitmap? = access(null) {
+    internal suspend fun preview(uri: Uri): Bitmap? = access(null, decodeLock) {
         if (uri.scheme != "content" ||
             (uri.authority != MediaStore.AUTHORITY && !DocumentsContract.isDocumentUri(app, uri))
         ) return@access null
 
-        if (Build.VERSION.SDK_INT >= 28) {
+        val job = currentCoroutineContext()
+        val image = if (Build.VERSION.SDK_INT >= 28) {
             val source = ImageDecoder.createSource(app.contentResolver, uri)
             ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                job.ensureActive()
                 val (width, height) = wallpaperSize(info.size.width, info.size.height)
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.setTargetSize(width, height)
@@ -52,6 +55,12 @@ class Wallpaper(context: Context) {
         } else {
             decodeLegacy(uri)
         }
+        // Native decoding may finish after the focus moved. No UI has seen this bitmap yet.
+        if (!job.isActive) {
+            image.recycle()
+            job.ensureActive()
+        }
+        image
     }
 
     /** Commit exactly what the user saw, even if the original disappeared or was replaced. */
@@ -81,9 +90,10 @@ class Wallpaper(context: Context) {
         !file.baseFile.exists()
     }
 
-    private fun decodeLegacy(uri: Uri): Bitmap {
+    private suspend fun decodeLegacy(uri: Uri): Bitmap {
         fun stream() = app.contentResolver.openInputStream(uri) ?: throw IOException("Missing image")
         val exif = stream().use { ExifInterface(it) }
+        currentCoroutineContext().ensureActive()
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         stream().use { BitmapFactory.decodeStream(it, null, bounds) }
         val rotate = exif.rotationDegrees
@@ -91,6 +101,7 @@ class Wallpaper(context: Context) {
         val width = if (swap) bounds.outHeight else bounds.outWidth
         val height = if (swap) bounds.outWidth else bounds.outHeight
         val options = BitmapFactory.Options().apply { inSampleSize = wallpaperSample(width, height) }
+        currentCoroutineContext().ensureActive()
         val source = stream().use { BitmapFactory.decodeStream(it, null, options) }
             ?: throw IOException("Unable to decode image")
         if (rotate == 0 && !exif.isFlipped) return source
@@ -103,7 +114,9 @@ class Wallpaper(context: Context) {
         }
     }
 
-    private suspend fun <T> access(fallback: T, action: suspend () -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> access(
+        fallback: T, lock: Mutex = cacheLock, action: suspend () -> T,
+    ): T = withContext(Dispatchers.IO) {
         lock.withLock {
             try {
                 action()
@@ -121,7 +134,9 @@ class Wallpaper(context: Context) {
     }
 
     private companion object {
-        val lock = Mutex()
+        // Keep at most one large decode active, without blocking saved background reads.
+        val decodeLock = Mutex()
+        val cacheLock = Mutex()
     }
 }
 

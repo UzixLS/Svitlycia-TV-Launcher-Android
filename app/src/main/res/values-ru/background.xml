@@ -33,6 +33,8 @@
     <string name="background_error">Не удалось прочитать папку. Проверьте диск и доступ к фото.</string>
     <string name="background_loading">Загрузка изображений…</string>
     <string name="background_retry">Повторить</string>
-    <string name="background_browse_hint">OK открывает предпросмотр. Кнопки P+ и P− листают страницы.</string>
+    <string name="background_browse_hint">OK — выбрать  ·  P+ и P− — листать страницы</string>
+    <string name="background_loading_picture">Загрузка изображения…</string>
+    <string name="background_retry_picture">OK — попробовать ещё раз</string>
     <string name="background_apply">Применить</string>
 </resources>
