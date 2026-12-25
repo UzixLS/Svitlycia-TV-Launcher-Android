@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.Format
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
@@ -19,6 +18,8 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.flv.FlvExtractor
 import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.extractor.text.SubtitleParser
 
 /** Keep ordinary AVI, MP4 and all indexed Matroska streams on their original extraction path. */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -29,6 +30,27 @@ internal class LocalExtractors(
 ) : ExtractorsFactory by defaults {
     @Volatile var declaredVideo: Boolean = false
         private set
+    // Mirror DefaultExtractorsFactory for our own local Matroska instance only.
+    private var subtitles: SubtitleParser.Factory = DefaultSubtitleParserFactory()
+    private var transcodeText = true
+
+    override fun setSubtitleParserFactory(factory: SubtitleParser.Factory): ExtractorsFactory {
+        defaults.setSubtitleParserFactory(factory)
+        subtitles = factory
+        return this
+    }
+
+    override fun experimentalSetTextTrackTranscodingEnabled(enabled: Boolean): ExtractorsFactory {
+        defaults.experimentalSetTextTrackTranscodingEnabled(enabled)
+        transcodeText = enabled
+        return this
+    }
+
+    private fun localMatroska(original: MatroskaExtractor): MatroskaExtractor {
+        if (defaults !is AviExtractorsFactory || original.javaClass != MatroskaExtractor::class.java) return original
+        val flags = if (transcodeText) 0 else MatroskaExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA
+        return LocalMatroskaExtractor(subtitles, flags)
+    }
 
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
         val extractors = defaults.createExtractors(uri, responseHeaders)
@@ -42,7 +64,7 @@ internal class LocalExtractors(
                 is FlvExtractor -> FlvAvc(FlvVp6(extractor) { read -> inspectInput(context, uri, read) }) {
                     inspectInput(context, uri, it)
                 }
-                is MatroskaExtractor -> UnindexedMatroska(extractor, length) { us -> locate(uri, us) }.apply {
+                is MatroskaExtractor -> UnindexedMatroska(localMatroska(extractor), length) { us -> locate(uri, us) }.apply {
                     vfw = { id, format -> inspectInput(context, uri) { VfwAvc.format(it, id, format) } }
                 }
                 is LocalAviExtractor -> extractor.apply {
@@ -93,9 +115,7 @@ internal class UnindexedMatroska(
                 if (type != C.TRACK_TYPE_VIDEO) return delegate
                 return object : ForwardingTrackOutput(delegate) {
                     override fun format(format: Format) {
-                        val adjusted = if (format.sampleMimeType == MimeTypes.VIDEO_UNKNOWN &&
-                            format.drmInitData == null && format.initializationData.isEmpty()
-                        ) adapt(id, format) else null
+                        val adjusted = if (VfwAvc.candidate(format)) adapt(id, format) else null
                         super.format(adjusted ?: format)
                     }
                 }

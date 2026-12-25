@@ -100,7 +100,7 @@ internal class Playback(
         if (closed) return
         try {
             if (engine == null) {
-                val renderers = QuietRenderers(app)
+                val renderers = QuietRenderers(app).also { it.localVideo = !live && current.kind == Kind.VIDEO }
                     .also { vp6Retry = it.vp6Retry }
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 engine = ExoPlayer.Builder(app, renderers).build().apply {

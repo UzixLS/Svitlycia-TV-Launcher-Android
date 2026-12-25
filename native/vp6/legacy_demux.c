@@ -21,6 +21,8 @@
 #define MAX_EXTRA 65536
 #define MAX_SAMPLES 48000
 #define PCM 100
+#define OGM 6
+#define OGM_MPEG4 12
 #define SKIP (-2)
 
 typedef struct {
@@ -39,6 +41,7 @@ typedef struct {
     jmethodID read_at;
     int64_t size, offset, origin, budget, last_seek;
     int seeks, io_error, streams, pending_audio, eof, flush;
+    int ogm_video;
     AVFormatContext *fmt;
     AVIOContext *io;
     AVPacket *packet;
@@ -145,14 +148,28 @@ static int prepare_audio(Track *t, AVStream *stream) {
     return avcodec_open2(t->decoder, codec, NULL) >= 0;
 }
 
-static int setup_tracks(Source *s) {
+static int setup_tracks(Source *s, int kind) {
     if (!s->fmt->nb_streams || s->fmt->nb_streams > MAX_STREAMS) return 0;
     s->streams = (int)s->fmt->nb_streams;
+    s->ogm_video = -1;
     int video = 0;
     for (int i = 0; i < s->streams; ++i) {
         AVStream *st = s->fmt->streams[i];
         AVCodecParameters *p = st->codecpar;
         int code = codec_code(p->codec_id);
+        // The AVI probe permits MPEG-4 Part 2 only alongside Microsoft ADPCM.
+        if (kind == 2 && p->codec_id == AV_CODEC_ID_MPEG4) code = 12;
+        if (kind == OGM) {
+            if (p->codec_type == AVMEDIA_TYPE_VIDEO) {
+                if (p->codec_id != AV_CODEC_ID_MPEG4 || s->ogm_video >= 0) return 0;
+                s->ogm_video = i;
+                code = OGM_MPEG4;
+            } else if (p->codec_id == AV_CODEC_ID_VORBIS) {
+                // FFmpeg handles the Xiph identification and setup headers from Ogg.
+                // Each audio stream keeps an independent decoder and playback clock.
+                code = PCM;
+            }
+        }
         // Old FLV muxers may contain incomplete MP3 packets at either boundary.
         // Use the same software path as WMA for those streams only.
         if (code == 102 && strcmp(s->fmt->iformat->name, "flv") == 0) code = PCM;
@@ -174,8 +191,8 @@ static int setup_tracks(Source *s) {
 
 JNIEXPORT jlong JNICALL ENTRY(open)(JNIEnv *env, jclass type, jobject input, jlong size, jint kind) {
     (void)type;
-    const char *names[] = { NULL, "asf", "avi", "flv", "mpeg", "mpeg" };
-    if (!input || size <= 0 || kind < 1 || kind > 5) return 0;
+    const char *names[] = { NULL, "asf", "avi", "flv", "mpeg", "mpeg", "ogg" };
+    if (!input || size <= 0 || kind < 1 || kind > OGM) return 0;
     const AVInputFormat *demux = av_find_input_format(names[kind]);
     if (!demux) return 0;
     av_log_set_level(AV_LOG_QUIET);
@@ -217,7 +234,7 @@ JNIEXPORT jlong JNICALL ENTRY(open)(JNIEnv *env, jclass type, jobject input, jlo
     s->fmt->max_index_size = 8 << 20;
     if (avformat_open_input(&s->fmt, NULL, demux, NULL) < 0 || s->io_error) goto fail;
     avformat_find_stream_info(s->fmt, NULL);
-    if (s->io_error || !setup_tracks(s)) goto fail;
+    if (s->io_error || !setup_tracks(s, kind)) goto fail;
     int64_t st = s->fmt->start_time;
     s->origin = st == AV_NOPTS_VALUE || st < -3600LL*AV_TIME_BASE || st > 86400LL*AV_TIME_BASE ? 0 : st;
     return (jlong)(uintptr_t)s;
@@ -371,15 +388,21 @@ JNIEXPORT jint JNICALL ENTRY(read)(JNIEnv *env, jclass type, jlong handle, jbyte
     if (t->need_key && !(pkt->flags & AV_PKT_FLAG_KEY)) return SKIP;
     t->need_key = 0;
     if (pts == AV_NOPTS_VALUE) {
+        // Several OGM packets can share one granule position at the end of a
+        // page. Don't drop the initial VOL/key picture when it has no timestamp.
+        if (t->code == OGM_MPEG4 && t->next_pts == AV_NOPTS_VALUE && s->last_seek == 0)
+            t->next_pts = 0;
         if (t->next_pts == AV_NOPTS_VALUE) return SKIP;
         pts = t->next_pts;
     }
     int64_t duration = av_rescale_q(pkt->duration, s->fmt->streams[index]->time_base, AV_TIME_BASE_Q);
+    if (duration <= 0 && t->code == OGM_MPEG4)
+        duration = av_rescale_q(1, s->fmt->streams[index]->time_base, AV_TIME_BASE_Q);
     t->next_pts = pts + (duration > 0 && duration < 10000000 ? duration : 0);
     return push(env, dest, meta, index, pts, !!(pkt->flags & AV_PKT_FLAG_KEY), pkt->data, pkt->size);
 }
 
-JNIEXPORT jboolean JNICALL ENTRY(seek)(JNIEnv *env, jclass type, jlong handle, jlong time_us) {
+JNIEXPORT jboolean JNICALL ENTRY(seek)(JNIEnv *env, jclass type, jlong handle, jlong time_us, jlong byte_position) {
     (void)type;
     Source *s = (Source *)(uintptr_t)handle;
     if (!s || time_us < 0 || time_us > 86400LL * AV_TIME_BASE) return JNI_FALSE;
@@ -392,15 +415,28 @@ JNIEXPORT jboolean JNICALL ENTRY(seek)(JNIEnv *env, jclass type, jlong handle, j
     s->io->error = 0;
     int mpeg1 = s->fmt->video_codec_id == AV_CODEC_ID_MPEG1VIDEO;
     int64_t anchor = mpeg1 ? (time_us > 2000000 ? time_us - 2000000 : 0) : time_us;
-    if (av_seek_frame(s->fmt, -1, anchor + s->origin, AVSEEK_FLAG_BACKWARD) < 0 || s->io_error)
+    // Ogg can start with an audio stream. Seek on the video granule timeline
+    // so the demuxer's keyframe search is applied to the MPEG-4 stream.
+    int stream = s->ogm_video;
+    int64_t target = anchor + s->origin;
+    if (stream >= 0)
+        target = av_rescale_q(target, AV_TIME_BASE_Q, s->fmt->streams[stream]->time_base);
+    // Older FLV without a keyframe table falls back to a scan from the beginning.
+    // Reuse the bounded tag locator and seek only to a validated Sorenson key tag.
+    if (byte_position > 0) {
+        if (byte_position < 13 || byte_position >= s->size || strcmp(s->fmt->iformat->name, "flv") != 0 ||
+            av_seek_frame(s->fmt, -1, byte_position, AVSEEK_FLAG_BYTE) < 0 || s->io_error) return JNI_FALSE;
+    } else if (target == AV_NOPTS_VALUE || av_seek_frame(s->fmt, stream, target, AVSEEK_FLAG_BACKWARD) < 0 ||
+               s->io_error) {
         return JNI_FALSE;
+    }
     s->pending_audio = -1;
     s->eof = s->flush = 0;
     s->last_seek = time_us;
     for (int i = 0; i < s->streams; ++i) {
         Track *t = &s->tracks[i];
         t->next_pts = AV_NOPTS_VALUE;
-        t->need_key = mpeg1;
+        t->need_key = mpeg1 || i == s->ogm_video;
         t->bad_packets = 0;
         if (t->decoder) avcodec_flush_buffers(t->decoder);
         swr_free(&t->swr);

@@ -9,16 +9,25 @@ The read-only input must have a known length and support random access. The cust
 | Recognized structure | Selected path |
 | --- | --- |
 | ASF with unencrypted WMV3 video | libavformat ASF demuxer and software video |
-| AVI with MPEG-4 v3 (DIV3 family) or On2 VP6 | libavformat AVI demuxer and software video |
-| FLV with a Sorenson Spark video tag | libavformat FLV demuxer and software video |
-| MPEG-1 program stream with a sequence header | libavformat MPEG-PS and software video |
+| AVI with MP42, MPEG-4 v3 (DIV3 family), On2 VP6 or MPEG-4 Part 2 with Microsoft ADPCM | libavformat AVI demuxer and software video |
+| FLV with a Sorenson Spark video tag | libavformat FLV demuxer, keyframe locator for unindexed streams and software video |
+| MPEG-1 program stream with a sequence header, including padded Video CD sectors | libavformat MPEG-PS and software video |
 | MPEG-2 program stream with small video and MPEG audio | Restricted software route for low-resolution files |
 | FLV with VP6F | [VP6 Flash adapter](VP6.md) |
 | FLV with AVC | Media3 FLV extractor with optional validated keyframe search |
 | Classic QuickTime or Video for Windows AVC in Matroska | Targeted header adaptation for the existing MP4 or Matroska reader |
+| OGM with MPEG-4 Part 2 | FFmpeg Ogg demuxer, software video, MP3 or Vorbis audio |
+| VFW in Matroska with MPEG-4 Part 2 or WMV3 | Media3 Matroska reader and bounded CodecPrivate / first picture checks before software video |
+| AVI with lowercase H.264 compression tags | Normalize the in-memory BITMAPINFOHEADER for Media3 |
+| Local Matroska with a three-byte AVC length field | Validate configuration, sample layout and per-block bounds before using Media3's three-byte reader |
+| SDR High 10 or High 4:4:4 Predictive AVC | Software candidate after supported platform renderers |
 | DVD VOB with a discontinuous clock | Media3 program stream reader with a conditional sequential timeline |
 
 The allow-list in LegacySignature.kt checks stream headers and codec IDs. The FFmpeg configuration may include additional decoder dependencies. Those do not automatically enable other inputs. Encrypted streams are outside these routes. The adapters never modify the original media.
+
+For high bit depth AVC, require a matching SPS in bounded Annex B initialization data and a local file or SMB session. Ordinary AVC, HEVC and live channels keep their previous route. The software decoder uses at most three threads and accepts planar YUV 4:2:0 or 10-bit 4:2:0 and 4:4:4. It converts SDR to the 8-bit RGB output surface. HDR transfer functions and protected content are excluded. Both dimensions must be at most 2048 pixels. The speed of software decoding depends on resolution and CPU capacity.
+
+OGM support covers the recognized MPEG-4 video plus MP3 or Vorbis tracks. Embedded OGM text streams and DVD menus are outside the adapter. A raw CDXA disc is eligible only inside its RIFF envelope with matching duplicated mode-2 fields and an MPEG-1 sequence header. No disc is mounted.
 
 ## Resource limits and seeking
 
@@ -32,8 +41,10 @@ When Media3 reports video tracks but none can be played or selected, a file with
 
 Other limitations include malformed headers, missing indexes, split or incomplete files, and unadvertised subtitle or audio formats. A valid start does not imply reliable seeking. Embedded streams with independent end times can legitimately leave an audio-only tail.
 
+SD AVC in AVI may use decode-order timestamps even when the codec outputs pictures in display order. For an observed hardware decoder family, the adapter uses the original time slots when output buffer timestamps are permuted. It resets on flush, unknown timestamps and large gaps. This does not change timestamps of ordinary AVC in MP4 or Matroska, nor the existing MPEG-4 Part 2 VOP handling. The Matroska exception above is limited to a plain AVC track with unambiguous three-byte prefixes. Protected tracks, lacing on that video track and ambiguous packets are excluded.
+
 ## Checking a change
 
-Run the unit tests for LegacySignature, LegacyCursor, LegacyVideoTiming, DvdTimeline, ClassicMov, VfwAvc, and FlvAvc together with the existing media tests. Rebuild the native libraries when changing the C sources and verify the checked-in SHA-256 values.
+Run the unit tests for LegacySignature, LegacyCursor, LegacyVideoTiming, High10Avc, DvdTimeline, ClassicMov, VfwAvc, ThreeByteAvc, AviAvcFrames, SparkKey and FlvAvc together with the existing media tests. Rebuild the native libraries when changing the C sources and verify the checked-in SHA-256 values.
 
 For device checks, use an isolated instrumentation harness with a read-only source and no history updates. Feed the regular playback chain into an image reader that closes each frame and a PCM sink that consumes bytes without audio output. Record first frame, count, timing, position, audio bytes, container and decoder errors. Seek to half the declared duration and near the end. Treat missing positions or missing expected streams separately from a successful start. For discontinuous VOBs, follow the clock, frame count and audio across a known boundary. Repeat on ordinary AVC, MPEG-4 Part 2, VP6F and other existing paths. Decoder counters alone cannot verify perceptual audio/video synchronization.

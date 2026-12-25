@@ -48,8 +48,13 @@ internal fun flvEndUs(input: PositionedInput): Long? {
 internal class FlvVp6Seek(
     private val duration: Long, private val length: Long, private val metadata: FlvVp6Metadata?,
     private val avc: FlvAvcTags? = null,
+    private val spark: Boolean = false,
 ) : SeekMap {
-    private val flags = if (avc == null) VIDEO_FLAGS else AVC_FLAGS
+    private val flags = when {
+        spark -> SPARK_FLAGS
+        avc != null -> AVC_FLAGS
+        else -> VIDEO_FLAGS
+    }
     private val keys = TreeMap<Long, Long>().apply { put(0L, 0L) }
 
     override fun isSeekable() = duration > 0L && length > 13L
@@ -103,8 +108,12 @@ internal class FlvVp6Seek(
                 val us = if (avc == null) scratch.flvTimeUs(at) else avc.timestamp(scratch, at, count) ?: continue
                 val position = start + at
                 if (us <= 0L || us >= duration) continue
-                val key = avc?.isKey(scratch, at + 11, count) ?: (scratch.flvByte(at + 11) == 0x14 &&
-                    count >= 10 && vp6Dimensions(scratch, at + 11, count) != null)
+                val key = when {
+                    spark -> sparkKey(scratch, at + 11, count)
+                    avc != null -> avc.isKey(scratch, at + 11, count)
+                    else -> scratch.flvByte(at + 11) == 0x14 && count >= 10 &&
+                        vp6Dimensions(scratch, at + 11, count) != null
+                }
                 if (key) remember(us, position)
                 if (us <= targetUs && us > low.timeUs && position > low.position) low = SeekPoint(us, position)
                 if (us > targetUs && us < high.timeUs && position < high.position) high = SeekPoint(us, position)
@@ -128,6 +137,13 @@ internal class FlvVp6Seek(
         const val WINDOW = 192 * 1024
         val VIDEO_FLAGS = setOf(0x14, 0x24)
         val AVC_FLAGS = setOf(0x17, 0x27)
+        val SPARK_FLAGS = setOf(0x12, 0x22)
         val TAG_TYPES = setOf(8, 9, 18)
     }
 }
+
+/** FLV1 tag flag, 17-bit picture start code and five-bit Sorenson version. */
+internal fun sparkKey(bytes: ByteArray, start: Int, length: Int): Boolean =
+    start >= 0 && length >= 6 && start <= bytes.size - length && bytes.flvByte(start) == 0x12 &&
+        bytes.flvByte(start + 1) == 0 && bytes.flvByte(start + 2) == 0 &&
+        bytes.flvByte(start + 3) and 0xf8 == 0x80

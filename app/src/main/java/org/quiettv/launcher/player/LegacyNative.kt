@@ -17,6 +17,6 @@ internal object LegacyNative {
     @JvmStatic external fun info(handle: Long, stream: Int): LongArray?
     @JvmStatic external fun extra(handle: Long, stream: Int): ByteArray?
     @JvmStatic external fun read(handle: Long, buffer: ByteArray, meta: LongArray): Int
-    @JvmStatic external fun seek(handle: Long, timeUs: Long): Boolean
+    @JvmStatic external fun seek(handle: Long, timeUs: Long, bytePosition: Long): Boolean
     @JvmStatic external fun close(handle: Long)
 }

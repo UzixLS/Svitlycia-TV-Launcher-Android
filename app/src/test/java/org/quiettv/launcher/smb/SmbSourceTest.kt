@@ -45,6 +45,18 @@ class SmbSourceTest {
         assertTrue(entry.id.endsWith(".DiVX"))
     }
 
+    @Test fun ogmAppearsAsVideoWithoutShowingUnknownFilesOrChangingOggAudio() {
+        val catalog = SmbCatalog(id, "Сезон", false) { null }
+        for (name in listOf("Серия.OgM", "Серия.OgM.tmp", "Серия.ru.srt", "Мелодия.ogg")) {
+            catalog.add(name, false, 8192L, 1)
+        }
+        val rows = catalog.entries()
+        assertEquals(listOf(Kind.VIDEO, Kind.AUDIO), rows.map { it.kind })
+        assertEquals("Серия", rows.first().title)
+        assertTrue(rows.first().id.endsWith("/Сезон/Серия.OgM"))
+        assertTrue(rows.first().externalText.single().id.endsWith("Серия.ru.srt"))
+    }
+
     @Test fun sortByKindThenNaturalOrderAndLazyFolderStatus() {
         val catalog = SmbCatalog(id, "", false) { null }
         for (name in listOf("10", "2")) catalog.add("Сезон " + name, true, 0, 0)

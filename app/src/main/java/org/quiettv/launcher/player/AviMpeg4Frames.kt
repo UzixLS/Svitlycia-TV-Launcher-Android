@@ -21,6 +21,7 @@ import java.nio.ByteBuffer
 /** Decide after Media3 has selected and initialized a codec, including decoder fallback. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(context) {
+    var localVideo = false
     val vp6Retry = Vp6Retry()
 
     init {
@@ -61,7 +62,7 @@ internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(c
         }
         if (extensionRendererMode != EXTENSION_RENDERER_MODE_OFF) {
             out.add(Vp6VideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener))
-            out.add(LegacyVideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener))
+            out.add(LegacyVideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener, localVideo))
         }
     }
 
@@ -70,10 +71,15 @@ internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(c
         return MediaCodecAdapter.Factory { config ->
             val codec = factory.createAdapter(config)
             val info = config.codecInfo
-            if (AviMpeg4Frames.applies(config.format, info.hardwareAccelerated && !info.softwareOnly) &&
+            val hardware = info.hardwareAccelerated && !info.softwareOnly
+            val avc = hardware && info.name == "c2.amlogic.avc.decoder" &&
+                config.format.containerMimeType == MimeTypes.VIDEO_AVI &&
+                config.format.sampleMimeType == MimeTypes.VIDEO_H264 &&
+                config.format.width in 1..1024 && config.format.height in 1..576
+            if ((AviMpeg4Frames.applies(config.format, hardware) || avc) &&
                 config.crypto == null && !info.secure &&
                 !config.mediaFormat.containsKey(MediaFormat.KEY_AUDIO_SESSION_ID)
-            ) AviPictureAdapter(codec) else codec
+            ) AviPictureAdapter(codec, avc) else codec
         }
     }
 }
@@ -121,8 +127,14 @@ internal class Vp6Retry {
  * then forget it before ownership returns to MediaCodec.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-private class AviPictureAdapter(private val codec: MediaCodecAdapter) : MediaCodecAdapter by codec {
+private class AviPictureAdapter(private val codec: MediaCodecAdapter, avc: Boolean) : MediaCodecAdapter by codec {
     private val frames = AviMpeg4Frames()
+    private val order = if (avc) AviAvcFrames() else null
+
+    private fun resetOrder() {
+        order?.reset() ?: frames.reset()
+    }
+
     private val inputs = mutableMapOf<Int, ByteBuffer>()
 
     override fun getInputBuffer(index: Int): ByteBuffer? {
@@ -134,7 +146,7 @@ private class AviPictureAdapter(private val codec: MediaCodecAdapter) : MediaCod
     override fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) {
         val buffer = inputs.remove(index)
         if (size > 0 && flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-            frames.queue(buffer, offset, size, presentationTimeUs)
+            order?.queue(presentationTimeUs) ?: frames.queue(buffer, offset, size, presentationTimeUs)
         }
         codec.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
     }
@@ -145,22 +157,23 @@ private class AviPictureAdapter(private val codec: MediaCodecAdapter) : MediaCod
             val end = bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
             // A surface-backed decoder may report a zero size for an actual picture.
             if (!end || bufferInfo.size > 0) {
-                bufferInfo.presentationTimeUs = frames.output(bufferInfo.presentationTimeUs)
+                bufferInfo.presentationTimeUs = order?.output(bufferInfo.presentationTimeUs)
+                    ?: frames.output(bufferInfo.presentationTimeUs)
             }
-            if (end) frames.reset()
+            if (end) resetOrder()
         }
         return index
     }
 
     override fun flush() {
         inputs.clear()
-        frames.reset()
+        resetOrder()
         codec.flush()
     }
 
     override fun release() {
         inputs.clear()
-        frames.reset()
+        resetOrder()
         codec.release()
     }
 

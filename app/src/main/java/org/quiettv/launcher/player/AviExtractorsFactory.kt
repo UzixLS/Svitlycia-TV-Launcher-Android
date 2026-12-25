@@ -119,7 +119,9 @@ internal class LocalAviExtractor(delegate: AviExtractor) : ForwardingExtractor(d
                 if (type == C.TRACK_TYPE_VIDEO) return object : ForwardingTrackOutput(delegate) {
                     override fun format(format: Format) {
                         // Preserve the AVI timestamps until we know the actual decoder.
-                        super.format(if (format.sampleMimeType == MimeTypes.VIDEO_MP4V) {
+                        super.format(if (format.sampleMimeType == MimeTypes.VIDEO_MP4V ||
+                            format.sampleMimeType == MimeTypes.VIDEO_H264
+                        ) {
                             format.buildUpon().setContainerMimeType(MimeTypes.VIDEO_AVI).build()
                         } else format)
                     }

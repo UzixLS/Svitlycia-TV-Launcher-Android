@@ -6,6 +6,8 @@ import java.nio.ByteOrder
 /**
  * Media3 1.8 ignores WAVE_FORMAT_MPEG (0x50). Its 0x55 parser reads the same common
  * WAVEFORMATEX fields. Use that parser only for positively identified Layer II tracks.
+ * Media3 also recognizes H264 and X264 compression tags but omits their lowercase
+ * spellings. Normalize only the video BITMAPINFOHEADER compression field.
  * The file and all elementary streams remain untouched.
  */
 internal object AviAudioHeader {
@@ -25,12 +27,14 @@ internal object AviAudioHeader {
         val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val edits = mutableMapOf<Int, Int>()
         val paddedSizes = mutableMapOf<Int, Int>()
+        val avcTags = mutableListOf<Int>()
         val names = mutableMapOf<Int, String>()
         var streamId = 0
         var superIndex = false
         data.chunks(offset, offset + length) { header, body, end ->
             if (data.tag(header, "LIST") && end - body >= 4 && data.tag(body, "strl")) {
                 var audio = false
+                var video = false
                 var seenHeader = false
                 var seenFormat = false
                 data.chunks(body + 4, end) { chunk, content, limit ->
@@ -57,11 +61,15 @@ internal object AviAudioHeader {
                             if (seenHeader || seenFormat || limit - content < 4) return emptySet()
                             seenHeader = true
                             audio = data.tag(content, "auds")
+                            video = data.tag(content, "vids")
                         }
                         data.tag(chunk, "strf") -> {
                             if (seenFormat) return emptySet()
                             seenFormat = true
                             if (audio && data.layerTwo(content, limit)) edits[streamId] = content
+                            if (video && size >= 40 && data.getInt(content) in 40..size &&
+                                (data.tag(content + 16, "h264") || data.tag(content + 16, "x264"))
+                            ) avcTags += content + 16
                         }
                     }
                 } || return emptySet()
@@ -71,6 +79,7 @@ internal object AviAudioHeader {
         } || return emptySet()
         // Apply only after validating the whole list. This is Media3's transient read buffer.
         for ((at, size) in paddedSizes) data.putInt(at, size)
+        for (at in avcTags) data.put(at, 'H'.code.toByte())
         labels.putAll(names)
         edits.values.forEach { data.putShort(it, MPEG_LAYER_III.toShort()) }
         if (superIndex) indexed()

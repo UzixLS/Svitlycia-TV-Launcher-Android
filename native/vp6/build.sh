@@ -11,6 +11,12 @@ case "$abi" in
   x86_64) triple=x86_64-linux-android26; arch=x86_64 ;;
   *) exit 2 ;;
 esac
+# High 10 AVC needs the tuned ARM pixel and transform kernels on TV devices.
+# Android NDK Clang assembles these without a separate host assembler.
+case "$arch" in
+  arm|aarch64) asm=(--enable-asm --as="clang --target=$triple") ;;
+  *) asm=(--disable-asm) ;;
+esac
 case "$(uname -s)" in
   Linux) host=linux-x86_64 ;;
   Darwin) host=darwin-x86_64 ;;
@@ -33,11 +39,11 @@ if [[ ! -f ffbuild/config.mak ]]; then
         --ar=llvm-ar --nm=llvm-nm --ranlib=llvm-ranlib --strip=llvm-strip \
         --host-cc="${HOST_CC:-cc}" \
         --disable-autodetect --disable-debug --disable-doc --disable-programs \
-        --disable-everything --disable-network --disable-asm --enable-avformat \
+        --disable-everything --disable-network "${asm[@]}" --enable-avformat \
         --disable-avdevice --disable-avfilter --disable-swscale --enable-swresample \
         --enable-small --enable-pic --enable-static --disable-shared \
-        --enable-decoder=vp6f,vp6,wmv1,wmv2,wmv3,vc1,msmpeg4v1,msmpeg4v2,msmpeg4v3,flv,wmav1,wmav2,wmapro,adpcm_ms,mp1,mp2,mp3,mpeg1video,mpeg2video \
-        --enable-demuxer=asf,avi,flv,mpegps --enable-parser=ac3,mpegaudio,mpeg4video,mpegvideo,vc1,h264,aac \
+        --enable-decoder=vp6f,vp6,wmv1,wmv2,wmv3,vc1,msmpeg4v1,msmpeg4v2,msmpeg4v3,flv,wmav1,wmav2,wmapro,adpcm_ms,mp1,mp2,mp3,mpeg1video,mpeg2video,mpeg4,h264,vorbis \
+        --enable-bsf=extract_extradata --enable-demuxer=asf,avi,flv,mpegps,ogg --enable-parser=ac3,mpegaudio,mpeg4video,mpegvideo,vc1,h264,aac \
         --extra-cflags="-ffunction-sections -fdata-sections"
 fi
 # Clang expands __FILE__ in libavutil assertions. Map the source path, including

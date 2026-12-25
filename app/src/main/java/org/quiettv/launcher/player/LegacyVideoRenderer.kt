@@ -21,16 +21,21 @@ private const val MAX_PACKET_BYTES = 4 * 1024 * 1024
 private const val MAX_CONFIG = 64 * 1024
 
 @androidx.annotation.OptIn(UnstableApi::class)
-internal class LegacyVideoRenderer(joinMs: Long, handler: Handler, listener: VideoRendererEventListener) :
+internal class LegacyVideoRenderer(
+    joinMs: Long, handler: Handler, listener: VideoRendererEventListener, private val localVideo: Boolean,
+) :
     DecoderVideoRenderer(joinMs, handler, listener, DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY) {
 
     override fun getName() = "QuietLegacyVideoRenderer"
 
     private fun support(format: Format) = when {
-        legacyVideoCodec(format.sampleMimeType) == 0 -> C.FORMAT_UNSUPPORTED_TYPE
+        legacyVideoCodec(format.sampleMimeType) == 0 &&
+            !(localVideo && High10Avc.accepts(format.sampleMimeType, format.initializationData)) ->
+            C.FORMAT_UNSUPPORTED_TYPE
         format.cryptoType != C.CRYPTO_TYPE_NONE || format.drmInitData != null -> C.FORMAT_UNSUPPORTED_DRM
         format.width !in 1..SIDE || format.height !in 1..SIDE -> C.FORMAT_UNSUPPORTED_SUBTYPE
-        format.initializationData.size > 1 || format.initializationData.any { it.size > MAX_CONFIG } ||
+        format.initializationData.size > 1 && format.sampleMimeType != "video/avc" ||
+            format.initializationData.any { it.size > MAX_CONFIG } ||
             !Vp6Native.available -> C.FORMAT_UNSUPPORTED_SUBTYPE
         else -> C.FORMAT_HANDLED
     }
@@ -92,7 +97,9 @@ private class LegacyVideoDecoder(private val format: Format) :
     private var timing = LegacyVideoTiming()
     private val worker = Thread(::consume, "QuietTV.LegacyVideo").apply { start() }
 
-    override fun getName() = "QuietFFmpeg-" + format.sampleMimeType?.substringAfterLast('-')
+    private val avc = format.sampleMimeType == "video/avc"
+    override fun getName() = if (avc) "QuietFFmpeg-high10" else
+        "QuietFFmpeg-" + format.sampleMimeType?.substringAfterLast('-')
 
     override fun setOutputStartTimeUs(outputStartTimeUs: Long) {
         synchronized(lock) { startUs = outputStartTimeUs }
@@ -199,8 +206,16 @@ private class LegacyVideoDecoder(private val format: Format) :
             timing = LegacyVideoTiming()
             epoch = version
             if (end) return publishEnd(version)
-            context = LegacyVideoNative.open(legacyVideoCodec(format.sampleMimeType),
-                format.width, format.height, format.initializationData.singleOrNull() ?: byteArrayOf())
+            val config = if (avc) {
+                val parts = format.initializationData
+                java.nio.ByteBuffer.allocate(parts.sumOf { it.size }).apply {
+                    for (part in parts) put(part)
+                }.array()
+            } else format.initializationData.singleOrNull() ?: byteArrayOf()
+            context = LegacyVideoNative.open(
+                if (avc) High10Avc.CODEC else legacyVideoCodec(format.sampleMimeType),
+                format.width, format.height, config,
+            )
             check(context != 0L) { "Video decoder unavailable" }
         }
         check(!packet.isEncrypted)

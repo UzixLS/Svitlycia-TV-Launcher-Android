@@ -24,7 +24,32 @@ class LegacySignatureTest {
         return chunk("RIFF", "AVI ".toByteArray() + chunk("JUNK", "DIV3!".toByteArray()) + header)
     }
 
+    @Test fun part2UsesFallbackOnlyForDeclaredMicrosoftAdpcm() {
+        fun sample(tag: Int, first: Boolean): ByteArray {
+            val wave = le(50).apply {
+                putShort(tag.toShort())
+                putShort(2)
+                putInt(48000)
+                putInt(48282)
+                putShort(1024)
+                putShort(4)
+                putShort(32)
+            }.array()
+            val audio = chunk("LIST", "strl".toByteArray() + chunk("strh", "auds".toByteArray() + ByteArray(52)) +
+                chunk("strf", wave))
+            val video = chunk("LIST", "strl".toByteArray() + chunk("strh", "vids".toByteArray() + ByteArray(52)) +
+                chunk("strf", le(40).putInt(40).put(ByteArray(12)).put("XVID".toByteArray()).array()))
+            val streams = if (first) audio + video else video + audio
+            return chunk("RIFF", "AVI ".toByteArray() + chunk("LIST", "hdrl".toByteArray() + streams))
+        }
+        for (first in listOf(true, false)) {
+            assertEquals(LegacySignature(LEGACY_AVI, 12), detect(sample(2, first)))
+            for (tag in listOf(1, 0x11, 0x55, 0x2000)) assertNull(detect(sample(tag, first)))
+        }
+    }
+
     @Test fun onlyConfirmedVideoBitmapFormatsEnterAviFallback() {
+        assertEquals(LegacySignature(2, 6), detect(avi("MP42")))
         assertEquals(LegacySignature(2, 7), detect(avi("DIV3")))
         assertEquals(LegacySignature(2, 7), detect(avi("mp43")))
         assertEquals(LegacySignature(2, 8), detect(avi("VP60")))
@@ -34,6 +59,60 @@ class LegacySignatureTest {
         val truncated = avi("DIV3").dropLast(1).toByteArray()
         assertNull(detect(truncated))
         assertNull(detect(avi("VP60").apply { fill(-1, 16, 20) }))
+    }
+
+    private fun bos(packet: ByteArray, serial: Int = 1): ByteArray {
+        val count = packet.size / 255 + 1
+        val lace = ByteArray(count) { 0xff.toByte() }
+        lace[count - 1] = (packet.size % 255).toByte()
+        // The probe checks structure. FFmpeg verifies the CRC when opening the stream.
+        return le(27).put("OggS".toByteArray()).put(0).put(2).putLong(0).putInt(serial)
+            .putInt(0).putInt(0).put(count.toByte()).array() + lace + packet
+    }
+
+    private fun ogm(tag: String = "XVID") = le(53)
+        .put("\u0001video\u0000\u0000\u0000".toByteArray()).put(tag.toByteArray())
+        .putInt(52).putLong(400000).putLong(1).putInt(1).putLong(0).putInt(640).putInt(360).array()
+
+    @Test fun ogmIdentifiesVideoEvenAfterOtherLogicalStreams() {
+        val audio = bos("\u0001vorbis".toByteArray() + ByteArray(23))
+        val mp3 = bos("\u0001audio\u0000\u0000\u00000055".toByteArray() + ByteArray(40))
+        val signature = LegacySignature(6, 12)
+        for (tag in listOf("XVID", "DivX", "DX50", "FMP4", "mp4v")) {
+            val video = bos(ogm(tag), serial = 2)
+            assertEquals(signature, detect(video + audio))
+            assertEquals(signature, detect(audio + video))
+            assertEquals(signature, detect(mp3 + video))
+        }
+        assertEquals(signature, detect(bos(ogm() + ByteArray(250))))
+        val dshow = le(184).apply {
+            put("\u0001Direct Show Samples embedded in Ogg".toByteArray())
+            position(68)
+            put("XVID".toByteArray())
+            putInt(96, 0x05589f80)
+            putLong(164, 400000L)
+            putInt(176, 640)
+            putInt(180, 360)
+        }
+        assertEquals(signature, detect(bos(dshow.array())))
+    }
+
+    @Test fun ogmRequiresAMatchingVideoHeaderInsideTheFirstPacketOfABosPage() {
+        val audio = bos("\u0001vorbis".toByteArray() + ogm())
+        assertNull(detect(audio))
+        assertNull(detect(bos("\u0080theora".toByteArray() + ogm())))
+        assertNull(detect(bos("OpusHead".toByteArray() + ogm())))
+        assertNull(detect(bos(ogm("H264"))))
+        assertNull(detect(bos(ogm("DIV3"))))
+        assertNull(detect(bos(ogm().apply { fill(0, 17, 25) })))
+        assertNull(detect(bos(ogm().apply { fill(-1, 45, 49) })))
+        assertNull(detect(bos(ogm().copyOf(49))))
+        assertNull(detect(audio + bos(ogm()).apply { this[5] = 0 }))
+        assertNull(detect(bos(ogm()).apply { this[4] = 1 }))
+        assertNull(detect(bos(ogm()).apply { this[27] = -1 }))
+        val page = bos(ogm())
+        for (length in page.indices) assertNull(detect(page.copyOf(length), page.size.toLong()))
+        assertNull(LegacyProbe(LegacyRoutes(), page.size.toLong()) { _, _, _ -> error("disabled") }.detect())
     }
 
     private fun asf(tag: String, encrypted: Boolean = false, extension: ByteArray = byteArrayOf()): ByteArray {
@@ -79,6 +158,34 @@ class LegacySignatureTest {
     private fun ps(pack: String, section: String): ByteArray {
         val body = hex("0f000001b32d01e034800015fc" + section + "000001b80000")
         return hex(pack + "000001e000") + body.size.toByte() + body
+    }
+
+    @Test fun cdxaNeedsFormTwoSectorsAndARecognizedMpeg1Program() {
+        val raw = ByteArray(2352)
+        raw.fill(0xff.toByte(), 1, 11)
+        raw[15] = 2
+        raw[18] = 32
+        raw[22] = 32
+        val video = raw.copyOf()
+        ps("000001ba2100010001800101", "").copyInto(video, 24)
+        val good = chunk("RIFF", "CDXA".toByteArray() + chunk("fmt ", ByteArray(16)) + chunk("data", raw + video))
+        assertEquals(LegacySignature(LEGACY_PS, 10), detect(good))
+        assertNull(detect(good.copyOf().apply { set(44 + 18, 0) }))
+        assertNull(detect(good.copyOf().apply { set(44 + 2352 + 15, 1) }))
+        assertNull(detect(good.copyOf().apply { set(44 + 2352 + 24, 1) }))
+    }
+
+    @Test fun vcdPaddingOnlyAtSectorBoundariesBeforeValidatedPacks() {
+        val pack = "000001ba2100010001800101"
+        val body = 2324 - 20 - 12 - 6
+        val sector = hex(pack + "000001be") + byteArrayOf((body shr 8).toByte(), body.toByte()) +
+            ByteArray(body) + ByteArray(20)
+        val video = sector + ps(pack, "")
+        assertEquals(LegacySignature(LEGACY_PS, 10), detect(video))
+        assertNull(detect(video.copyOf().apply { set(2323, 5) }))
+        assertNull(detect(video.copyOf().apply { set(2324 + 8, 0) }))
+        assertNull(detect(sector + byteArrayOf(0) + ps(pack, "")))
+        assertNull(detect(sector))
     }
 
     @Test fun mpeg1ConfigurationForDecodingAfterRandomAccess() {

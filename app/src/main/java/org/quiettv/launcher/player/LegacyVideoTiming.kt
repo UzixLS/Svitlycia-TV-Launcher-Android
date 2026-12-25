@@ -15,6 +15,7 @@ internal fun legacyVideoCodec(mime: String?): Int = when (mime) {
     "video/x-qt-flv1" -> 9
     "video/x-qt-mpeg1video" -> 10
     "video/x-qt-mpeg2video" -> 11
+    "video/x-qt-mpeg4" -> 12
     else -> 0
 }
 

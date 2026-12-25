@@ -34,6 +34,30 @@ class AviAudioHeaderTest {
                 chunk("strf", format),
         )
 
+    @Test fun remapsOnlyKnownLowercaseAvcCompressionInCompleteVideoHeaders() {
+        fun picture(tag: String) = little(40).apply {
+            putInt(40)
+            position(16)
+            put(tag.toByteArray())
+        }.array()
+        for (lower in listOf("h264", "x264")) {
+            val video = stream("vids", picture(lower))
+            val expected = stream("vids", picture("H264"))
+            assertTrue(AviAudioHeader.adapt(video, 0, video.size).isEmpty())
+            assertArrayEquals(expected, video)
+        }
+        val untouched = listOf(
+            stream("vids", picture("XVID")), stream("auds", picture("h264")),
+            stream("vids", picture("h264").copyOf(39)),
+            stream("vids", picture("h264")) + byteArrayOf(1, 2),
+        )
+        for (item in untouched) {
+            val input = item.copyOf()
+            AviAudioHeader.adapt(input, 0, input.size)
+            assertArrayEquals(item, input)
+        }
+    }
+
     @Test fun requestsMultipartInspectionOnlyForACompleteStreamIndexHeader() {
         var requests = 0
         fun scan(bytes: ByteArray) {

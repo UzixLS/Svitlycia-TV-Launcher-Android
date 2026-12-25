@@ -23,6 +23,24 @@ internal fun legacyDirectory(path: String, root: String): String? {
     return path.substring(root.length + 1).substringBeforeLast('/', "")
 }
 
+/** Keep classified media on the fast path. Files-only rows must be readable regular
+ * files before they may appear as videos or be attached as sidecar captions. */
+internal inline fun indexedMediaKind(type: Int, name: String, showOther: Boolean, readable: () -> Boolean): Kind? =
+    when (type) {
+        FileColumns.MEDIA_TYPE_VIDEO -> Kind.VIDEO
+        FileColumns.MEDIA_TYPE_IMAGE -> Kind.PHOTO
+        FileColumns.MEDIA_TYPE_AUDIO -> Kind.AUDIO
+        else -> {
+            val movie = type == FileColumns.MEDIA_TYPE_NONE && name.endsWith(".ogm", ignoreCase = true)
+            when {
+                !movie && !showOther && !Companions.isText(name) -> null
+                !readable() -> null
+                movie -> Kind.VIDEO
+                else -> Kind.OTHER
+            }
+        }
+    }
+
 internal class MediaIndex(private val resolver: ContentResolver) {
     // All queries run on UsbSource's IO dispatcher, with cancellation wired to the provider.
     suspend fun read(disk: MountedDisk, showOther: Boolean): CatalogTree =
@@ -55,13 +73,13 @@ internal class MediaIndex(private val resolver: ContentResolver) {
             MediaStore.Video.VideoColumns.DURATION,
         )
         val types = listOf(FileColumns.MEDIA_TYPE_VIDEO, FileColumns.MEDIA_TYPE_IMAGE, FileColumns.MEDIA_TYPE_AUDIO)
-        val captionTypes = listOf("%.srt", "%.ass", "%.ssa", "%.vtt")
+        val extraTypes = listOf("%.srt", "%.ass", "%.ssa", "%.vtt", "%.ogm")
         val selection = if (showOther) null else {
             FileColumns.MEDIA_TYPE + " IN (" + types.joinToString() + ") OR " +
-                captionTypes.joinToString(" OR ") { MediaColumns.DISPLAY_NAME + " LIKE ?" }
+                extraTypes.joinToString(" OR ") { MediaColumns.DISPLAY_NAME + " LIKE ?" }
         }
         val tree = CatalogTree()
-        val rows = resolver.query(collection, columns, selection, if (showOther) null else captionTypes.toTypedArray(), null, signal)
+        val rows = resolver.query(collection, columns, selection, if (showOther) null else extraTypes.toTypedArray(), null, signal)
             ?: error("No media cursor")
         rows.use { cursor ->
             while (cursor.moveToNext()) {
@@ -73,23 +91,18 @@ internal class MediaIndex(private val resolver: ContentResolver) {
                     val file = cursor.getString(3) ?: continue
                     legacyDirectory(file, requireNotNull(disk.legacyRoot)) ?: continue
                 }
-                val kind = when (cursor.getInt(1)) {
-                    FileColumns.MEDIA_TYPE_VIDEO -> Kind.VIDEO
-                    FileColumns.MEDIA_TYPE_IMAGE -> Kind.PHOTO
-                    FileColumns.MEDIA_TYPE_AUDIO -> Kind.AUDIO
-                    else -> Kind.OTHER
-                }
-                val base = when (kind) {
-                    Kind.VIDEO -> video
-                    Kind.AUDIO -> audio
-                    Kind.PHOTO -> photo
+                val type = cursor.getInt(1)
+                // Some MediaProviders index OGM only in Files. Keep the provider's original URI.
+                val base = when (type) {
+                    FileColumns.MEDIA_TYPE_VIDEO -> video
+                    FileColumns.MEDIA_TYPE_AUDIO -> audio
+                    FileColumns.MEDIA_TYPE_IMAGE -> photo
                     else -> collection
                 }
                 val uri = ContentUris.withAppendedId(base, cursor.getLong(0))
+                val kind = indexedMediaKind(type, name, showOther) { readableFile(uri, signal) } ?: continue
                 if (kind == Kind.OTHER) {
-                    val caption = Companions.isText(name)
-                    if ((!showOther && !caption) || !readableFile(uri, signal)) continue
-                    if (caption) tree.caption(directory, name, uri, cursor.getLong(5))
+                    if (Companions.isText(name)) tree.caption(directory, name, uri, cursor.getLong(5))
                     if (!showOther) continue
                 }
                 tree.add(

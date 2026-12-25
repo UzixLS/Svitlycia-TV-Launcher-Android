@@ -150,6 +150,35 @@ static void draw(const AVFrame *frame, ANativeWindow_Buffer *target) {
     }
 }
 
+// AVC High 10. Convert to the existing 8-bit SDR surface in one pass. Each
+// plane uses its own stride. Do not retain or expose any decoded samples.
+static void draw_high(const AVFrame *frame, ANativeWindow_Buffer *target, int shift) {
+    const int full = frame->color_range == AVCOL_RANGE_JPEG;
+    const int hd = frame->colorspace == AVCOL_SPC_BT709 ||
+        (frame->colorspace == AVCOL_SPC_UNSPECIFIED && frame->height >= 720);
+    const int y_mul = full ? 256 : 298;
+    const int y_sub = full ? 0 : 64;
+    const int cr = full ? (hd ? 403 : 359) : (hd ? 459 : 409);
+    const int cg1 = full ? (hd ? 48 : 88) : (hd ? 55 : 100);
+    const int cg2 = full ? (hd ? 120 : 183) : (hd ? 136 : 208);
+    const int cb = full ? (hd ? 475 : 454) : (hd ? 541 : 516);
+    for (int line = 0; line < frame->height; ++line) {
+        const uint16_t *y = (const uint16_t *)(frame->data[0] + line * frame->linesize[0]);
+        const uint16_t *u = (const uint16_t *)(frame->data[1] + (line >> shift) * frame->linesize[1]);
+        const uint16_t *v = (const uint16_t *)(frame->data[2] + (line >> shift) * frame->linesize[2]);
+        uint8_t *row = (uint8_t *)target->bits + (size_t)line * target->stride * 4;
+        for (int x = 0; x < frame->width; ++x) {
+            const int c = y_mul * (y[x] - y_sub) + 512;
+            const int d = u[x >> shift] - 512;
+            const int e = v[x >> shift] - 512;
+            *row++ = clamp((c + cr * e) >> 10);
+            *row++ = clamp((c - cg1 * d - cg2 * e) >> 10);
+            *row++ = clamp((c + cb * d) >> 10);
+            *row++ = 255;
+        }
+    }
+}
+
 JNIEXPORT jboolean JNICALL ENTRY(render)(JNIEnv *env, jclass type, jlong frameId, jobject surface) {
     (void)type;
     AVFrame *frame = (AVFrame *)(uintptr_t)frameId;
@@ -167,8 +196,12 @@ JNIEXPORT jboolean JNICALL ENTRY(render)(JNIEnv *env, jclass type, jlong frameId
     if (ANativeWindow_lock(window, &target, NULL)) goto finish;
     if (target.bits && target.width == frame->width && target.stride >= frame->width &&
         target.height == frame->height && target.format == WINDOW_FORMAT_RGBA_8888) {
-        draw(frame, &target);
-        ok = JNI_TRUE;
+        switch (frame->format) {
+            case AV_PIX_FMT_YUV420P: draw(frame, &target); ok = JNI_TRUE; break;
+            case AV_PIX_FMT_YUV420P10LE: draw_high(frame, &target, 1); ok = JNI_TRUE; break;
+            case AV_PIX_FMT_YUV444P10LE: draw_high(frame, &target, 0); ok = JNI_TRUE; break;
+            default: break;
+        }
     }
     if (ANativeWindow_unlockAndPost(window) != 0) ok = JNI_FALSE;
 finish:

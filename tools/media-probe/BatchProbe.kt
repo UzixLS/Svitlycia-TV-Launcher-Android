@@ -75,7 +75,7 @@ class BatchProbe : Instrumentation() {
             val budget = lookup + 8000 + when (profile) {
                 "scan" -> 0L
                 "quick" -> timeout + span
-                else -> (timeout + span) * 3 + minOf(timeout, 5500) * (switches + 1)
+                else -> (timeout + span) * 3 + minOf(timeout, 11000) * (switches + 1)
             }
             for (id in order) {
                 if (stopped.get()) break
@@ -286,6 +286,9 @@ class BatchProbe : Instrumentation() {
             val bytes = rr.pcmBytes.get()
             val blocks = rr.pcmBlocks.get()
             val dropped = drops()
+            val sent = player.videoDecoderCounters?.renderedOutputBufferCount ?: 0
+            var receivedBeforeCallback = 0
+            var firstArrival = -1L
             val buffering = waits
             var ready = -1L
             var landing = -1L
@@ -302,7 +305,11 @@ class BatchProbe : Instrumentation() {
             }
             fun arrived() {
                 // A previously queued frame can reach the reader just after a seek.
-                if (target > 0 && first < 0) return
+                if (target > 0 && first < 0) {
+                    receivedBeforeCallback++
+                    return
+                }
+                if (firstArrival < 0) firstArrival = now() - epoch
                 val stamp = SystemClock.elapsedRealtimeNanos()
                 if (frames == 0) firstNs = stamp else maxGap = maxOf(maxGap, stamp - lastNs)
                 lastNs = stamp
@@ -346,6 +353,8 @@ class BatchProbe : Instrumentation() {
                 }
                 windows.put(JSONObject().put("at", at).put("target", target).put("firstMs", first)
                     .put("readyMs", ready).put("ms", time).put("pos", position).put("landing", landing)
+                    .put("arrivedMs", firstArrival).put("early", receivedBeforeCallback)
+                    .put("rendered", (player.videoDecoderCounters?.renderedOutputBufferCount ?: sent) - sent)
                     .put("frames", frames).put("fps1000", rate).put("maxGap", maxGap / 1_000_000L)
                     .put("drop", (drops() - dropped).coerceAtLeast(0)).put("waits", waits - buffering)
                     .put("pcm", rr.pcmBytes.get() - bytes).put("blocks", count).put("ended", ended)
@@ -390,7 +399,7 @@ class BatchProbe : Instrumentation() {
                 else { playback.select(choice); true }
             }
             if (!started) status = "skipped"
-            while (started && now() - since < minOf(limit, 5500L)) {
+            while (started && now() - since < minOf(limit, 11000L)) {
                 Thread.sleep(50)
                 val stop = ui {
                     playback.tick()

@@ -7,6 +7,7 @@ internal const val LEGACY_ASF = 1
 internal const val LEGACY_AVI = 2
 internal const val LEGACY_FLV = 3
 internal const val LEGACY_PS = 4
+internal const val LEGACY_OGM = 6 // Native demuxer number 5 is reserved for small MPEG-2 PS.
 
 /** This is an allow-list of container/codec combinations, not a general replacement demuxer. */
 internal class LegacyRoutes(
@@ -15,16 +16,20 @@ internal class LegacyRoutes(
     val flv1: Boolean = false,
     val mpeg1: Boolean = false,
     val smallMpeg2: Boolean = false,
+    val ogmMpeg4: Boolean = false,
+    val aviAdpcm: Boolean = false,
 ) {
-    val enabled = asf.isNotEmpty() || avi.isNotEmpty() || flv1 || mpeg1 || smallMpeg2
+    val enabled = asf.isNotEmpty() || avi.isNotEmpty() || flv1 || mpeg1 || smallMpeg2 || ogmMpeg4
 }
 
 internal val confirmedRoutes = LegacyRoutes(
     asf = setOf("WMV3"),
-    avi = setOf("DIV3", "DIV4", "DIV5", "DIV6", "MP43", "MPG3", "AP41", "COL1", "VP60", "VP61", "VP62"),
+    avi = setOf("MP42", "DIV3", "DIV4", "DIV5", "DIV6", "MP43", "MPG3", "AP41", "COL1", "VP60", "VP61", "VP62"),
     flv1 = true,
     mpeg1 = true,
     smallMpeg2 = true,
+    ogmMpeg4 = true,
+    aviAdpcm = true,
 )
 
 internal data class LegacySignature(val kind: Int, val codec: Int)
@@ -62,10 +67,12 @@ internal class LegacyProbe(
             need(12)
             when {
                 four(0) == "RIFF" && four(8) == "AVI " && routes.avi.isNotEmpty() -> avi()
+                four(0) == "RIFF" && four(8) == "CDXA" && routes.mpeg1 -> cdxa()
                 le32(0) == 0x75b22630L && routes.asf.isNotEmpty() -> asf()
                 be24(0) == 0x464c56 && routes.flv1 -> flv()
                 be24(0) == 1 && b(3) == 0xba && b(4) and 0xc0 == 0x40 && routes.smallMpeg2 -> smallProgram()
                 be24(0) == 1 && b(3) == 0xba && routes.mpeg1 -> program()
+                four(0) == "OggS" && routes.ogmMpeg4 -> ogm()
                 else -> null
             }
         } catch (_: EOFException) {
@@ -90,16 +97,60 @@ internal class LegacyProbe(
         return LegacySignature(kind, id)
     }
 
+    /** Inspect only the first packet of each beginning-of-stream page. An audio
+     * stream may precede the movie. Ordinary Ogg audio and Theora stay untouched. */
+    private fun ogm(): LegacySignature? {
+        var page = 0
+        repeat(32) {
+            need(page + 27)
+            if (four(page) != "OggS" || b(page + 4) != 0 || b(page + 5) != 2) return null
+            val segments = b(page + 26)
+            if (segments == 0) return null
+            val body = page + 27 + segments
+            need(body)
+            var end = body
+            var firstEnd = 0
+            for (at in page + 27 until body) {
+                end += b(at)
+                if (b(at) < 255 && firstEnd == 0) firstEnd = end
+            }
+            need(end)
+            val size = firstEnd - body
+            val tag = when {
+                size >= 53 && guid(body, OGM_VIDEO) -> {
+                    if (le32(body + 45) !in 1L..2048L || le32(body + 49) !in 1L..2048L) return null
+                    if (small64(body + 17) == 0L || small64(body + 25) == 0L) return null
+                    four(body + 9)
+                }
+                size >= 184 && guid(body, OGM_DSHOW) && le32(body + 96) == 0x05589f80L -> {
+                    if (le32(body + 176) !in 1L..2048L || le32(body + 180) !in 1L..2048L) return null
+                    if (small64(body + 164) == 0L) return null
+                    four(body + 68)
+                }
+                else -> null
+            }
+            if (tag != null) {
+                return if (tag.uppercase(Locale.ROOT) in OGM_MPEG4) LegacySignature(LEGACY_OGM, 12) else null
+            }
+            page = end
+        }
+        return null
+    }
+
     private fun avi(): LegacySignature? {
         val root = le32(4) + 8
         if (root !in 24L..length) return null
         val header = list(12, root, "hdrl") ?: return null
         var position = header.first
+        var adpcm = false
+        var part2 = false
         repeat(64) {
             val stream = list(position, header.second, "strl") ?: return null
             position = (stream.second + (stream.second and 1L)).toInt()
             var at = stream.first
             var hasVideo = false
+            var hasAudio = false
+            var hasFormat = false
             for (chunk in 0 until 32) {
                 if (at + 8 > stream.second) break
                 need(at + 8)
@@ -111,17 +162,33 @@ internal class LegacyProbe(
                         if (size < 48) return null
                         need(at + 12)
                         hasVideo = four(at + 8) == "vids"
+                        hasAudio = four(at + 8) == "auds"
                     }
-                    "strf" -> if (hasVideo) {
-                        if (size < 40) return null
-                        need(at + 28)
-                        if (le32(at + 8) !in 40L..size) return null
-                        return video(LEGACY_AVI, four(at + 24))
+                    "strf" -> {
+                        if (hasFormat) return null
+                        hasFormat = true
+                        if (hasVideo) {
+                            if (size < 40 || part2) return null
+                            need(at + 28)
+                            if (le32(at + 8) !in 40L..size) return null
+                            val tag = four(at + 24).uppercase(Locale.ROOT)
+                            if (!routes.aviAdpcm || tag !in setOf("XVID", "DIVX", "DX50", "FMP4")) {
+                                return video(LEGACY_AVI, tag)
+                            }
+                            part2 = true
+                        } else if (hasAudio && size >= 22) {
+                            // Only WAVE_FORMAT_ADPCM (Microsoft), never IMA ADPCM or PCM.
+                            need(at + 30)
+                            if (le16(at + 8) == 2 && le16(at + 10) in 1..2 &&
+                                le16(at + 20) > 0 && le16(at + 22) == 4 &&
+                                le16(at + 24).toLong() in 4L..(size - 18)) adpcm = true
+                        }
                     }
                 }
                 at = (end + (size and 1L)).toInt()
             }
-            if (hasVideo) return null
+            if (hasVideo && !hasFormat) return null
+            if (part2 && adpcm) return LegacySignature(LEGACY_AVI, 12)
         }
         return null
     }
@@ -216,16 +283,46 @@ internal class LegacyProbe(
     }
 
     /** Require an MPEG-1 pack and a sequence header in a video PES. Never claim MPEG-2 packs. */
-    private fun program(): LegacySignature? {
-        if (b(4) and 0xf1 != 0x21 || b(6) and 1 == 0 || b(8) and 1 == 0 ||
-            b(9) and 0x80 == 0 || b(11) and 1 == 0) return null
-        var at = 12
+    private fun pack(at: Int): Boolean {
+        need(at + 12)
+        return be24(at) == 1 && b(at + 3) == 0xba && b(at + 4) and 0xf1 == 0x21 &&
+            b(at + 6) and 1 != 0 && b(at + 8) and 1 != 0 && b(at + 9) and 0x80 != 0 &&
+            b(at + 11) and 1 != 0
+    }
+
+    /** Raw mode-2 Video CD sectors. MPEG-PS skips the framing itself. */
+    private fun cdxa(): LegacySignature? {
+        need(44)
+        if (le32(4) + 8 != length || four(12) != "fmt " || le32(16) != 16L ||
+            four(36) != "data" || le32(40) != length - 44 || (length - 44) % 2352 != 0L) return null
+        // Some VCDs precede their program with zero-filled sectors.
+        for (i in 0 until 64) {
+            val sector = 44 + i * 2352
+            need(sector + 24)
+            if (b(sector) != 0 || (1..10).any { b(sector + it) != 255 } || b(sector + 11) != 0 ||
+                b(sector + 15) != 2 || b(sector + 18) and 32 == 0 ||
+                le32(sector + 16) != le32(sector + 20)) return null
+            val start = sector + 24
+            if (pack(start)) program(start)?.let { return it }
+        }
+        return null
+    }
+
+    private fun program(start: Int = 0): LegacySignature? {
+        if (!pack(start)) return null
+        var at = start + 12
         repeat(64) {
             need(at + 6)
-            if (be24(at) != 1) return null
+            if (be24(at) != 1) {
+                // A Video CD can fill the tail of a 2324-byte sector with zeroes.
+                // Only cross it at a confirmed PES boundary and a validated next pack.
+                val tail = 2324 - at % 2324
+                if (tail !in 1..32 || !pack(at + tail) || (at until at + tail).any { b(it) != 0 }) return null
+                at += tail
+            }
             val code = b(at + 3)
             if (code == 0xba) {
-                if (b(at + 4) and 0xf1 != 0x21) return null
+                if (!pack(at)) return null
                 at += 12
             } else {
                 if (code < 0xbb) return null
@@ -331,6 +428,9 @@ internal class LegacyProbe(
 
     private companion object {
         const val MAX_HEADER = 512 * 1024
+        val OGM_VIDEO = "\u0001video".toByteArray()
+        val OGM_DSHOW = "\u0001Direct Show Samples embedded in Ogg".toByteArray()
+        val OGM_MPEG4 = setOf("XVID", "DIVX", "DX50", "FMP4", "MP4V", "MP4S", "M4S2", "3IV2")
         fun guidBytes(value: String) = value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         val HEADER = guidBytes("3026b2758e66cf11a6d900aa0062ce6c")
         val STREAM = guidBytes("9107dcb7b7a9cf118ee600c00c205365")

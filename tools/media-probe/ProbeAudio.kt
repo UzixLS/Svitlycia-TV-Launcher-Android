@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class ProbeRenderers(context: Context): QuietRenderers(context) {
+    init { localVideo = true }
     val pcmBlocks = AtomicLong()
     val pcmBytes = AtomicLong()
     val pcmTimeUs = AtomicLong(C.TIME_UNSET)

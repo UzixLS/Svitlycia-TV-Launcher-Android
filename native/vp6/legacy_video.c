@@ -27,6 +27,8 @@ static enum AVCodecID video_id(jint code) {
         case 9: return AV_CODEC_ID_FLV1;
         case 10: return AV_CODEC_ID_MPEG1VIDEO;
         case 11: return AV_CODEC_ID_MPEG2VIDEO;
+        case 12: return AV_CODEC_ID_MPEG4;
+        case 13: return AV_CODEC_ID_H264;
         default: return AV_CODEC_ID_NONE;
     }
 }
@@ -45,8 +47,8 @@ JNIEXPORT jlong JNICALL ENTRY(open)(JNIEnv *env, jclass type, jint code,
     ctx->width = width;
     ctx->height = height;
     ctx->max_pixels = SIDE * SIDE;
-    ctx->thread_count = 1;
-    ctx->thread_type = 0;
+    ctx->thread_count = code == 13 ? 3 : 1;
+    ctx->thread_type = code == 13 ? FF_THREAD_FRAME | FF_THREAD_SLICE : 0;
     ctx->pkt_timebase = (AVRational){1, 1000000};
     if (n > 0) {
         ctx->extradata = av_mallocz((size_t)n + AV_INPUT_BUFFER_PADDING_SIZE);
@@ -108,8 +110,11 @@ JNIEXPORT jlong JNICALL ENTRY(receive)(JNIEnv *env, jclass type, jlong handle, j
         if (status == AVERROR_EOF) return -2;
         return -1;
     }
-    // The shared software renderer accepts 8-bit planar YUV 4:2:0.
-    if (frame->format != AV_PIX_FMT_YUV420P ||
+    // Do not hand packed, high dynamic range, or unknown layouts to the SDR renderer.
+    if ((frame->format != AV_PIX_FMT_YUV420P && frame->format != AV_PIX_FMT_YUV420P10LE &&
+         frame->format != AV_PIX_FMT_YUV444P10LE) ||
+        (ctx->codec_id == AV_CODEC_ID_H264 &&
+         (frame->color_trc == AVCOL_TRC_SMPTE2084 || frame->color_trc == AVCOL_TRC_ARIB_STD_B67)) ||
         frame->width <= 0 || frame->width > SIDE || frame->height <= 0 || frame->height > SIDE ||
         !frame->data[0] || !frame->data[1] || !frame->data[2]) goto fail;
     const jlong whp[] = {frame->width, frame->height, frame->best_effort_timestamp};

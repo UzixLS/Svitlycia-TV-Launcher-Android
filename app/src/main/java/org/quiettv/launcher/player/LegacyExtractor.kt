@@ -28,6 +28,7 @@ internal class LegacyExtractor(private val context: Context, private val uri: Ur
     private val meta = LongArray(3)
     private var streams: Array<Stream?> = emptyArray()
     private var pendingUs: Long? = null
+    private var spark: FlvVp6Seek? = null
     private var handle = 0L
     private var reader: LegacyCursor? = null
     private var skipped = 0
@@ -74,7 +75,7 @@ internal class LegacyExtractor(private val context: Context, private val uri: Ur
                 if (cursor.failed) throw IOException("Media read failed")
                 if (handle == 0L) malformed()
                 try {
-                    initialize(known)
+                    initialize(known, size)
                 } catch (failure: Throwable) {
                     closeHandle()
                     throw failure
@@ -83,7 +84,10 @@ internal class LegacyExtractor(private val context: Context, private val uri: Ur
             }
             pendingUs?.let { timeUs ->
                 cursor.reset()
-                val moved = LegacyNative.seek(handle, timeUs)
+                val key = spark?.let { map ->
+                    inspectInput(context, uri) { input -> map.refine(timeUs, input) }
+                } ?: 0L
+                val moved = LegacyNative.seek(handle, timeUs, key)
                 if (cursor.failed) throw IOException("Media seek failed")
                 if (!moved) malformed()
                 pendingUs = null
@@ -109,7 +113,7 @@ internal class LegacyExtractor(private val context: Context, private val uri: Ur
         }
     }
 
-    private fun initialize(known: LegacySignature) {
+    private fun initialize(known: LegacySignature, size: Long) {
         val movie = LegacyNative.info(handle, -1) ?: malformed()
         if (movie.size != 2 || movie[0] !in 0L..MAX_US || movie[1] !in 1L..32L) malformed()
         var video = false
@@ -156,6 +160,9 @@ internal class LegacyExtractor(private val context: Context, private val uri: Ur
         }
         if (!video) malformed()
         packet.reset(MAX_PACKET)
+        if (known.kind == LEGACY_FLV && movie[0] > 0) {
+            spark = FlvVp6Seek(movie[0], size, null, spark = true)
+        }
         destination.endTracks()
         destination.seekMap(if (movie[0] > 0) LegacyTimeline(movie[0]) else SeekMap.Unseekable(C.TIME_UNSET))
     }
@@ -196,7 +203,7 @@ internal class LegacyExtractor(private val context: Context, private val uri: Ur
         const val MAX_PACKET = 4 * 1024 * 1024
         const val MAX_US = 86_400_000_000L
         val names = listOf("", "wmv1", "wmv2", "wmv3", "vc1", "msmpeg4v1", "msmpeg4v2",
-            "msmpeg4v3", "vp6", "flv1", "mpeg1video", "mpeg2video")
+            "msmpeg4v3", "vp6", "flv1", "mpeg1video", "mpeg2video", "mpeg4")
     }
 }
 
