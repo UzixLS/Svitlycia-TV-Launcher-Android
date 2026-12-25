@@ -48,9 +48,11 @@ The catalog matches companions against the longest unambiguous movie name in the
 
 SRT, VTT, SSA and ASS text tracks can accompany a video in the same directory or up to two levels below it. Android may hide these files from media apps. **Settings → Drives and files → Subtitle folders** optionally opens Android's system folder picker. Choose a directory on a removable volume. The app persists read access only and searches that directory plus two levels under it for text tracks up to 16 MiB. Select the same folder in settings to disconnect it. This requires Android's external storage document provider. The movie list remains usable without the grant.
 
-### Local Matroska files without a usable seek table
+### Local Matroska timelines
 
 When Media3 reports an unseekable Matroska file with a known duration, QuietTV can use a separate read-only MediaStore descriptor to inspect the segment and its first two clusters. A finite, structurally valid segment with increasing timestamps enables a sparse in-memory map. The extraction thread refines the nearest earlier cluster on demand. Each lookup limits positional reads and scans at most 12 MiB for cluster headers. If the file cannot be validated, sequential playback remains available. A sparse or irregular cluster layout can make seeking slower. The regular seek path remains in use for files with a usable index.
+
+When the final cue falls at least 25 seconds short of the declared length, a background check can verify the last video and audio packet times after the player first reaches READY. It reads at most 2 MiB of header and 6 MiB of tail through an independent read-only descriptor. Navigation and the initial start never wait for this check. A verified short timeline uses the later of the video and the selected audio endpoints, so choosing a longer audio track can extend playback. Uncertain checks and movies with external audio keep the original duration.
 
 ## Platform limits
 
@@ -86,7 +88,7 @@ If the JBR cannot reach remote Maven repositories, an optional file-only configu
 
 A separate debug-only test build may be compiled with `./gradlew :app:assembleDebug '-Pquiettv.silentTest=true'` to verify local video playback without decoding audio, requesting audio focus or touching bookmarks. This is off by default. Launch intents cannot enable it. Rebuild normally before evaluating sound and history.
 
-The player checks the exact RIFF/AVI signature before loose elementary-stream detection. Its Media3 1.8 adapter handles MPEG Layer II headers, word-aligned stream names and AC-3 frames split across AVI chunks. These changes apply in memory. The normal renderer can fall back to the [bundled offline audio decoder](docs/DECODER.md). Video decoding still depends on the device. The [isolated playback tests](tools/playback/README.md) check video frames, track controls and decoded PCM without sending samples to an audio output. The [wallpaper probe](tools/wallpaper/README.md) tests the picker with synthetic images and no media permissions.
+The player checks the exact RIFF/AVI signature before loose elementary-stream detection. Its Media3 1.8 adapter handles MPEG Layer II headers, word-aligned stream names and AC-3, MP2 or MP3 audio frames split across AVI chunks or grouped in a single large chunk. These changes apply in memory. The normal renderer can fall back to the [bundled offline audio decoder](docs/DECODER.md). Video decoding still depends on the device. The [isolated playback tests](tools/playback/README.md) check video frames, track controls and decoded PCM without sending samples to an audio output. The [wallpaper probe](tools/wallpaper/README.md) tests the picker with synthetic images and no media permissions.
 
 The [isolated navigation probe](tools/probe/README.md) measures frame commits and folder movement on an Android TV test device. Its manifest, generated content and measurement hooks are outside the app source sets.
 

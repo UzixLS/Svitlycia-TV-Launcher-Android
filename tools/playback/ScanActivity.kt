@@ -178,7 +178,7 @@ class ScanActivity : ComponentActivity() {
                 .put("w",f.width).put("h",f.height).put("rate",f.sampleRate))
             if (g.type == C.TRACK_TYPE_AUDIO) audio += g to ix
         }
-        val dur = player.duration
+        var dur = player.duration
         row.put("duration",dur).put("seek",player.isCurrentMediaItemSeekable)
         fun frames() = player.videoDecoderCounters?.let { it.ensureUpdated();it.renderedOutputBufferCount } ?: 0
         fun active() = audio.indexOfFirst { (g, ix) ->
@@ -217,6 +217,17 @@ class ScanActivity : ComponentActivity() {
         if (!ended && !s.failed && player.playbackState == Player.STATE_READY) {
             val selected = active()
             sample("start",0,selected)
+            // Measure actual startup before waiting for optional duration inspection.
+            val initialElapsed = now - start
+            row.put("startupMs", initialElapsed)
+            val waiting = s.inspectingLength
+            while (s.inspectingLength && now - start - initialElapsed < 8000) delay(24)
+            s.updateTime()
+            if (waiting || dur != s.duration) {
+                row.put("declaredMs",dur).put("adjustmentMs",now - start - initialElapsed)
+                dur = s.duration
+                row.put("duration",dur)
+            }
             if (!ended && !s.failed && player.isCurrentMediaItemSeekable && dur > 4000) {
                 sample("mid",dur/2,selected)
             }

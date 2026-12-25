@@ -70,7 +70,9 @@ internal class Playback(
         private set
     var choices by mutableStateOf(emptyList<TrackChoice>())
         private set
+    val inspectingLength get() = sources.length?.inspecting == true
     private var prepared = false
+    private var completed = false
     private var closed = false
     private val app = context.applicationContext
 
@@ -100,6 +102,7 @@ internal class Playback(
         if (closed || target !in queue.indices) return
         save()
         prepared = false
+        completed = false
         player.stop()
         index = target
         position = 0L
@@ -138,12 +141,13 @@ internal class Playback(
         when (state) {
             Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
             Player.STATE_READY -> {
+                sources.length?.afterReady()
                 updateTime()
                 if (!prepared) {
                     prepared = true
                     if (!restored && duration > 0) {
                         restored = true
-                        val resume = history?.restore(current, duration) ?: 0L
+                        val resume = history?.restore(current, player.duration.takeIf { it > 0 } ?: duration) ?: 0L
                         if (resume > 0 && player.isCurrentMediaItemSeekable) {
                             player.seekTo(resume)
                             position = resume
@@ -151,13 +155,17 @@ internal class Playback(
                     }
                 }
             }
-            Player.STATE_ENDED -> {
-                prepared = false
-                history?.clear(current)
-                val next = nextAfterEnd(current.kind, index, count)
-                if (next != null) open(next) else onEnd()
-            }
+            Player.STATE_ENDED -> finishItem()
         }
+    }
+
+    private fun finishItem() {
+        if (completed || closed) return
+        completed = true
+        prepared = false
+        history?.clear(current)
+        val next = nextAfterEnd(current.kind, index, count)
+        if (next != null) open(next) else onEnd()
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -224,13 +232,29 @@ internal class Playback(
         val player = engine ?: return
         if (closed || failed) return
         position = player.currentPosition.coerceAtLeast(0)
-        if (player.duration > 0) duration = player.duration
+        if (player.duration > 0) {
+            val ends = sources.length?.ends
+            duration = if (ends == null) player.duration else selectedDuration(
+                player.duration, ends, player.currentTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO },
+                player.audioFormat?.id,
+            )
+        }
         val request = pendingSound ?: return
         if (baseline >= 0 && player.isPlaying && renderedAudio() > baseline &&
             choices.any { it.active && it.selection == request.selection }
         ) {
             confirmedSound = request
             pendingSound = null
+        }
+    }
+
+    // A subtitle or a different audio track can inflate the Matroska segment length.
+    // End only after the video and the currently selected sound have both finished.
+    fun tick() {
+        updateTime()
+        val player = engine ?: return
+        if (prepared && !failed && position >= duration && duration > 0 && duration < player.duration) {
+            finishItem()
         }
     }
 
@@ -247,13 +271,15 @@ internal class Playback(
     private fun save() {
         if (!prepared || closed) return
         updateTime()
-        history?.save(current, position, duration)
+        if (position >= duration) history?.clear(current)
+        else history?.save(current, position, engine?.duration?.takeIf { it > 0 } ?: duration)
     }
 
     fun close() {
         if (closed) return
         save()
         closed = true
+        sources.length?.cancel()
         engine?.removeListener(this)
         engine?.removeAnalyticsListener(analytics)
         engine?.release()

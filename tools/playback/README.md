@@ -25,6 +25,8 @@ adb -s <verified-device> logcat -d --pid=<probe-pid> -s QControls:I
 
 The activity delivers D-pad events through its window, observes the rendered menu, selects available sound tracks, seeks when an external sound file is selected, restores the original and toggles captions if present. A confirmation requires fresh decoded output. No recording or screenshot is required.
 
+For a movie with an unusual declared length, append `--ez transport true` to the controls command. This tests forward seeking, reports the duration after a track change and after restoring the original when alternatives exist, and requests Back through the activity dispatcher. Confirm fresh video and PCM after seeking and check for the viewer exit message.
+
 ## Batch sampling
 
 ```sh

@@ -74,3 +74,12 @@ else:
     begin = text.index('                            if (intent.getBooleanExtra("trackEnds"')
     end = text.index('                            if (result.optBoolean', begin)
     scan.write_text(text[:begin] + text[end:], encoding='utf-8')
+
+if not (player / 'MovieLength.kt').exists():
+    if extended:
+        patch(player / 'ControlsProbeActivity.kt', '!session.inspectingLength', 'true')
+    scan = player / "ScanActivity.kt"
+    text = scan.read_text(encoding='utf-8')
+    begin = text.index('            // Measure actual startup')
+    end = text.index('            if (!ended && !s.failed && player.isCurrentMediaItemSeekable', begin)
+    scan.write_text(text[:begin] + text[end:], encoding='utf-8')

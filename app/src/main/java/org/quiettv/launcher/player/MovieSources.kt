@@ -32,9 +32,10 @@ import java.io.IOException
  * file-name probing or alternate URIs. The primary video owns the timeline.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-internal class MovieSources(context: Context) {
+internal class MovieSources(private val context: Context) {
     private val data = DefaultDataSource.Factory(context)
-    private val normal = DefaultMediaSourceFactory(context, LocalExtractors(context.contentResolver))
+    var length: MovieLength? = null
+        private set
     private val handler = Handler(Looper.getMainLooper())
     private var generation = 0
     var sidecars: List<Entry> = emptyList()
@@ -46,11 +47,17 @@ internal class MovieSources(context: Context) {
         val token = ++generation
         failedSidecar = null
         sidecars = emptyList()
-        val media = MediaItem.fromUri(requireNotNull(file.uri))
+        length?.cancel()
+        val uri = requireNotNull(file.uri)
+        val media = MediaItem.fromUri(uri)
+        length = if (file.kind == Kind.VIDEO && file.externalAudio.isEmpty() && file.id.endsWith(".mkv", true)) {
+            MovieLength(context.contentResolver, uri, file.size)
+        } else null
         if (file.kind == Kind.AUDIO && file.id.endsWith(".ac3", ignoreCase = true)) {
             return sound(file, media, 0)
         }
-        val primary = normal.createMediaSource(media)
+        val extractors = LocalExtractors(context.contentResolver, length)
+        val primary = DefaultMediaSourceFactory(context, extractors).createMediaSource(media)
         if (file.kind != Kind.VIDEO) return primary
 
         val children = mutableListOf(primary)

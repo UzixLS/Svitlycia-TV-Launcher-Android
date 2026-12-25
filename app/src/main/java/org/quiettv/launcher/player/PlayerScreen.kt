@@ -108,7 +108,7 @@ private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
     LaunchedEffect(input.press) { input.press?.let { input.repeatWhileHeld(it) } }
     LaunchedEffect(session) {
         while (true) {
-            session.updateTime()
+            session.tick()
             delay(250)
         }
     }

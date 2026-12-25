@@ -22,6 +22,7 @@ import java.nio.channels.FileChannel
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class LocalExtractors(
     private val resolver: ContentResolver,
+    private val length: MovieLength?,
     private val defaults: ExtractorsFactory = AviExtractorsFactory(),
 ) : ExtractorsFactory by defaults {
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
@@ -29,7 +30,7 @@ internal class LocalExtractors(
         if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority != MediaStore.AUTHORITY) return extractors
         return Array(extractors.size) { i ->
             val extractor = extractors[i]
-            if (extractor is MatroskaExtractor) UnindexedMatroska(extractor) { us -> locate(uri, us) }
+            if (extractor is MatroskaExtractor) UnindexedMatroska(extractor, length) { us -> locate(uri, us) }
             else extractor
         }
     }
@@ -69,6 +70,7 @@ internal interface ClusterLocator {
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class UnindexedMatroska(
     extractor: Extractor,
+    private val length: MovieLength? = null,
     private val locate: (Long) -> ClusterLocator?,
 ) : ForwardingExtractor(extractor) {
     private var clusters: ClusterLocator? = null
@@ -77,6 +79,7 @@ internal class UnindexedMatroska(
     override fun init(output: ExtractorOutput) {
         super.init(object : ForwardingExtractorOutput(output) {
             override fun seekMap(seekMap: SeekMap) {
+                length?.notice(seekMap)
                 val duration = seekMap.durationUs
                 val backup = if (!seekMap.isSeekable && duration > 0) locate(duration) else null
                 clusters = backup

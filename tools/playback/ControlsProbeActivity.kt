@@ -75,6 +75,7 @@ class ControlsProbeActivity : ComponentActivity() {
     private var controlsVisible = true
     private var codec = "-"
     private var verified = true
+    private var backRequested = false
     internal var drawnMenu = -1
     internal var drawnSound: TrackChoice? = null
     private val now get() = SystemClock.elapsedRealtime()
@@ -121,7 +122,10 @@ class ControlsProbeActivity : ComponentActivity() {
                     val queue = listOf(entry)
                     screen.setContent {
                         CompositionLocalProvider(LocalControlsProbe provides this@ControlsProbeActivity) {
-                            PlayerScreen(queue, 0, muted = true) { finishAndRemoveTask() }
+                            PlayerScreen(queue, 0, muted = true) {
+                                if (backRequested) report("viewerExit=back")
+                                finishAndRemoveTask()
+                            }
                         }
                     }
                     runControls()
@@ -252,6 +256,7 @@ class ControlsProbeActivity : ComponentActivity() {
         val text = session.choices.filter { it.type == C.TRACK_TYPE_TEXT }
         report("audio=${audio.size} external=${audio.count { it.source > 0 }} text=${text.size}")
         if (audio.isEmpty()) throw Stop("no_audio")
+        if (intent.getBooleanExtra("transport", false)) return verifyTransport(audio)
         if (!until(6500) { !controlsVisible }) throw Stop("controls")
         open()
         val original = audio.indexOfFirst { it.active }
@@ -268,6 +273,34 @@ class ControlsProbeActivity : ComponentActivity() {
             choose(text.first { it.selection == null })
             report("captions=${if (caption != null) 1 else 0} off=1")
         }
+    }
+
+    private suspend fun verifyTransport(audio: List<TrackChoice>) {
+        val player = session.engine ?: throw Stop("released")
+        if (!until(9000) { !session.inspectingLength }) throw Stop("inspection")
+        delay(300)
+        val before = player.currentPosition
+        val initialFrames = frames()
+        val blockCount = blocks()
+        tap(KeyEvent.KEYCODE_DPAD_RIGHT)
+        if (!until(5000) {
+                player.currentPosition - before >= 7800 && player.isPlaying &&
+                    frames() > initialFrames + 2 && blocks() > blockCount + 3
+            }) throw Stop("seek")
+        report("forwardMs=${player.currentPosition - before} video=${frames()-initialFrames} pcm=${blocks()-blockCount} length=${session.duration}")
+        val original = audio.first { it.active }
+        val alternative = audio.firstOrNull { !it.active }
+        if (alternative != null) {
+            choose(alternative)
+            delay(550)
+            report("changedLength=${session.duration}")
+            choose(original)
+            delay(550)
+            report("restoredLength=${session.duration}")
+        }
+        backRequested = true
+        onBackPressedDispatcher.onBackPressed()
+        report("finishing=$isFinishing")
     }
 
     override fun onStop() {
