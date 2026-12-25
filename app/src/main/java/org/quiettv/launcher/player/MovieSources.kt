@@ -34,7 +34,7 @@ import java.io.IOException
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class MovieSources(context: Context) {
     private val data = DefaultDataSource.Factory(context)
-    private val normal = DefaultMediaSourceFactory(context, AviExtractorsFactory())
+    private val normal = DefaultMediaSourceFactory(context, LocalExtractors(context.contentResolver))
     private val handler = Handler(Looper.getMainLooper())
     private var generation = 0
     var sidecars: List<Entry> = emptyList()

@@ -48,6 +48,10 @@ The catalog matches companions against the longest unambiguous movie name in the
 
 SRT, VTT, SSA and ASS text tracks can accompany a video in the same directory or up to two levels below it. Android may hide these files from media apps. **Settings → Drives and files → Subtitle folders** optionally opens Android's system folder picker. Choose a directory on a removable volume. The app persists read access only and searches that directory plus two levels under it for text tracks up to 16 MiB. Select the same folder in settings to disconnect it. This requires Android's external storage document provider. The movie list remains usable without the grant.
 
+### Local Matroska files without a usable seek table
+
+When Media3 reports an unseekable Matroska file with a known duration, QuietTV can use a separate read-only MediaStore descriptor to inspect the segment and its first two clusters. A finite, structurally valid segment with increasing timestamps enables a sparse in-memory map. The extraction thread refines the nearest earlier cluster on demand. Each lookup limits positional reads and scans at most 12 MiB for cluster headers. If the file cannot be validated, sequential playback remains available. A sparse or irregular cluster layout can make seeking slower. The regular seek path remains in use for files with a usable index.
+
 ## Platform limits
 
 - Android 8.0+ (API 26). An Android TV device with a D-pad is the intended target. CPU architecture, decoders, containers, selected tracks and firmware determine playable formats.
