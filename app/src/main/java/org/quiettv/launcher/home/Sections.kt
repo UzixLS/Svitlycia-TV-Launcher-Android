@@ -1,5 +1,6 @@
 package org.quiettv.launcher.home
 
+import org.quiettv.launcher.channels.AppChannel
 import org.quiettv.launcher.data.NowPlaying
 import org.quiettv.launcher.data.TvApp
 import org.quiettv.launcher.data.Volume
@@ -41,17 +42,33 @@ sealed class SectionRow(
         override val lazyKey get() = if (strip == null) super.lazyKey else "favorites-heading"
     }
 
-    class Drive(val volume: Volume) : SectionRow(emptyList()) {
+    sealed class Heading(val id: String) : SectionRow(emptyList())
+    class ChannelHeading(id: String, val title: String) : Heading(id) {
+        override val lazyKey = "heading:$id"
+    }
+
+    class Drive(val volume: Volume) : Heading(volume.id) {
         override val lazyKey = "drive:${volume.id}"
     }
 
     class Message(val status: VolumeStatus, val id: String) :
         SectionRow(listOf(if (status == VolumeStatus.NO_ACCESS && id.isEmpty()) ACCESS else "status:$id"))
 
+    sealed class Content(
+        tiles: List<CatalogTile>, val first: Boolean, val last: Boolean, columns: Int, strip: String?,
+    ) : SectionRow(if (tiles.size == 1) listOf(tiles[0].key) else tiles.map { it.key }, columns, strip) {
+        abstract val items: List<CatalogTile>
+    }
+
     class Files(
-        val items: List<Item>, val first: Boolean, val last: Boolean,
+        override val items: List<Item>, first: Boolean, last: Boolean,
         columns: Int, strip: String? = null,
-    ) : SectionRow(if (items.size == 1) listOf(items[0].key) else items.map { it.key }, columns, strip)
+    ) : Content(items, first, last, columns, strip)
+
+    class Cards(
+        val id: String, override val items: List<Program>, val offset: Int, last: Boolean,
+        columns: Int, strip: String?,
+    ) : Content(items, offset == 0, last, columns, strip)
 }
 
 sealed interface BackTarget {
@@ -70,13 +87,17 @@ class Sections(
     access: Access,
     settings: SectionSettings = SectionSettings(),
     grid: Boolean = columns > 1,
+    channels: List<AppChannel> = emptyList(),
+    sources: Map<String, TvApp> = emptyMap(),
 ) {
+    private val programs = mutableMapOf<String, List<Program>>()
     val rows = buildList {
         add(SectionRow.Header)
         now?.let { SectionRow.Media(it) }?.takeIf { it.keys.isNotEmpty() }?.let { add(it) }
         val drives = volumes.associateBy { it.id }
+        val feeds = channels.filter { it.key.startsWith("channel:") && it.cards.isNotEmpty() }.associateBy { it.key }
         var needsPermission = access != Access.FULL
-        for (id in settings.ordered(drives.keys.toList())) {
+        for (id in settings.ordered(drives.keys.toList() + feeds.keys)) {
             val view = settings.view(id, grid)
             if (id == FAVORITES_SECTION) {
                 val count = when (view) {
@@ -87,6 +108,25 @@ class Sections(
                 if (apps.isEmpty()) add(SectionRow.Favorites(emptyList(), true, view))
                 apps.chunked(count).forEachIndexed { index, group ->
                     add(SectionRow.Favorites(group, index == 0, view))
+                }
+                continue
+            }
+            val channel = feeds[id]
+            if (channel != null) {
+                val items = channel.cards.distinctBy { it.key }.map { Program(id, it, sources[it.sourcePackage]) }
+                programs[id] = items
+                add(SectionRow.ChannelHeading(id, channel.title))
+                val count = when (view) {
+                    SectionView.LIST -> 1
+                    SectionView.TILES -> columns.coerceIn(2, 4)
+                    SectionView.STRIP -> 3
+                }
+                val strip = view == SectionView.STRIP
+                val size = if (strip) items.size else count
+                for (offset in items.indices step size) {
+                    val end = minOf(items.size, offset + size)
+                    add(SectionRow.Cards(id, items.subList(offset, end), offset, end == items.size,
+                        count, id.takeIf { strip }))
                 }
                 continue
             }
@@ -124,6 +164,14 @@ class Sections(
 
     fun row(key: String) = nav.locate(key)?.let { rows[it.row] }
 
+    fun program(key: String): Program? {
+        val cell = nav.locate(key) ?: return null
+        return (rows[cell.row] as? SectionRow.Cards)?.items?.get(cell.col)
+    }
+
+    fun programKey(id: String, index: Int): String? =
+        programs[id]?.let { it[index.coerceIn(it.indices)].key }
+
     fun file(key: String): Item? {
         val cell = nav.locate(key) ?: return null
         return (rows[cell.row] as? SectionRow.Files)?.items?.get(cell.col)
@@ -132,6 +180,11 @@ class Sections(
     /** A root target is resolved from the drive's own siblings, never from an expanded child. */
     fun back(active: String): BackTarget {
         if (active == start) return BackTarget.AtStart
+        val card = program(active)
+        if (card != null) {
+            val first = programKey(card.channel, 0) ?: return BackTarget.Top
+            return if (active == first) BackTarget.Top else BackTarget.DriveStart(first)
+        }
         val selected = file(active) ?: return BackTarget.Top
         val parentId = selected.parents.lastOrNull()
         if (parentId != null) {

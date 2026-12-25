@@ -19,6 +19,7 @@ enum class Menu(val title: Int, val parent: Menu? = null) {
     SHORTCUTS(R.string.shortcuts, SETTINGS),
     GLOBAL_SHORTCUTS(R.string.global_shortcuts, SHORTCUTS),
     SECTIONS(R.string.sections, SETTINGS), NETWORK(R.string.network_folders, SETTINGS),
+    CHANNELS(R.string.channels, SETTINGS),
     SESSIONS(R.string.remote_players, SETTINGS), ABOUT(R.string.about, SETTINGS),
 }
 
@@ -60,6 +61,10 @@ fun MenuPanel(
         NetworkFoldersPanel(model) { onMenu(Menu.SETTINGS, Menu.NETWORK.name) }
         return
     }
+    if (menu == Menu.CHANNELS) {
+        AppFeedsPanel(model)
+        return
+    }
     if (menu == Menu.SUBTITLE_FOLDERS) {
         SubtitleFolderPanel(model)
         return
@@ -85,6 +90,7 @@ fun MenuPanel(
                 link(Menu.SECTIONS)
                 link(Menu.MEDIA)
                 link(Menu.NETWORK)
+                link(Menu.CHANNELS)
                 link(Menu.THEME, t(modes[p.mode.ordinal]))
                 link(Menu.BACKGROUND, t(p.backgroundLabel()))
                 link(Menu.SIZE, t(fonts[p.scale]))
@@ -107,7 +113,7 @@ fun MenuPanel(
             Menu.LANGUAGE -> languages.forEach { (code, name) ->
                 add(Choice("lang$code", name, tick = p.language == code) { choose(p.copy(language = code)) })
             }
-            Menu.SECTIONS, Menu.NETWORK, Menu.GLOBAL_SHORTCUTS, Menu.SHORTCUTS, Menu.BACKGROUND, Menu.SUBTITLE_FOLDERS -> Unit
+            Menu.SECTIONS, Menu.NETWORK, Menu.CHANNELS, Menu.GLOBAL_SHORTCUTS, Menu.SHORTCUTS, Menu.BACKGROUND, Menu.SUBTITLE_FOLDERS -> Unit
             Menu.MEDIA -> {
                 link(Menu.DRIVES)
                 link(Menu.SUBTITLE_FOLDERS)

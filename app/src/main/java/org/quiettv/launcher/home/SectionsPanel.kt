@@ -2,6 +2,7 @@ package org.quiettv.launcher.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -14,11 +15,15 @@ internal fun SectionsPanel(model: HomeModel) {
     val p = model.prefs
     val sources = model.volumes.filter { it.id !in p.hiddenVolumes || it.id.isNetworkSection() }
         .associateBy { it.id }
-    val ordered = p.sections.ordered(sources.keys.toList())
+    // A selected channel remains configurable while the publisher has no programs.
+    val channels = model.selectedChannels.associateBy { it.key }
+    val sections = sources.keys.toList() + channels.keys
+    val ordered = p.sections.ordered(sections)
     var focused by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<String?>(null) }
 
     fun title(id: String): String {
+        channels[id]?.let { return it.title }
         val volume = sources[id] ?: return context.getString(R.string.favorites)
         return context.getString(if (id.isNetworkSection()) R.string.network_section_title
             else R.string.drive_title, volume.title)
@@ -30,7 +35,7 @@ internal fun SectionsPanel(model: HomeModel) {
     })
     fun move(id: String, delta: Int) {
         val prefs = model.prefs
-        val order = prefs.sections.ordered(sources.keys.toList())
+        val order = prefs.sections.ordered(sections)
         val changed = prefs.sections.move(order, id, delta)
         if (changed !== prefs.sections) model.update(prefs.copy(sections = changed))
         focused = id
@@ -56,7 +61,7 @@ internal fun SectionsPanel(model: HomeModel) {
         val rows = buildList {
             SectionView.entries.forEach { view ->
                 val symbol = when (view) {
-                    SectionView.LIST -> Icons.Rounded.ViewList
+                    SectionView.LIST -> Icons.AutoMirrored.Rounded.ViewList
                     SectionView.TILES -> Icons.Rounded.GridView
                     SectionView.STRIP -> Icons.Rounded.ViewColumn
                 }

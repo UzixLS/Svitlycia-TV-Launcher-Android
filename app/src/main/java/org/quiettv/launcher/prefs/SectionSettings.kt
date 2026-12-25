@@ -18,7 +18,11 @@ data class SectionSettings(
     }
 
     fun view(id: String, grid: Boolean): SectionView =
-        views[id] ?: if (id == FAVORITES_SECTION || grid) SectionView.TILES else SectionView.LIST
+        views[id] ?: when {
+            id.startsWith("channel:") -> SectionView.STRIP
+            id == FAVORITES_SECTION || grid -> SectionView.TILES
+            else -> SectionView.LIST
+        }
 
     fun move(visible: List<String>, id: String, direction: Int): SectionSettings {
         val from = visible.indexOf(id)

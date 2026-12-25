@@ -69,6 +69,11 @@ class MainActivity : ComponentActivity() {
         model.resume()
     }
 
+    override fun onPause() {
+        model.pause()
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

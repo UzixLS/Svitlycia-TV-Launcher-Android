@@ -1,6 +1,6 @@
 # QuietTV
 
-QuietTV is a remote-first Android TV home screen and an ordinary TV app. It lists videos, photos and audio on connected removable storage and optional read-only SMB shares. The file browser and player are built in. There are no thumbnail crawlers, recommendations, external player dependencies or bundled media.
+QuietTV is a remote-first Android TV home screen and an ordinary TV app. It lists videos, photos and audio on connected removable storage and optional read-only SMB shares. The file browser and player are built in. App channels are optional. Local and network files play without a separate player.
 
 [Памятка для пульта на русском](docs/remote.ru.md)
 
@@ -17,7 +17,7 @@ The optional controls for other players require notification access granted in A
 
 ### Sections and local network folders
 
-**Settings → Sections** shows favorites, visible removable volumes and saved shares. Select a row with Up/Down, move it up with Left or down with Right, and press OK to choose List, Tiles or Horizontal row. The menu also has explicit move actions. Each section keeps its own presentation. A previously ordered USB volume retains its slot when disconnected. Upgrades keep the old file layout as the default until you choose another view for each section. The toolbar and optional current player remain above the ordered sections.
+**Settings → Sections** shows favorites, visible removable volumes, saved shares and enabled app channels. Select a row with Up/Down, move it up with Left or down with Right, and press OK to choose List, Tiles or Horizontal row. The menu also has explicit move actions. Each section keeps its own presentation. A previously ordered USB volume retains its slot when disconnected. Upgrades keep the old file layout as the default until you choose another view for each section. The toolbar and optional current player remain above the ordered sections.
 
 In a horizontal row, Left/Right moves through the row, holding speeds up, and Up/Down leaves the row immediately. Folders expand to the right in the same row. The first nested item closes the folder. Returning from playback keeps the selected item. Home or a fresh launch starts at the top.
 
@@ -26,6 +26,12 @@ In a horizontal row, Left/Right moves through the row, holding speeds up, and Up
 The Android app declares INTERNET for SMB. No discovery, account service or telemetry runs. Only manually added hosts are contacted for SMB access. Use a read-only account on a trusted network. Guest access depends on server policy. Each saved profile has an Android Keystore key. Its address, login and password are encrypted in private storage. The friendly title and random identifier are visible to the app without decryption. Save a new password if changing the host, port or login. Removing a connection deletes its saved credentials and leaves the server untouched.
 
 The app reads the root of each configured network folder, then requests one directory at a time as you open it. An empty child initially displays a message and is hidden when closed until refresh. An empty or unreachable share retains its own section. Network audio tracks and text subtitles must be beside the movie. See [SMB transport and distribution](docs/SMB.md) for dialects, limits and companion sources.
+
+### Optional app channels
+
+**Settings → App channels** explains the Android TV listings permission. Press **Allow access to TV listings** to request it. Leaving the menu without pressing the button never requests access. When allowed, QuietTV lists available Android TV preview channels with the number of usable cards. Select individual channels with OK. Empty channels can be selected and ordered. They appear at home once the publisher supplies cards. All start disabled. Channels use horizontal rows by default. Change their view and position in **Settings → Sections**.
+
+Only published rows visible through Android's TV Provider are available. Apps supply the content and decide when to update it. An account's subscriptions and watch history are not automatically accessible. Some devices restrict listing access. The launcher observes changes only in the foreground while a channel is enabled or the picker is open. It stores channel choices locally without caching video titles, links, artwork or playback history for these cards. No preview stream is started. OK requests a specific video in its publishing app. Unsupported links are skipped. The publisher must still be installed and able to handle the link. Disable individual channels in the picker or revoke access in Android app permissions.
 
 ### Backgrounds
 
@@ -114,6 +120,7 @@ The [isolated navigation probe](tools/probe/README.md) measures frame commits an
 - `data` owns the catalog-source contract, removable storage, MediaStore, Android app discovery, notification access, external playback sessions and private wallpaper storage.
 - `home` builds independently rendered section rows. The flattened catalog applies sorting, filtering, expansion and focus rules. Navigation uses stable content keys. CatalogLayout plans a bounded window, CatalogNavigator handles focus and anchoring, and CatalogViewport draws visible files through CatalogPainter. Accessible names and actions follow the same cells.
 - `player` owns foreground playback, photo decoding, track choices, the transport state machine and bookmark lifetime. Its input is a folder-local queue of entries.
+- `channels` validates TV Provider links and resolves the source application. The home screen owns the permission flow and foreground subscription.
 - `network` owns the encrypted connection profiles and asynchronous folder state. `smb` supplies the read-only transport, catalog and offset reader.
 - `prefs` owns user configuration. No app IDs, media names, storage identifiers or network addresses are built into the product.
 - `app/src/test` covers the catalog, long lists, nested folders, queue boundaries, keyboard events, history expiry, rotation/sampling constraints and favorites.

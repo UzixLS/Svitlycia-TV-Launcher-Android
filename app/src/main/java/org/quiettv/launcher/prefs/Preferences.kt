@@ -28,6 +28,7 @@ data class Preferences(
     val customRgb: Int = DEFAULT_RGB,
     val shortcuts: Map<Int, String> = emptyMap(),
     val sections: SectionSettings = SectionSettings(),
+    val channels: Set<String> = emptySet(),
 ) {
     val backgroundColor: Long?
         get() = if (backdrop == Backdrop.CUSTOM) opaqueRgb(customRgb) else backdrop.rgb
@@ -40,6 +41,10 @@ data class Preferences(
         if (old < 0 || new !in favorites.indices) return this
         return copy(favorites = favorites.toMutableList().apply { add(new, removeAt(old)) })
     }
+
+    fun toggleChannel(id: String) = copy(
+        channels = if (id in channels) channels - id else channels + id
+    )
 
     fun toggleFavorite(id: String) = copy(
         favorites = if (id in favorites) favorites - id else favorites + id
@@ -63,6 +68,7 @@ class PreferenceStore(context: Context) {
 
     fun read() = Preferences(
         favorites = strings("favorites"),
+        channels = data.getStringSet("channels", emptySet()).orEmpty().toSet(),
         sections = SectionSettings(
             order = strings("sectionOrder"),
             views = SectionSettings.decodeViews(data.getStringSet("sectionViews", emptySet()).orEmpty()),
@@ -86,6 +92,7 @@ class PreferenceStore(context: Context) {
         data.edit {
             putString("favorites", JSONArray(p.favorites).toString())
             putStringSet("hidden", p.hiddenVolumes)
+            putStringSet("channels", p.channels)
             putString("sectionOrder", JSONArray(p.sections.order).toString())
             putStringSet("sectionViews", p.sections.encodeViews())
             for (type in Kind.entries) putBoolean("show.$type", type in p.types)

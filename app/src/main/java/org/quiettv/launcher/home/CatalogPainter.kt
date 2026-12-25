@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.text.StaticLayout
@@ -39,6 +40,8 @@ internal class CatalogPainter(
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val focus = androidx.compose.ui.graphics.Paint()
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bitmapBounds = RectF()
     private val closeTitle = context.getString(R.string.close_folder)
     private val semibold = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false)
         else Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -62,18 +65,18 @@ internal class CatalogPainter(
     // Never use Item as a key or retain it here. It contains the directory and all siblings.
     private class Caption(
         val raw: String, val seconds: Long, val width: Int, val tile: Boolean,
-        val first: String, val second: String?, val time: String, val reserve: Float,
+        val first: String, val second: String?, val third: String?, val time: String, val reserve: Float,
     )
 
     private val captions = LruCache<String, Caption>(384)
 
-    private fun caption(item: Item, available: Float, tile: Boolean): Caption {
+    private fun caption(item: CatalogTile, available: Float, tile: Boolean): Caption {
         val raw = when {
-            item.status != null -> context.getString(folderStatus(item, compact = tile))
-            item.close -> closeTitle
-            else -> item.entry.title
+            item is Item && item.status != null -> context.getString(folderStatus(item, compact = tile))
+            item is Item && item.close -> closeTitle
+            else -> item.title
         }
-        val seconds = if (item.status == null) item.entry.durationMs / 1000 else 0
+        val seconds = if (item is Item && item.status == null) item.entry.durationMs / 1000 else 0
         val width = available.toInt().coerceAtLeast(1)
         val old = captions.get(item.key)
         if (old != null && old.width == width && old.tile == tile &&
@@ -87,7 +90,7 @@ internal class CatalogPainter(
         }
         val reserve = when {
             tile -> 0f
-            item.isFolder && !item.close -> 40 * dp
+            item is Item && item.isFolder && !item.close -> 40 * dp
             time.isNotEmpty() -> listTime.ink.measureText(time)
             else -> 0f
         }
@@ -96,28 +99,37 @@ internal class CatalogPainter(
         val title = raw.replace('\n', ' ').replace('\r', ' ')
         var first = title
         var second: String? = null
+        var third: String? = null
         if (ink.measureText(title) > limit) {
             if (tile) {
-                // Let Android break at a real text boundary, keeping the episode suffix on line 2.
+                // A channel title can use three lines. Files reserve the last line for duration.
                 val layout = StaticLayout.Builder.obtain(title, 0, title.length, ink, limit)
-                    .setIncludePad(false).setMaxLines(2).build()
+                    .setIncludePad(false).setMaxLines(if (item is Program) 3 else 2).build()
                 val cut = layout.getLineEnd(0)
                 first = title.take(cut).trimEnd()
-                val tail = title.drop(cut).trimStart()
-                if (tail.isNotEmpty()) {
-                    second = TextUtils.ellipsize(tail, ink, limit.toFloat(), TextUtils.TruncateAt.START).toString()
+                if (item is Program && layout.lineCount > 2) {
+                    val next = layout.getLineEnd(1)
+                    second = title.substring(cut, next).trim()
+                    third = TextUtils.ellipsize(title.drop(next).trimStart(), ink, limit.toFloat(),
+                        TextUtils.TruncateAt.END).toString()
+                } else {
+                    val tail = title.drop(cut).trimStart()
+                    if (tail.isNotEmpty()) {
+                        val truncate = if (item is Program) TextUtils.TruncateAt.END else TextUtils.TruncateAt.START
+                        second = TextUtils.ellipsize(tail, ink, limit.toFloat(), truncate).toString()
+                    }
                 }
             } else {
                 first = TextUtils.ellipsize(title, ink, limit.toFloat(), TextUtils.TruncateAt.MIDDLE).toString()
             }
         }
-        return Caption(raw, seconds, width, tile, first, second, time, reserve).also {
+        return Caption(raw, seconds, width, tile, first, second, third, time, reserve).also {
             captions.put(item.key, it)
         }
     }
 
     fun paint(
-        canvas: Canvas, item: Item, x: Float, y: Float, width: Float, height: Float,
+        canvas: Canvas, item: CatalogTile, x: Float, y: Float, width: Float, height: Float,
         columns: Int, first: Boolean, last: Boolean, selected: Boolean, alpha: Float,
     ) {
         if (width <= 0f || height <= 0f || alpha <= 0f) return
@@ -158,9 +170,10 @@ internal class CatalogPainter(
         }
     }
 
-    private fun Canvas.list(item: Item, w: Float, h: Float, first: Boolean, last: Boolean, selected: Boolean) {
-        val nested = item.depth > 0
-        val inset = (item.depth.coerceAtMost(6) * 38 + 8) * dp
+    private fun Canvas.list(item: CatalogTile, w: Float, h: Float, first: Boolean, last: Boolean, selected: Boolean) {
+        val depth = (item as? Item)?.depth ?: 0
+        val nested = depth > 0
+        val inset = (depth.coerceAtMost(6) * 38 + 8) * dp
         val left = inset + (if (nested) 22 else 2) * dp
         val right = w - 10 * dp
         val middle = h / 2f
@@ -183,26 +196,30 @@ internal class CatalogPainter(
         val end = right - 24 * dp
         val label = caption(item, end - 24 * dp - start, false)
         drawText(label.first, start, middle + listName.baseline, listName.ink.tinted(fg))
-        if (item.isFolder && !item.close) {
+        if (item is Item && item.isFolder && !item.close) {
             glyph(if (item.expanded) Symbols.down else Symbols.right, end - label.reserve, middle, 40 * dp, hint)
         } else if (label.time.isNotEmpty()) {
             drawText(label.time, end, middle + listTime.baseline, listTime.ink.tinted(hint))
         }
     }
 
-    private fun Canvas.tile(item: Item, w: Float, h: Float, selected: Boolean) {
-        if (item.depth != 0) {
+    private fun Canvas.tile(item: CatalogTile, w: Float, h: Float, selected: Boolean) {
+        if (item is Item && item.depth != 0) {
             val band = if (item.depth % 2 == 1) p.nesting
                 else if (p.light) Color(0xFFD8B98D) else Color(0xFF6D69A6)
             drawRect(0f, 0f, w, h, fill.tinted(band))
         }
-        val nested = item.close || item.expanded || (item.depth != 0 && !p.light)
+        val nested = item is Item && (item.close || item.expanded || (item.depth != 0 && !p.light))
         target(9 * dp, 9 * dp, w - 18 * dp, h - 18 * dp, 24 * dp, selected,
-            if (nested) p.nested else p.card, if (item.expanded) p.accent else p.line)
+            if (nested) p.nested else p.card, if (item is Item && item.expanded) p.accent else p.line)
 
         val label = caption(item, w - (if (p.light) 42 else 145) * dp, true)
         val fg = if (selected) p.focusText else p.text
-        val lines = if (label.second == null) 1 else 2
+        val lines = when {
+            label.third != null -> 3
+            label.second != null -> 2
+            else -> 1
+        }
         val gap = if (p.light) 0f else 4 * dp
         val timeHeight = if (label.time.isEmpty()) 0f else gap + tileTime.step
         val extra = if (p.light) 84 * dp else 0f
@@ -215,13 +232,26 @@ internal class CatalogPainter(
         val baseline = top + extra + tileName.step / 2f + tileName.baseline
         drawText(label.first, start, baseline, ink)
         if (label.second != null) drawText(label.second, start, baseline + tileName.step, ink)
+        if (label.third != null) drawText(label.third, start, baseline + 2 * tileName.step, ink)
         if (label.time.isNotEmpty()) {
             val center = top + extra + lines * tileName.step + gap + tileTime.step / 2f
             drawText(label.time, start, center + tileTime.baseline, tileTime.ink.tinted(if (selected) fg else p.secondary))
         }
     }
 
-    private fun Canvas.icon(item: Item, x: Float, center: Float, size: Float, selected: Boolean) {
+    private fun Canvas.icon(item: CatalogTile, x: Float, center: Float, size: Float, selected: Boolean) {
+        if (item is Program) {
+            val icon = item.source?.icon
+            if (icon == null || icon.isRecycled) {
+                glyph(Symbols.video, x, center, size, if (selected) p.focusText else p.accent)
+            } else {
+                bitmapBounds.set(x, center - size / 2, x + size, center + size / 2)
+                bitmapPaint.alpha = opacity
+                drawBitmap(icon, null, bitmapBounds, bitmapPaint)
+            }
+            return
+        }
+        if (item !is Item) return
         val symbol = when {
             item.status == VolumeStatus.SCANNING -> Symbols.waiting
             item.status != null -> Symbols.refresh

@@ -116,13 +116,16 @@ fun DashboardRow(
                 }
             }
         }
-        is SectionRow.Drive -> Row(
+        is SectionRow.Heading -> Row(
             Modifier.fillMaxWidth().height(115.dp).padding(top = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Label(
-                stringResource(if (row.volume.id.isNetworkSection()) R.string.network_section_title
-                    else R.string.drive_title, row.volume.title),
+                when (row) {
+                    is SectionRow.ChannelHeading -> row.title
+                    is SectionRow.Drive -> stringResource(if (row.id.isNetworkSection()) R.string.network_section_title
+                        else R.string.drive_title, row.volume.title)
+                },
                 42,
                 Modifier.weight(1f),
                 strong = true,
@@ -153,7 +156,7 @@ fun DashboardRow(
                 Glyph(glyph, 42, tint)
             }
         }
-        is SectionRow.Files -> Unit // Rendered by CatalogViewport.
+        is SectionRow.Content -> Unit // Rendered by CatalogViewport.
     }
 }
 

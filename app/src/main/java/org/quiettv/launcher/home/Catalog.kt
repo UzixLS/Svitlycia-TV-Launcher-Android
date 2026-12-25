@@ -1,5 +1,7 @@
 package org.quiettv.launcher.home
 
+import org.quiettv.launcher.channels.ChannelCard
+import org.quiettv.launcher.data.TvApp
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.data.Volume
@@ -9,6 +11,17 @@ internal fun String.isNetworkSection() = startsWith("smb:")
 
 data class Playback(val volume: String, val items: List<Entry>, val startIndex: Int)
 
+/** Shared drawing and navigation identity only. Program actions never enter the file player. */
+sealed interface CatalogTile {
+    val key: String
+    val title: String
+}
+
+class Program(val channel: String, val card: ChannelCard, val source: TvApp?) : CatalogTile {
+    override val key = "program:${channel.length}:$channel:${card.key}"
+    override val title get() = card.title
+}
+
 data class Item(
     val volume: String,
     val entry: Entry,
@@ -17,8 +30,9 @@ data class Item(
     val close: Boolean = false,
     val expanded: Boolean = false,
     val status: VolumeStatus? = null,
-) {
-    val key = when {
+) : CatalogTile {
+    override val title get() = entry.title
+    override val key = when {
         status != null -> statusKey(volume, entry.id)
         close -> "close:$volume:${entry.id}"
         else -> keyOf(volume, entry.id)

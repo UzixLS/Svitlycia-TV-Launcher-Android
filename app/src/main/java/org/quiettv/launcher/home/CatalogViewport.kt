@@ -78,12 +78,12 @@ internal fun CatalogViewport(
                 val canvas = output.nativeCanvas
                 for (motion in frame.files) {
                     val cell = motion.cell
-                    val file = cell.file ?: continue
+                    val file = cell.tile ?: continue
                     val y = motion.y(t)
                     val height = cell.height.toFloat()
                     val opacity = motion.alpha(t)
                     if (opacity <= 0f || y >= size.height || y + height <= 0f) continue
-                    val row = cell.row as SectionRow.Files
+                    val row = cell.row as SectionRow.Content
                     val columns = row.columns
                     val width = size.width / columns
                     painter.paint(canvas, file, motion.x(t) * width, y, width, height, columns,
@@ -98,13 +98,16 @@ internal fun CatalogViewport(
             val cell = motion.cell
             if (motion.leaving || cell.y >= frame.viewport || cell.y + cell.height <= 0 ||
                 cell.column < 0 || cell.column >= cell.row.columns) continue
-            val file = cell.file ?: continue
+            val file = cell.tile ?: continue
             key(cell.key) {
-                val name = if (file.status != null) stringResource(folderStatus(file))
-                else remember(cell.key, file.entry.title, close) {
-                    val raw = file.entry.title
-                    val filename = file.entry.id.substringAfterLast('/')
-                    if (file.close) close else if (filename.startsWith("$raw.")) filename else raw
+                val name = when (file) {
+                    is Program -> file.title
+                    is Item -> if (file.status != null) stringResource(folderStatus(file))
+                        else remember(cell.key, file.title, close) {
+                            val raw = file.title
+                            val filename = file.entry.id.substringAfterLast('/')
+                            if (file.close) close else if (filename.startsWith("$raw.")) filename else raw
+                        }
                 }
                 Box(
                     Modifier.fillMaxWidth(1f / cell.row.columns)
@@ -144,7 +147,7 @@ internal fun CatalogViewport(
                         FavoriteCard(row, card, selection.value == motion.cell.key, onPick,
                             Modifier.fillMaxWidth().padding(horizontal = 10.dp))
                     } else {
-                        val id = if (row is SectionRow.Drive) row.volume.id else row.strip
+                        val id = if (row is SectionRow.Heading) row.id else row.strip
                         val strip = id?.let { frame.layout.sections.strips[it] }
                         val indicator = if (strip == null || strip.keys.size <= strip.columns) "" else {
                             val active = selection.value

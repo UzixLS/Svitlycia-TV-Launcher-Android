@@ -1,0 +1,14 @@
+<resources>
+    <string name="channels">Ленты приложений</string>
+    <string name="channels_allow">Разрешить доступ к телепрограмме</string>
+    <string name="channels_loading">Загружаем ленты…</string>
+    <string name="channels_wait">Пока пусто</string>
+    <string name="channels_count">Видео · %1$d</string>
+    <string name="channels_refresh">Обновить ленты</string>
+    <string name="channels_hide">Скрыть все ленты</string>
+    <string name="channels_about">Чтобы выбрать ленты, разрешите QuietTV читать телепрограмму Android TV. В ней приложения публикуют свои подборки, иногда с личными рекомендациями. На главной появятся только выбранные ленты.</string>
+    <string name="channels_denied">Доступ не разрешён. Ленты скрыты. Можно повторить запрос или открыть «Разрешения приложения» и разрешить чтение телепрограммы.</string>
+    <string name="channels_choose">Кнопка OK включает или отключает ленту. Пустая лента появится на главной, когда приложение добавит видео. Изменить порядок и вид можно в «Разделах».</string>
+    <string name="channels_empty">Доступных лент пока нет. Приложения сами публикуют и обновляют свои подборки.</string>
+    <string name="channels_error">Не удалось прочитать ленты. Возможно, на этом устройстве доступ ограничен.</string>
+</resources>

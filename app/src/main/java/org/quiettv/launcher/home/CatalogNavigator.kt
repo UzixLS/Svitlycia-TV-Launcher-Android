@@ -13,11 +13,15 @@ internal class HomeCursor {
     var selectedY: Int? = null
     var offsets = emptyMap<String, Int>()
     val stripSelection = mutableMapOf<String, String>()
+    val channelSelection = mutableMapOf<String, ProgramPosition>()
     var pending: PendingFocus? = null
     var followStart = false
     var selectedVolume: String? = null
     var afterRemoval: List<String> = emptyList()
 }
+
+/** Keep the publisher key across refreshes and the former index if the program went away. */
+internal data class ProgramPosition(val key: String, val index: Int)
 
 /** Identity of the loading cell. Never steal the cursor if the viewer has moved on. */
 internal data class PendingFocus(val volume: String, val folder: String?)
@@ -65,7 +69,7 @@ internal class CatalogNavigator(
     val current = derivedStateOf { resolveSelection(structure) }
     val pageSize get(): Int {
         val row = structure.row(current.value)
-        val height = if (row is SectionRow.Files) geometry.heightFor(row.columns) else geometry.height
+        val height = if (row is SectionRow.Content) geometry.heightFor(row.columns) else geometry.height
         return (viewport / height - 1).coerceAtLeast(2)
     }
 
@@ -83,9 +87,12 @@ internal class CatalogNavigator(
                 val selected = cursor.stripSelection[id]?.let { sections.nav.locate(it) }
                 val offset = cursor.offsets[id] ?: 0
                 val count = row.keys.size
-                val max = if (selected == null || row is SectionRow.Favorites) (count - row.columns).coerceAtLeast(0)
+                val max = if (selected == null || row !is SectionRow.Files) (count - row.columns).coerceAtLeast(0)
                     else count - 1
-                if (offset > 0 && max > 0) put(id, minOf(max, offset))
+                val visible = if (selected != null && row is SectionRow.Cards) {
+                    offset.coerceIn(maxOf(0, selected.col + 1 - row.columns), selected.col)
+                } else offset
+                if (visible > 0 && max > 0) put(id, minOf(max, visible))
             }
         }
         return CatalogFrame(layout, origin, viewport, offsets = cursor.offsets)
@@ -97,6 +104,7 @@ internal class CatalogNavigator(
         if (active in sections.nav) return active
         cursor.afterRemoval.firstOrNull { it in sections.nav }?.let { return it }
         val pending = cursor.pending ?: cursor.selectedVolume?.let { PendingFocus(it, null) } ?: return sections.start
+        rememberedProgram(sections, pending.volume)?.let { return it }
         val parent = pending.folder?.let { sections.file(Item.keyOf(pending.volume, it)) }
         if (parent != null) {
             val key = parent.entry.children.firstOrNull()?.let { Item.keyOf(parent.volume, it.id) }
@@ -108,14 +116,23 @@ internal class CatalogNavigator(
         }?.keys?.first() ?: sections.start
     }
 
+    private fun rememberedProgram(sections: Sections, id: String): String? {
+        val old = cursor.channelSelection[id] ?: return null
+        return old.key.takeIf { sections.program(it)?.channel == id } ?: sections.programKey(id, old.index)
+    }
+
     private fun set(key: String, resetColumn: Boolean = true) {
         val sections = layout.sections
         val cell = sections.nav.locate(key) ?: return
         val row = sections.rows[cell.row]
-        cursor.followStart = key == sections.start && cursor.paths.isEmpty()
+        cursor.followStart = key == sections.start && cursor.paths.isEmpty() && row !is SectionRow.Cards
         cursor.selectedVolume = when (row) {
             is SectionRow.Message -> row.id.takeIf { it.isNotEmpty() }
             is SectionRow.Files -> row.items[cell.col].volume
+            is SectionRow.Cards -> {
+                cursor.channelSelection[row.id] = ProgramPosition(key, row.offset + cell.col)
+                row.id
+            }
             else -> null
         }
         // A confirmed empty network folder disappears on close. Select its next sibling,
@@ -175,6 +192,7 @@ internal class CatalogNavigator(
         rebuild(emptyMap())
         cursor.offsets = emptyMap()
         cursor.stripSelection.clear()
+        cursor.channelSelection.clear()
         set(layout.sections.start)
         present(0)
     }
@@ -186,6 +204,7 @@ internal class CatalogNavigator(
                 rebuild(emptyMap())
                 cursor.offsets = emptyMap()
                 cursor.stripSelection.clear()
+                cursor.channelSelection.clear()
                 set(target.key)
                 val cell = layout.sections.nav.locate(target.key) ?: return top()
                 val heading = layout.top(cell.row - 1)
@@ -258,14 +277,19 @@ internal class CatalogNavigator(
     fun move(dx: Int, dy: Int) {
         val key = current.value
         val from = structure.row(key)
-        val wrap = dx != 0 && from is SectionRow.Files && from.columns > 1 && from.strip == null
+        val wrap = dx != 0 && from is SectionRow.Content && from.columns > 1 && from.strip == null
         val target = structure.nav.move(key, dx, dy, wrap, cursor.column)
         val to = structure.row(target) ?: return
-        if (target == key || wrap && to !is SectionRow.Files) return
-        val next = if (dy != 0 && to.strip != null && from !== to) {
-            cursor.stripSelection[to.strip]?.takeIf { structure.row(it) === to } ?: to.keys.first()
-        } else target
-        val entered = to is SectionRow.Files &&
+        if (target == key || wrap && to !is SectionRow.Content) return
+        val enteringChannel = to is SectionRow.Cards && (from !is SectionRow.Cards || from.id != to.id)
+        val next = when {
+            dy != 0 && enteringChannel -> rememberedProgram(structure, to.id)
+                ?: if (to.strip != null) to.keys.first() else target
+            dy != 0 && to.strip != null && from !== to ->
+                cursor.stripSelection[to.strip]?.takeIf { structure.row(it) === to } ?: to.keys.first()
+            else -> target
+        }
+        val entered = enteringChannel || to is SectionRow.Files &&
             (from !is SectionRow.Files || to.items.first().volume != from.items.first().volume)
         set(next, dx != 0 || entered)
         reveal(next)
@@ -273,6 +297,9 @@ internal class CatalogNavigator(
 
     /** Preserve session position when media/app metadata refreshes, never write it to disk. */
     fun refresh() {
+        // A disabled or revoked channel must leave no active or restorable program.
+        cursor.channelSelection.keys.removeAll { structure.programKey(it, 0) == null }
+        cursor.stripSelection.keys.removeAll { it !in structure.strips }
         // A reconnected share has a new root snapshot. A previously open path must
         // not expose a perpetual loading cell when that request no longer exists.
         if (cursor.paths.keys.any { it.isNetworkSection() }) {

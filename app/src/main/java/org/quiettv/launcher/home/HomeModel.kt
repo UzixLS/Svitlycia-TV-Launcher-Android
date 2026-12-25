@@ -10,6 +10,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import org.quiettv.launcher.channels.AppChannel
+import org.quiettv.launcher.channels.ChannelCard
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.network.NetworkCatalog
 import org.quiettv.launcher.prefs.PreferenceStore
@@ -43,6 +45,10 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
 
     var prefs by mutableStateOf(store.read())
         private set
+    internal val feeds = AppFeeds(app, viewModelScope, prefs.channels)
+    val selectedChannels: List<AppChannel> get() = feeds.selected
+    fun playCard(card: ChannelCard): Boolean = feeds.open(card)
+
     var access by mutableStateOf(mediaAccess(app))
         private set
     var listenerAllowed by mutableStateOf(notificationAccess(app))
@@ -70,7 +76,10 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         homeRequest++
     }
 
+    fun pause() = feeds.foreground(false)
+
     fun resume() {
+        feeds.foreground(true)
         val old = access
         access = mediaAccess(app)
         val hadListener = listenerAllowed
@@ -87,6 +96,7 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         val before = prefs
         prefs = next
         store.save(next)
+        if (next.channels != before.channels) feeds.choose(next.channels)
         if ((Kind.OTHER in next.types) != (Kind.OTHER in before.types)) reload()
         if (next.remote != before.remote) watchPlayback()
     }

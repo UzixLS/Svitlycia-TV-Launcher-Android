@@ -17,9 +17,9 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
         with(geometry) {
             for (i in 1 until sections.rows.size) {
                 val heightPx = when (val row = sections.rows[i]) {
-                    is SectionRow.Files -> heightFor(row.columns).also { tallest = maxOf(tallest, it) }
+                    is SectionRow.Content -> heightFor(row.columns).also { tallest = maxOf(tallest, it) }
                     SectionRow.Header -> 0
-                    is SectionRow.Drive -> (115 * density).roundToInt()
+                    is SectionRow.Heading -> (115 * density).roundToInt()
                     is SectionRow.Message -> ((62 + 44 * font) * density).roundToInt()
                     is SectionRow.Media -> (118 * density).roundToInt()
                     is SectionRow.Favorites -> {
@@ -54,11 +54,11 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
                 // Include one tile on either side while the window moves. A strip may be huge.
                 val range = maxOf(0, startColumn - 1)..minOf(row.keys.lastIndex, startColumn + row.columns)
                 for (j in range) {
-                    val file = (row as? SectionRow.Files)?.items?.get(j)
+                    val file = (row as? SectionRow.Content)?.items?.get(j)
                     add(Placement(row.keys[j], row, file, (j - startColumn).toFloat(),
                         (y + inset).toFloat(), height(i) - inset, if (favorites) j else -1))
                 }
-            } else if (row is SectionRow.Files) {
+            } else if (row is SectionRow.Content) {
                 row.items.forEachIndexed { column, item ->
                     add(Placement(item.key, row, item, column.toFloat(), y.toFloat(), height(i)))
                 }
@@ -68,9 +68,11 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
 }
 
 internal class Placement(
-    val key: String, val row: SectionRow, val file: Item?,
+    val key: String, val row: SectionRow, val tile: CatalogTile?,
     val column: Float, val y: Float, val height: Int, val favorite: Int = -1,
-)
+) {
+    val file get() = tile as? Item
+}
 
 internal class Travel(
     val cell: Placement, private val x0: Float, private val y0: Float,
@@ -116,7 +118,7 @@ internal class CatalogFrame(
             val last = old?.remove(cell.key)
             val pinned = cell.key == anchor
             val matched = last != null && abs(last.y(t) - cell.y) <= step * 2.5f
-            val strip = cell.row.strip?.takeIf { cell.file != null || cell.favorite >= 0 }
+            val strip = cell.row.strip?.takeIf { cell.tile != null || cell.favorite >= 0 }
             val offset = when {
                 pinned || previous == null -> 0f
                 strip != null && anchor != null -> 0f
@@ -153,8 +155,8 @@ internal class CatalogFrame(
         entries.addAll(incoming)
         fixed?.let(entries::add)
         cells = entries
-        chrome = entries.filter { it.cell.file == null }
-        files = entries.filter { it.cell.file != null }
+        chrome = entries.filter { it.cell.tile == null }
+        files = entries.filter { it.cell.tile != null }
     }
 
     fun shownY(key: String) = cells.firstOrNull { it.cell.key == key && !it.leaving }

@@ -70,10 +70,12 @@ fun QuietHome(
         val density = LocalDensity.current.density
         val access = model.access
         val playing = model.playing
+        val channels = model.selectedChannels
+        val sources = remember(model.apps) { model.apps.associateBy { it.id.substringBefore('/') } }
         val geometry = RowGeometry(density, p.fontScale, if (p.grid) columns else 1, light)
-        val navigator = remember(favorites, playing, drives, geometry, access, p.sections) {
+        val navigator = remember(favorites, playing, drives, geometry, access, p.sections, channels, sources) {
             CatalogNavigator(cursor, geometry, model::expandNetwork) { expanded ->
-                Sections(favorites, playing, drives, expanded, columns, access, p.sections, p.grid)
+                Sections(favorites, playing, drives, expanded, columns, access, p.sections, p.grid, channels, sources)
             }
         }
         LaunchedEffect(navigator) { navigator.refresh() }
@@ -89,6 +91,15 @@ fun QuietHome(
                 key == "play" -> model.playing?.toggle?.invoke()
                 key == "next" -> model.playing?.next?.invoke()
                 key.startsWith("app:") -> if (!openApp(owner, key.removePrefix("app:"))) toast(R.string.unavailable)
+                key.startsWith("program:") -> {
+                    // Re-resolve against the latest provider result when a refresh raced the click.
+                    val tile = navigator.structure.program(key)
+                    val card = tile?.let { shown ->
+                        model.selectedChannels.firstOrNull { it.key == shown.channel }?.cards
+                            ?.firstOrNull { it.key == shown.card.key }
+                    }
+                    if (card == null || !model.playCard(card)) toast(R.string.unavailable)
+                }
                 key.startsWith("status:") -> {
                     val volume = key.removePrefix("status:")
                     if (volume.isNetworkSection()) model.retryNetwork(volume) else model.reload()
