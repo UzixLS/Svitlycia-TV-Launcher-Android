@@ -8,19 +8,29 @@ QuietTV is a remote-first Android TV home screen and an ordinary TV app. It list
 
 1. Open QuietTV from the TV app drawer. Grant the media categories you want to see. Access to the devices is read-only. QuietTV never formats, renames or deletes media.
 2. Select **Add to favorites**. OK toggles an app and Left/Right moves a favorite. The icons and names come from Android. These settings are local to the current Android user.
-3. Pick a file with the D-pad and OK. The top bar opens the app drawer, the TV notification panel when supported, and settings. The menu key is a shortcut to settings.
+3. Pick a file with the D-pad and OK. Drive headings are labels. Change between list and tiles under **Settings → Drives and files**. The top bar opens the app drawer, the TV notification panel when supported, and settings. The menu key is a shortcut to settings.
 4. Optionally select QuietTV as your Home app in Android settings. Availability depends on firmware. Installing the APK does not select a default or disable the previous launcher. You can switch back in the same system settings.
 
 The settings cover system, light and dark themes, background colors or a picture, font size, Russian, Ukrainian and English, filters, visible drives, list or tile view, and external media controls. A chosen background is scaled and saved privately so it remains usable after the source drive is removed. A separate import activity finishes after reading the picture, releasing the system picker's temporary access to the original. Choosing a color or the default theme background removes the private copy.
 
 The optional controls for other players require notification access granted in Android settings. QuietTV observes media sessions and does not read or retain notification text.
 
+### Backgrounds
+
+Open **Settings → Background**. The built-in browser groups indexed images by device and folder, including internal storage and drives hidden from the movie list. The arrow keys move between entries, OK opens a preview and Apply confirms it. Back returns to the previous level. The system document picker is also available. **Custom color** provides RGB controls, a preview and cancel. Hold Left or Right for larger steps. QuietTV adjusts contrast when needed to keep text readable.
+
+### Optional app shortcuts
+
+Open **Settings → Quick launch buttons**, select the option to assign a button, press a supported numbered shortcut, and choose a launchable application. Select an existing assignment to replace or remove it. Only the dedicated Android button ranges BUTTON_1–16, VIDEO_APP_1–8, FEATURED_APP_1–4 and DEMO_APP_1–4 are eligible. Some remotes do not deliver these events to applications. Assignments are empty by default and stored in the local Android user profile.
+
+On the QuietTV home screen, shortcuts work with no additional permissions. In other apps, the user may optionally turn on **QuietTV buttons** in Android accessibility settings. Android supplies hardware key events to this service. It filters assigned shortcuts only and skips locked screens. It requests no screen content, text, gestures, overlays or network access. No key presses are logged. Navigation, power, volume and other ordinary controls remain with Android. Availability depends on firmware policy and other input services. Disable the service in the same Android settings to return to home-only shortcuts.
+
 ## Remote
 
 | Where | Keys |
 | --- | --- |
 | Home | Arrows to navigate, OK to open. In a grid, Right after the last column goes to the first cell of the next row. Page Up/Down or P+/− jump by a page on compatible remotes. Holding Up/Down accelerates. |
-| Folders | OK expands a folder inline. The first nested item closes it. Back collapses one level and restores the folder focus. Only one sibling can be open at a time. |
+| Folders | OK expands a folder inline. The first nested item closes it. Back collapses one level and restores the folder focus. Only one sibling can be open at a time. At the drive root, Back closes open folders and selects the first file or the first folder when there are no files. Another Back returns to favorites. |
 | Video | OK plays or pauses. Left/Right seek 10 seconds. Hold to accelerate. Up opens available audio and subtitle tracks. After one video, return to its file. |
 | Audio | OK plays or pauses. Left/Right tap for previous/next, hold to seek. Playback continues to the end of the current folder without entering subfolders. |
 | Photos | Left/Right navigate photos in the same folder. OK toggles the name. No slideshow. |
@@ -41,14 +51,14 @@ A fresh launch starts at the top. Navigation state is not persisted across launc
 Use JDK 21 (the Android Studio JBR works), Android SDK platform 36.1 and Build Tools 36.0.0. Set `ANDROID_HOME` to the SDK and point `JAVA_HOME` to the JDK for your current terminal. Verify with `java -version` and `gradlew --version`. Android Gradle Plugin 9.0.1 provides built-in Kotlin. The checked-in wrapper pins Gradle 9.1.0 and its distribution checksum.
 
 ```powershell
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+.\gradlew.bat :app:assembleLocal :app:testDebugUnitTest :app:lintLocal
 ```
 
-On macOS or Linux use `./gradlew`. The output is `app/build/outputs/apk/debug/app-debug.apk`. Unit test reports and Android Lint reports are under `app/build/reports`.
+On macOS or Linux use `./gradlew`. The non-debuggable local build is `app/build/outputs/apk/local/app-local.apk`. Use `:app:assembleDebug` for debugging. Both variants use the local developer signing key. Unit test reports and Android Lint reports are under `app/build/reports`.
 
-For an optional local debug install use `adb -s <verified-device> install -r app/build/outputs/apk/debug/app-debug.apk`. Verify the target and use a trusted connection. No privileged Android permissions, root or changes to the existing Home app are required.
+For an optional local install use `adb -s <verified-device> install -r app/build/outputs/apk/local/app-local.apk`. Verify the target and use a trusted connection. No privileged Android permissions, root or changes to the existing Home app are required.
 
-The debug build uses Android's standard developer key unless a compatible private developer key already exists at `.local/debug.keystore`. Retain that key securely to upgrade existing debug installations without losing their preferences. Neither keys nor caches are part of the repository. Distribute production builds only after configuring your own release signing process.
+Both developer builds use Android's standard developer key unless a compatible private developer key already exists at `.local/debug.keystore`. Retain that key securely to upgrade existing debug installations without losing their preferences. Neither keys nor caches are part of the repository. Distribute production builds only after configuring your own release signing process.
 
 ### Working offline
 
@@ -57,10 +67,12 @@ The first online build resolves the wrapper distribution, plugins, and dependenc
 If the JBR cannot reach remote Maven repositories, an optional file-only configuration is included. Use a trusted cached Gradle 9.1.0 distribution and place verified, complete Maven repository trees (including metadata) under `.local/maven/google` and `.local/maven/central`. The following command resolves dependencies from those trees and requires no running proxy. If the wrapper distribution is missing, use the matching installed Gradle 9.1.0 binary, or prepopulate the wrapper cache with its checksum-verified distribution. The Android SDK platform and build tools must already be installed.
 
 ```powershell
-.\gradlew.bat --offline --init-script tools/local-maven.init.gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+.\gradlew.bat --offline --init-script tools/local-maven.init.gradle :app:assembleLocal :app:testDebugUnitTest :app:lintLocal
 ```
 
-A separate debug-only test build may be compiled with `-Pquiettv.silentTest=true` to verify local video playback without decoding audio, requesting audio focus or touching bookmarks. This is off by default. Launch intents cannot enable it. Rebuild normally before evaluating sound and history.
+A separate debug-only test build may be compiled with `./gradlew :app:assembleDebug '-Pquiettv.silentTest=true'` to verify local video playback without decoding audio, requesting audio focus or touching bookmarks. This is off by default. Launch intents cannot enable it. Rebuild normally before evaluating sound and history.
+
+The [isolated navigation probe](tools/probe/README.md) measures frame commits and folder movement on an Android TV test device. Its manifest, generated content and measurement hooks are outside the app source sets.
 
 ## Structure
 
