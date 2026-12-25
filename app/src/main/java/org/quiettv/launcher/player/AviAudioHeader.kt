@@ -19,6 +19,7 @@ internal object AviAudioHeader {
     fun adapt(
         bytes: ByteArray, offset: Int, length: Int,
         labels: MutableMap<Int, String> = mutableMapOf(),
+        indexed: () -> Unit = {},
     ): Set<Int> {
         if (offset !in 0..bytes.size || length !in 0..(bytes.size - offset)) return emptySet()
         val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -26,6 +27,7 @@ internal object AviAudioHeader {
         val paddedSizes = mutableMapOf<Int, Int>()
         val names = mutableMapOf<Int, String>()
         var streamId = 0
+        var superIndex = false
         data.chunks(offset, offset + length) { header, body, end ->
             if (data.tag(header, "LIST") && end - body >= 4 && data.tag(body, "strl")) {
                 var audio = false
@@ -40,6 +42,7 @@ internal object AviAudioHeader {
                         paddedSizes[chunk + 4] = size + 1
                     }
                     when {
+                        data.tag(chunk, "indx") && size >= 40 -> superIndex = true
                         data.tag(chunk, "strn") && size in 1..4096 -> {
                             val raw = bytes.copyOfRange(content, limit)
                             val text = raw.toString(Charsets.UTF_8)
@@ -70,6 +73,7 @@ internal object AviAudioHeader {
         for ((at, size) in paddedSizes) data.putInt(at, size)
         labels.putAll(names)
         edits.values.forEach { data.putShort(it, MPEG_LAYER_III.toShort()) }
+        if (superIndex) indexed()
         return edits.keys
     }
 

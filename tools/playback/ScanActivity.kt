@@ -25,6 +25,11 @@ import org.quiettv.launcher.data.UsbSource
 import org.quiettv.launcher.data.VolumeStatus
 import java.io.File
 
+internal object BoundaryProbe {
+    @Volatile var offset: Long = -1L
+    @Volatile var atUs: Long = -1L
+}
+
 /** Lab only. Only opaque media IDs and quantitative decoder results leave the activity. */
 @androidx.annotation.OptIn(UnstableApi::class)
 class ScanActivity : ComponentActivity() {
@@ -158,6 +163,8 @@ class ScanActivity : ComponentActivity() {
         var ended = false
         val s = Playback(this, listOf(entry), 0, true) { ended = true }
         session = s
+        BoundaryProbe.offset = intent.getLongExtra("boundary", -1L)
+        BoundaryProbe.atUs = -1L
         s.start()
         val player = s.engine ?: return run { row.put("error","no_player"); Unit }
         val stats = Stats()
@@ -241,8 +248,81 @@ class ScanActivity : ComponentActivity() {
                 sample("restore", player.currentPosition, selected, true)
             }
             if (!ended && !s.failed && player.isCurrentMediaItemSeekable && dur > 4000) {
+                if (BoundaryProbe.offset > 0) {
+                    val boundary = BoundaryProbe.atUs / 1000
+                    row.put("boundaryMs", boundary)
+                    if (boundary in 3000 until dur - 3000) {
+                        sample("beforeSplit", boundary - 2300, selected)
+                        // No seek between these two measurements. Require new output
+                        // on each side as the decoder crosses the RIFF segment boundary.
+                        suspend fun follow(phase: String, target: Long) {
+                            val at = player.currentPosition
+                            val f = frames()
+                            val pcm = sink.pcmBlocks.get()
+                            val begin = now
+                            var polls = 0
+                            var stalled = 0
+                            while (!s.failed && !ended && player.currentPosition < target && now - begin < limit) {
+                                if (player.playbackState != Player.STATE_READY) stalled++
+                                polls++
+                                delay(28)
+                            }
+                            val fresh = frames() - f
+                            val blocks = sink.pcmBlocks.get() - pcm
+                            val got = player.currentPosition
+                            val ok = !s.failed && !ended && got >= target && fresh >= 2 &&
+                                (selected < 0 || (blocks >= 2 && active() == selected))
+                            probes.put(JSONObject().put("p",phase).put("at",at).put("got",got)
+                                .put("a",selected).put("active",active()).put("frames",fresh).put("pcm",blocks)
+                                .put("pcmAt",sink.pcmTimeUs.get()/1000).put("first",stats.first).put("ok",ok)
+                                .put("stalled",stalled).put("polls",polls).put("ended",ended).put("ms",now-begin))
+                        }
+                        follow("crossSplit", boundary + 350)
+                        follow("afterSplit", boundary + 2100)
+                    } else row.put("error", "split_not_mapped")
+                }
                 val beforeEnd = intent.getIntExtra("beforeEndMs", 12_000).coerceIn(5_000, 180_000)
                 sample("end", dur - minOf(dur / 8, beforeEnd.toLong()), selected)
+                if (intent.getBooleanExtra("followEnd", false)) {
+                    // Stay on the same timeline after the final seek. Keep only the
+                    // quantitative output, with a second counter for the last 12 s.
+                    val deadline = now + minOf(190_000L, beforeEnd + 20_000L)
+                    val at = player.currentPosition
+                    val f = frames()
+                    val pcm = sink.pcmBlocks.get()
+                    var atTwelve = -1
+                    var pcmTwelve = -1L
+                    var lastFrameAt = at
+                    var lastPcmAt = at
+                    var seenFrames = f
+                    var seenPcm = pcm
+                    var polls = 0
+                    var stalls = 0
+                    while (!ended && !s.failed && now < deadline) {
+                        val pos = player.currentPosition
+                        if (atTwelve < 0 && pos >= dur - 12_000) {
+                            atTwelve = frames()
+                            pcmTwelve = sink.pcmBlocks.get().toLong()
+                        }
+                        if (frames() > seenFrames) {
+                            seenFrames = frames()
+                            lastFrameAt = pos
+                        }
+                        if (sink.pcmBlocks.get() > seenPcm) {
+                            seenPcm = sink.pcmBlocks.get()
+                            lastPcmAt = pos
+                        }
+                        if (player.playbackState != Player.STATE_READY) stalls++
+                        polls++
+                        delay(36)
+                    }
+                    row.put("finish", JSONObject().put("at", at).put("ended", ended)
+                        .put("got", player.currentPosition).put("stalls", stalls).put("polls", polls)
+                        .put("frames", seenFrames - f).put("pcm", seenPcm - pcm)
+                        .put("last12Frames", if (atTwelve < 0) -1 else seenFrames - atTwelve)
+                        .put("last12Pcm", if (pcmTwelve < 0) -1L else seenPcm - pcmTwelve)
+                        .put("lastFrameAt", lastFrameAt).put("lastPcmAt", lastPcmAt))
+                }
             }
         } else if (!s.failed && !ended) row.put("timeout",true)
         if (s.failed || stats.error.isNotEmpty()) row.put("error", stats.error.ifEmpty { "failed" })

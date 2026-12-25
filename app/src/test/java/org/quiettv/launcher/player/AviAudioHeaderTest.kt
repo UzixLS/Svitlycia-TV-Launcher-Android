@@ -34,6 +34,23 @@ class AviAudioHeaderTest {
                 chunk("strf", format),
         )
 
+    @Test fun requestsMultipartInspectionOnlyForACompleteStreamIndexHeader() {
+        var requests = 0
+        fun scan(bytes: ByteArray) {
+            AviAudioHeader.adapt(bytes, 0, bytes.size) { requests++ }
+        }
+        val table = chunk("indx", ByteArray(40))
+        val prefix = "strl".toByteArray() + chunk("strh", "vids".toByteArray() + ByteArray(52))
+        val valid = chunk("LIST", prefix + table)
+        scan(table)
+        scan(chunk("LIST", prefix + chunk("JUNK", table)))
+        scan(chunk("LIST", prefix + chunk("indx", ByteArray(39))))
+        scan(valid + ByteArray(3))
+        assertEquals(0, requests)
+        scan(valid + valid)
+        assertEquals(1, requests)
+    }
+
     @Test fun changesOnlyLayerTwoTagInsideTheRequestedBody() {
         val pre = ByteArray(7) { 0x50 }
         val post = stream()

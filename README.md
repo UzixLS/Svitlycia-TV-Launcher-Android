@@ -48,6 +48,12 @@ The catalog matches companions against the longest unambiguous movie name in the
 
 SRT, VTT, SSA and ASS text tracks can accompany a video in the same directory or up to two levels below it. Android may hide these files from media apps. **Settings → Drives and files → Subtitle folders** optionally opens Android's system folder picker. Choose a directory on a removable volume. The app persists read access only and searches that directory plus two levels under it for text tracks up to 16 MiB. Select the same folder in settings to disconnect it. This requires Android's external storage document provider. The movie list remains usable without the grant.
 
+### Large multipart AVI files
+
+QuietTV checks for a stream superindex in the AVI header. For local MediaStore files containing both RIFF AVI and RIFF AVIX, it can read standard [OpenDML 1.02](https://www.jmcgowan.com/odmlff2.pdf) indexes through a separate read-only file descriptor. The stock extractor still supplies the track formats. Valid 64-bit indexes let the player seek across segments of the same file and keep its place when a segment ends. Ordinary AVI files use the Media3 path. For an interleaved legacy index, QuietTV detects when the audio packet chosen for a seek lies just before a picture keyframe with an earlier timestamp. It starts at that keyframe so video numbering cannot fall back an entire group of pictures. This check uses the in-memory seek table.
+
+The indexed path supports one video stream, multiple audio streams and at most 1.4 million indexed packets, with bounded memory. It requires valid standard chunk indexes and lengths. It does not open other files or follow external references. An unsupported or untrusted index falls back to the original extractor, which may only read the first RIFF segment.
+
 ### Local Matroska timelines
 
 When Media3 reports an unseekable Matroska file with a known duration, QuietTV can use a separate read-only MediaStore descriptor to inspect the segment and its first two clusters. A finite, structurally valid segment with increasing timestamps enables a sparse in-memory map. The extraction thread refines the nearest earlier cluster on demand. Each lookup limits positional reads and scans at most 12 MiB for cluster headers. If the file cannot be validated, sequential playback remains available. A sparse or irregular cluster layout can make seeking slower. The regular seek path remains in use for files with a usable index.

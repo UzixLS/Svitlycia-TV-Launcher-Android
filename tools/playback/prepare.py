@@ -83,3 +83,9 @@ if not (player / 'MovieLength.kt').exists():
     begin = text.index('            // Measure actual startup')
     end = text.index('            if (!ended && !s.failed && player.isCurrentMediaItemSeekable', begin)
     scan.write_text(text[:begin] + text[end:], encoding='utf-8')
+
+
+if (player / "OpenDmlPlayback.kt").exists():
+    patch(player / "AviExtractorsFactory.kt", "destination.seekMap(reader)",
+          "if (BoundaryProbe.offset > 0) BoundaryProbe.atUs = reader.videoTimeAt(BoundaryProbe.offset)\n"
+          "            destination.seekMap(reader)")

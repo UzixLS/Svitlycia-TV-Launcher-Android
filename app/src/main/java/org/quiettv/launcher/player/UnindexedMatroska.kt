@@ -30,8 +30,15 @@ internal class LocalExtractors(
         if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority != MediaStore.AUTHORITY) return extractors
         return Array(extractors.size) { i ->
             val extractor = extractors[i]
-            if (extractor is MatroskaExtractor) UnindexedMatroska(extractor, length) { us -> locate(uri, us) }
-            else extractor
+            when (extractor) {
+                is MatroskaExtractor -> UnindexedMatroska(extractor, length) { us -> locate(uri, us) }
+                is LocalAviExtractor -> extractor.apply {
+                    indexLoader = { data, offset, length ->
+                        this@LocalExtractors.read(uri) { channel -> OpenDmlIndex.parse(data, offset, length, channel) }
+                    }
+                }
+                else -> extractor
+            }
         }
     }
 

@@ -15,6 +15,7 @@ import androidx.media3.extractor.ForwardingExtractorInput
 import androidx.media3.extractor.ForwardingExtractorOutput
 import androidx.media3.extractor.ForwardingTrackOutput
 import androidx.media3.extractor.PositionHolder
+import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.avi.AviExtractor
 import java.nio.ByteBuffer
@@ -37,7 +38,7 @@ internal class AviExtractorsFactory(
         return Array(extractors.size) { i ->
             when {
                 avi < 0 || i > avi -> extractors[i]
-                i == 0 -> AviLayerTwoExtractor(extractors[avi] as AviExtractor)
+                i == 0 -> LocalAviExtractor(extractors[avi] as AviExtractor)
                 else -> extractors[i - 1]
             }
         }
@@ -45,7 +46,12 @@ internal class AviExtractorsFactory(
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-private class AviLayerTwoExtractor(delegate: AviExtractor) : ForwardingExtractor(delegate) {
+internal class LocalAviExtractor(delegate: AviExtractor) : ForwardingExtractor(delegate) {
+    var indexLoader: ((ByteArray, Int, Int) -> List<OpenDmlTrack>?)? = null
+    private var index: List<OpenDmlTrack>? = null
+    private var multipart: OpenDmlPlayback? = null
+    private val streams = mutableMapOf<Int, TrackOutput>()
+    private lateinit var destination: ExtractorOutput
     private var headerSize = -1
     private var layerTwoTracks: Set<Int> = emptySet()
     private val labels = mutableMapOf<Int, String>()
@@ -53,10 +59,11 @@ private class AviLayerTwoExtractor(delegate: AviExtractor) : ForwardingExtractor
 
     override fun seek(position: Long, timeUs: Long) {
         resetters.forEach { reset -> reset(timeUs) }
-        super.seek(position, timeUs)
+        multipart?.seek(position, timeUs) ?: super.seek(position, timeUs)
     }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
+        multipart?.let { return it.read(input, seekPosition) }
         // Media3 1.8 reads RIFF/AVI, then the 12-byte LIST hdrl header, then its body
         // in one readFully. If the layout changes, fall back to the untouched extractor.
         val start = input.position
@@ -74,17 +81,41 @@ private class AviLayerTwoExtractor(delegate: AviExtractor) : ForwardingExtractor
                     ) size - 4 else -1
                 } else if (position == 24L && length == headerSize) {
                     labels.clear()
-                    layerTwoTracks = AviAudioHeader.adapt(target, offset, length, labels)
+                    layerTwoTracks = AviAudioHeader.adapt(target, offset, length, labels) {
+                        index = indexLoader?.invoke(target, offset, length)
+                    }
                 }
             }
         }
-        return super.read(headerInput, seekPosition)
+        val status = super.read(headerInput, seekPosition)
+        val table = index ?: return status
+        index = null
+        // At this point the stock extractor has supplied every track format. Keep those
+        // outputs, but route fully validated multipart files through their 64-bit index.
+        if (status == Extractor.RESULT_CONTINUE && table.map { it.id }.containsAll(streams.keys)) {
+            val reader = try {
+                OpenDmlPlayback(table, streams)
+            } catch (_: IllegalArgumentException) {
+                return status
+            }
+            multipart = reader
+            destination.seekMap(reader)
+        }
+        return status
     }
 
     override fun init(output: ExtractorOutput) {
+        destination = output
         super.init(object : ForwardingExtractorOutput(output) {
+            override fun seekMap(seekMap: SeekMap) {
+                super.seekMap(if (seekMap.isSeekable) AviSeekMap(seekMap) else seekMap)
+            }
+
             override fun track(id: Int, type: Int): TrackOutput {
-                val delegate = super.track(id, type)
+                return wrap(id, type, super.track(id, type)).also { streams[id] = it }
+            }
+
+            private fun wrap(id: Int, type: Int, delegate: TrackOutput): TrackOutput {
                 if (type != C.TRACK_TYPE_AUDIO) return delegate
                 val ac3 = AviAc3Frames(delegate).also { resetters.add(it::reset) }
                 val track = AviMpegFrames(ac3).also { resetters.add(it::reset) }

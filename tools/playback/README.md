@@ -42,3 +42,7 @@ Playback is sequential. The covered surface and diagnostic sink collect quantita
 Always remove just the matching temporary package when finished. Do not copy user content into the test project or its reports.
 
 For a short audio track near the end of a movie, `--ei beforeEndMs 60000` requests a sample one minute before the end instead of the default twelve seconds. Both respect a one-eighth duration cap. The optional `--ez trackEnds true` adds a bounded inspection of Matroska packet timestamps. Only a result with `eof=true` confirms that the last packets in the file were inspected. Older reference revisions without the cluster parser skip this inspection.
+
+For a multipart AVI use a run limited to one file. Supply the verified byte offset of the next RIFF AVIX header with `--el boundary <offset>`. The diagnostic copy finds its timestamp from the video index, seeks just before it and measures frame and PCM output continuously across and after the boundary. An unmapped boundary fails the test. The additional output distinguishes a direct seek into the next part from uninterrupted playback across the split.
+
+To distinguish a direct late seek from continuous playback, combine `--ei beforeEndMs 60000` and `--ez followEnd true` on a short list of file IDs. The probe stays on the same timeline after that last seek until playback ends or the deadline expires. It records fresh frames and PCM blocks over the interval and separately during the final 12 seconds.
