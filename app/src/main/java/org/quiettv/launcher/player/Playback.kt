@@ -15,6 +15,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.DefaultTrackNameProvider
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
@@ -64,7 +65,8 @@ internal class Playback(
         if (closed) return
         try {
             if (engine == null) {
-                engine = ExoPlayer.Builder(app).build().apply {
+                val mediaSources = DefaultMediaSourceFactory(app, AviExtractorsFactory())
+                engine = ExoPlayer.Builder(app).setMediaSourceFactory(mediaSources).build().apply {
                     volume = if (muted) 0f else 1f
                     // Route focus acquisition, transient suppression and permanent loss through Media3.
                     setAudioAttributes(AudioAttributes.DEFAULT, !muted)
