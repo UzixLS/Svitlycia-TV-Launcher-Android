@@ -114,7 +114,7 @@ class Navigation(val keys: List<List<String>>) {
     fun move(key: String, dx: Int, dy: Int, wrapRows: Boolean = false, preferredColumn: Int? = null): String {
         val at = positions[key] ?: return key
         if (dy != 0) {
-            // Keep physical row numbers for LazyColumn anchoring. Only skip inert rows at the destination.
+            // Keep physical row numbers for window anchoring. Only skip inert rows at the destination.
             val step = if (dy > 0) 1 else -1
             var y = (at.row + dy).coerceIn(keys.indices)
             while (y in keys.indices && keys[y].isEmpty()) y += step

@@ -6,20 +6,12 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -37,7 +29,11 @@ internal object Probe {
     private fun folder(id: String, count: Int) = Entry(id, "Folder $id", Kind.FOLDER,
         children = List(count) { Entry("$id/$it", "Sample episode $it", Kind.VIDEO) })
     val volumes = fixture(500)
-    private var marker: LayoutCoordinates? = null
+    private var marker: Int? = null
+    private var target = MARKER
+    private var extended = false
+    private var drawing: Int? = null
+    private lateinit var navigator: CatalogNavigator
     private var focus = ""
     private var sample: Sample? = null
     private var run = ""
@@ -45,11 +41,24 @@ internal object Probe {
     private data class Sample(val name: String, val start: Long, val previous: String)
     private fun log(msg: String) = Log.i(LOG, "$run $msg")
     private fun now() = SystemClock.uptimeMillis()
-    private fun markerY() = marker?.takeIf { it.isAttached }?.positionInWindow()?.y?.roundToInt()
+    private fun markerY() = marker
+    private val magenta = android.graphics.Paint().apply { color = android.graphics.Color.MAGENTA }
+
+    fun startFrame() { drawing = null }
+    fun cell(key: String, y: Float) {
+        if (key == target) drawing = y.roundToInt()
+    }
+    fun finishFrame(canvas: android.graphics.Canvas, width: Float, geometry: RowGeometry) {
+        val y = drawing
+        marker = y?.plus(((if (geometry.light) 148 else 146) * geometry.density).roundToInt())
+        if (y != null) canvas.drawRect(0f, y.toFloat(), width, y + 6f, magenta)
+    }
 
     @Composable
-    fun track(row: SectionRow.Files, active: String, content: @Composable () -> Unit) {
-        if (active in row.keys) SideEffect {
+    fun track(nav: CatalogNavigator) {
+        val active = nav.current.value
+        SideEffect {
+            navigator = nav
             focus = active
             val pending = sample
             if (pending != null && pending.previous != active) {
@@ -59,13 +68,6 @@ internal object Probe {
                 }
             }
         }
-        if (MARKER in row.keys) {
-            Box(Modifier.onGloballyPositioned { marker = it }.drawWithContent {
-                drawContent()
-                // A synthetic row marker. The probe samples only this app's own narrow window strip.
-                drawRect(Color.Magenta, size = Size(size.width, 6f))
-            }) { content() }
-        } else content()
     }
 
     fun start(activity: ComponentActivity, model: HomeModel) {
@@ -74,6 +76,7 @@ internal object Probe {
         val count = activity.intent.getIntExtra("count", 500).coerceIn(2, 10000)
         root = activity.window.decorView
         run = (if (grid) "grid" else "list") + (if (light) "-light" else "-dark") + "-$count"
+        extended = activity.intent.getBooleanExtra("extended", false)
         model.fixtureCount(count)
         model.update(model.prefs.copy(grid = grid, mode = if (light) Mode.LIGHT else Mode.DARK))
         activity.lifecycleScope.launch {
@@ -95,42 +98,44 @@ internal object Probe {
             val right = KeyEvent.KEYCODE_DPAD_RIGHT
             val ok = KeyEvent.KEYCODE_DPAD_CENTER
             log("start")
-            for (i in 0..3) {
-                if (focus == "item:bench:A") break
-                event(down)
-                delay(500)
-            }
-            if (focus != "item:bench:A") { log("fail initial focus=$focus"); return@launch }
-            event(ok, name = "expand")
-            delay(820)
-            if (!focus.startsWith("item:bench:A/")) { log("fail opening A focus=$focus"); return@launch }
-            if (count >= 500) {
-                repeat(12) {
-                    event(down, name = "tap$it")
-                    delay(380)
+            if (!extended) {
+                for (i in 0..3) {
+                    if (focus == "item:bench:A") break
+                    event(down)
+                    delay(500)
                 }
-                repeat(16) {
-                    event(down, repeat = it + 1, name = "hold$it")
-                    delay(95)
+                if (focus != "item:bench:A") { log("fail initial focus=$focus"); return@launch }
+                event(ok, name = "expand")
+                delay(820)
+                if (!focus.startsWith("item:bench:A/")) { log("fail opening A focus=$focus"); return@launch }
+                if (count >= 500) {
+                    repeat(12) {
+                        event(down, name = "tap$it")
+                        delay(380)
+                    }
+                    repeat(16) {
+                        event(down, repeat = it + 1, name = "hold$it")
+                        delay(95)
+                    }
+                    endHold(down)
+                    delay(600)
                 }
-                endHold(down)
-                delay(600)
-            }
-            // Advance in batches. Measure geometry only after the final row has been drawn.
-            repeat(count / 40 + 2) {
-                if (focus != MARKER) {
-                    repeat(21) { event(KeyEvent.KEYCODE_PAGE_DOWN) }
-                    delay(75)
-                    repeat(5) { event(right) }
-                    delay(75)
+                // Advance in batches. Measure geometry only after the final row has been drawn.
+                repeat(count / 40 + 2) {
+                    if (focus != MARKER) {
+                        repeat(21) { event(KeyEvent.KEYCODE_PAGE_DOWN) }
+                        delay(75)
+                        repeat(5) { event(right) }
+                        delay(75)
+                    }
+                }
+                delay(720)
+                if (focus != MARKER || markerY() == null) {
+                    log("fail reaching B focus=$focus y=${markerY()}")
+                    return@launch
                 }
             }
-            delay(720)
-            if (focus != MARKER || markerY() == null) {
-                log("fail reaching B focus=$focus y=${markerY()}")
-                return@launch
-            }
-            suspend fun change(label: String) {
+            suspend fun change(label: String, key: Int = ok) {
                 val before = markerY()
                 val observed = mutableListOf<Int?>()
                 val pixels = mutableListOf<Int?>()
@@ -154,13 +159,39 @@ internal object Probe {
                     true
                 }
                 root.viewTreeObserver.addOnPreDrawListener(listener)
-                event(ok, name = label)
+                event(key, name = label)
                 delay(900)
                 root.viewTreeObserver.removeOnPreDrawListener(listener)
                 delay(120)
+                sample = null
                 val after = markerY()
                 val stable = before != null && after == before && observed.isNotEmpty() && pixels.size == observed.size && pixels.all { it == before }
                 log("$label before=$before after=$after commits=$observed pixels=$pixels stable=$stable focus=$focus")
+            }
+            if (extended) {
+                suspend fun at(id: String, y: Int, label: String, back: Boolean = false) {
+                    target = "item:bench:$id"
+                    navigator.fixturePosition(target, (y * navigator.frame.layout.geometry.density).roundToInt())
+                    delay(450)
+                    if (back) {
+                        val item = navigator.structure.file(target) ?: error("No fixture")
+                        navigator.choose(Item.keyOf(item.volume, item.entry.children.first().id))
+                        delay(140)
+                    }
+                    change(label, if (back) KeyEvent.KEYCODE_BACK else ok)
+                }
+                at("A", 320, "early")
+                at("B", 12, "nearTop")
+                at("A", 390, "reverse")
+                at("B", 460, "forward")
+                at("C", 228, "nestedParent")
+                at("D", 120, "nestedFirst")
+                at("E", 12, "nestedSecond")
+                at("D", 440, "nestedReverse")
+                at("D", 440, "closeInner", back = true)
+                at("C", 12, "closeParent", back = true)
+                log("done")
+                return@launch
             }
             change("switch")
             if (focus.startsWith("item:bench:B/")) {
@@ -174,5 +205,8 @@ internal object Probe {
     }
 
     fun fixture(count: Int) = listOf(Volume("bench", "Sample", VolumeStatus.READY,
-        listOf(folder("A", count), folder("B", 3))))
+        if (extended) listOf(folder("before", 5), folder("A", count), folder("B", count + 1),
+            Entry("C", "Parent", Kind.FOLDER, children = listOf(folder("D", count), folder("E", count))),
+            folder("after", 2))
+        else listOf(folder("A", count), folder("B", 3))))
 }

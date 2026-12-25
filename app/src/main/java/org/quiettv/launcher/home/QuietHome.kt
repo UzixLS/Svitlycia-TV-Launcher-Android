@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
@@ -38,8 +37,6 @@ fun QuietHome(
     var initial by remember { mutableStateOf<String?>(null) }
     var direct by remember { mutableStateOf(false) }
     val cursor = remember { HomeCursor() }
-    // Index zero is an optional spacer. Dashboard row indices match lazy list indices.
-    val scroll = remember { LazyListState(firstVisibleItemIndex = 1) }
     fun toast(id: Int) = Toast.makeText(owner, context.getString(id), Toast.LENGTH_SHORT).show()
 
     fun show(dest: Menu?) {
@@ -76,11 +73,10 @@ fun QuietHome(
         val playing = model.playing
         val geometry = RowGeometry(density, p.fontScale, columns, light)
         val navigator = remember(favorites, playing, drives, geometry, access) {
-            CatalogNavigator(cursor, scroll, geometry) { expanded ->
+            CatalogNavigator(cursor, geometry) { expanded ->
                 Sections(favorites, playing, drives, expanded, columns, access)
             }
         }
-        val structure = navigator.structure
         LaunchedEffect(navigator) { navigator.refresh() }
         fun activate(key: String) {
             navigator.choose(key)
@@ -95,7 +91,7 @@ fun QuietHome(
                 key == "next" -> model.playing?.next?.invoke()
                 key.startsWith("app:") -> if (!openApp(owner, key.removePrefix("app:"))) toast(R.string.unavailable)
                 key.startsWith("status:") -> model.reload()
-                else -> structure.file(key)?.let { file ->
+                else -> navigator.structure.file(key)?.let { file ->
                     when {
                         file.isFolder -> navigator.expand(file)
                         file.entry.kind == Kind.OTHER -> toast(R.string.other_detail)
@@ -128,7 +124,7 @@ fun QuietHome(
             if (menu != null || player != null) return false
             val code = event.keyCode
             val shortcut = p.shortcuts[code]
-            if (shortcut != null && supportedShortcut(code)) {
+            if (shortcut != null && supportedShortcut(code) && event.hasNoModifiers()) {
                 if (event.action == Key.ACTION_DOWN && event.repeatCount == 0 && !event.isCanceled) {
                     if (!openApp(owner, shortcut)) toast(R.string.unavailable)
                 }
@@ -150,7 +146,7 @@ fun QuietHome(
                         code == Key.KEYCODE_PAGE_UP) -1 else 1
                     val page = code != Key.KEYCODE_DPAD_UP && code != Key.KEYCODE_DPAD_DOWN
                     val jump = when {
-                        page || event.repeatCount >= 30 -> (scroll.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(2)
+                        page || event.repeatCount >= 30 -> navigator.pageSize
                         event.repeatCount >= 12 -> 3
                         else -> 1
                     }
@@ -174,28 +170,7 @@ fun QuietHome(
             ) {
                 val selected = navigator.current
                 Header(highlight(SectionRow.Header, selected), pick)
-                val pinned = cursor.pinned
-                LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
-                    state = scroll,
-                    contentPadding = PaddingValues(bottom = 62.dp),
-                ) {
-                    item(key = "edge:top") {
-                        Spacer(Modifier.height(if (pinned) 1080.dp else 0.dp))
-                    }
-                    items(
-                        count = structure.rows.size - 1,
-                        key = { index -> structure.rows[index + 1].lazyKey },
-                        contentType = { index -> structure.rows[index + 1].javaClass },
-                    ) { index ->
-                        val row = structure.rows[index + 1]
-                        DashboardRow(row, highlight(row, selected), access, columns, pick)
-                    }
-                    item(key = "edge:bottom") {
-                        // Allow the last folder to reserve space for its first child.
-                        Spacer(Modifier.height(if (pinned) 1080.dp else if (columns == 1) 210.dp else 340.dp))
-                    }
-                }
+                CatalogViewport(navigator, access, pick, Modifier.fillMaxWidth().weight(1f))
             }
             menu?.let { panel ->
                 MenuPanel(model, panel, wallpaper, initial, { target, focus ->
@@ -213,7 +188,7 @@ fun QuietHome(
 
 /** Only the previously and newly highlighted rows observe a changed value. */
 @Composable
-private fun highlight(row: SectionRow, selection: State<String>): String {
+internal fun highlight(row: SectionRow, selection: State<String>): String {
     val hit by remember(row, selection) {
         derivedStateOf { selection.value.takeIf { it in row.keys }.orEmpty() }
     }

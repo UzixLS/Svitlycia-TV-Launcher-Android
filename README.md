@@ -17,11 +17,11 @@ The optional controls for other players require notification access granted in A
 
 ### Backgrounds
 
-Open **Settings → Background**. The built-in browser groups indexed images by device and folder, including internal storage and drives hidden from the movie list. The arrow keys move between entries, OK opens a preview and Apply confirms it. Back returns to the previous level. The system document picker is also available. **Custom color** provides RGB controls, a preview and cancel. Hold Left or Right for larger steps. QuietTV adjusts contrast when needed to keep text readable.
+Open **Settings → Background**. The built-in browser groups indexed images by device and folder, including internal storage and drives hidden from the movie list. The arrow keys move between entries, OK opens a preview and Apply confirms it. Back returns to the previous level. The system document picker is also available. **Background color** offers 20 named swatches. Use the arrows to preview, OK to apply or Back to cancel. A previously saved color outside the palette appears separately until it is replaced. QuietTV adjusts contrast when needed to keep text readable.
 
 ### Optional app shortcuts
 
-Open **Settings → Quick launch buttons**, select the option to assign a button, press a supported numbered shortcut, and choose a launchable application. Select an existing assignment to replace or remove it. Only the dedicated Android button ranges BUTTON_1–16, VIDEO_APP_1–8, FEATURED_APP_1–4 and DEMO_APP_1–4 are eligible. Some remotes do not deliver these events to applications. Assignments are empty by default and stored in the local Android user profile.
+Open **Settings → Quick launch buttons**, select the option to assign a button, press a supported shortcut, and choose a launchable application. Select an existing assignment to replace or remove it. Eligible Android key ranges are F1–F12, BUTTON_1–16, VIDEO_APP_1–8, FEATURED_APP_1–4 and DEMO_APP_1–4. Some remotes do not deliver these events to applications. Assignments are empty by default and stored in the local Android user profile.
 
 On the QuietTV home screen, shortcuts work with no additional permissions. In other apps, the user may optionally turn on **QuietTV buttons** in Android accessibility settings. Android supplies hardware key events to this service. It filters assigned shortcuts only and skips locked screens. It requests no screen content, text, gestures, overlays or network access. No key presses are logged. Navigation, power, volume and other ordinary controls remain with Android. Availability depends on firmware policy and other input services. Disable the service in the same Android settings to return to home-only shortcuts.
 
@@ -30,11 +30,13 @@ On the QuietTV home screen, shortcuts work with no additional permissions. In ot
 | Where | Keys |
 | --- | --- |
 | Home | Arrows to navigate, OK to open. In a grid, Right after the last column goes to the first cell of the next row. Page Up/Down or P+/− jump by a page on compatible remotes. Holding Up/Down accelerates. |
-| Folders | OK expands a folder inline. The first nested item closes it. Back collapses one level and restores the folder focus. Only one sibling can be open at a time. At the drive root, Back closes open folders and selects the first file or the first folder when there are no files. Another Back returns to favorites. |
+| Folders | OK expands a folder inline. The first nested item closes it. Back collapses one level and restores the folder focus. Only one sibling can be open at a time. At the drive root, Back closes open folders and selects the first entry in display order, including a folder. Another Back returns to favorites. |
 | Video | OK plays or pauses. Left/Right seek 10 seconds. Hold to accelerate. Up opens available audio and subtitle tracks. After one video, return to its file. |
 | Audio | OK plays or pauses. Left/Right tap for previous/next, hold to seek. Playback continues to the end of the current folder without entering subfolders. |
 | Photos | Left/Right navigate photos in the same folder. OK toggles the name. No slideshow. |
 | Any viewer | Back returns to the original item and scroll position. Playback stops when leaving the app. |
+
+Opening a visible folder keeps its vertical position while neighboring items animate into place. A grid can move the folder horizontally when an earlier section collapses. If its child does not fit, focus stays on the folder. Move Down or Right to enter the contents. Back from deep in a long directory brings its off-screen parent into view.
 
 A fresh launch starts at the top. Navigation state is not persisted across launches. Interrupted videos and audio longer than 30 minutes can resume automatically for **less than 24 hours** after stopping. At exactly 30 minutes audio always starts from the beginning. Finishing a file clears its bookmark. The player checks provider URI, relative file ID, size, modification time and duration. No progress badges are shown.
 
@@ -72,12 +74,14 @@ If the JBR cannot reach remote Maven repositories, an optional file-only configu
 
 A separate debug-only test build may be compiled with `./gradlew :app:assembleDebug '-Pquiettv.silentTest=true'` to verify local video playback without decoding audio, requesting audio focus or touching bookmarks. This is off by default. Launch intents cannot enable it. Rebuild normally before evaluating sound and history.
 
+The player checks the exact RIFF/AVI signature before loose elementary-stream detection. Its Media3 1.8 adapter handles MPEG Layer II audio declared in an AVI stream header. This uses platform decoders and does not change files. Available audio and video codecs still depend on the Android device. The [isolated video test](tools/playback/README.md) checks video frames and decoded PCM without sending samples to an audio output.
+
 The [isolated navigation probe](tools/probe/README.md) measures frame commits and folder movement on an Android TV test device. Its manifest, generated content and measurement hooks are outside the app source sets.
 
 ## Structure
 
 - `data` owns the catalog-source contract, removable storage, MediaStore, Android app discovery, notification access, external playback sessions and private wallpaper storage.
-- `home` builds independently rendered section rows. The flattened catalog applies sorting, filtering, expansion and focus rules. Navigation uses content identity rather than recycled positions.
+- `home` builds independently rendered section rows. The flattened catalog applies sorting, filtering, expansion and focus rules. Navigation uses stable content keys. CatalogLayout plans a bounded window, CatalogNavigator handles focus and anchoring, and CatalogViewport draws visible files through CatalogPainter. Accessible names and actions follow the same cells.
 - `player` owns foreground playback, photo decoding, track choices, the transport state machine and bookmark lifetime. Its input is a folder-local queue of entries.
 - `prefs` owns user configuration. No app IDs, media names, storage identifiers or network addresses are built into the product.
 - `app/src/test` covers the catalog, long lists, nested folders, queue boundaries, keyboard events, history expiry, rotation/sampling constraints and favorites.

@@ -1,0 +1,266 @@
+package org.quiettv.launcher.home
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
+import android.os.Build
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.LruCache
+import androidx.core.graphics.withSave
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.graphics.vector.toPath
+import org.quiettv.launcher.R
+import org.quiettv.launcher.data.Kind
+import kotlin.math.roundToInt
+
+/** One instance per theme, locale and type scale. All drawing runs on the UI thread. */
+internal class CatalogPainter(
+    private val context: Context,
+    palette: Palette,
+    density: Float,
+    font: Float,
+) {
+    private val p = palette
+    private val dp = density
+    private val sp = density * font
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val focus = androidx.compose.ui.graphics.Paint()
+    private val closeTitle = context.getString(R.string.close_folder)
+    private val semibold = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false)
+        else Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val listName = Face(35, semibold, Paint.Align.LEFT)
+    private val listTime = Face(30, Typeface.DEFAULT, Paint.Align.RIGHT)
+    private val tileAlign = if (p.light) Paint.Align.CENTER else Paint.Align.LEFT
+    private val tileName = Face(if (p.light) 32 else 34, semibold, tileAlign)
+    private val tileTime = Face(if (p.light) 26 else 27, Typeface.DEFAULT, tileAlign)
+    private var opacity = 255
+
+    private inner class Face(size: Int, face: Typeface, align: Paint.Align) {
+        val ink = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = face
+            textSize = size * sp
+            textAlign = align
+        }
+        val step = ink.textSize * 1.16f
+        val baseline = -(ink.ascent() + ink.descent()) / 2f
+    }
+
+    // Never use Item as a key or retain it here. It contains the directory and all siblings.
+    private class Caption(
+        val raw: String, val seconds: Long, val width: Int, val tile: Boolean,
+        val first: String, val second: String?, val time: String, val reserve: Float,
+    )
+
+    private val captions = LruCache<String, Caption>(384)
+
+    private fun caption(item: Item, available: Float, tile: Boolean): Caption {
+        val raw = if (item.close) closeTitle else item.entry.title
+        val seconds = item.entry.durationMs / 1000
+        val width = available.toInt().coerceAtLeast(1)
+        val old = captions.get(item.key)
+        if (old != null && old.width == width && old.tile == tile &&
+            old.raw == raw && old.seconds == seconds) return old
+
+        val time = when {
+            seconds >= 3600 -> context.getString(R.string.hours_minutes, seconds / 3600, seconds / 60 % 60)
+            seconds >= 60 -> context.getString(R.string.minutes, seconds / 60)
+            seconds > 0 -> context.getString(R.string.seconds, seconds)
+            else -> ""
+        }
+        val reserve = when {
+            tile -> 0f
+            item.isFolder && !item.close -> 40 * dp
+            time.isNotEmpty() -> listTime.ink.measureText(time)
+            else -> 0f
+        }
+        val limit = (width - reserve).toInt().coerceAtLeast(1)
+        val ink = if (tile) tileName.ink else listName.ink
+        val title = raw.replace('\n', ' ').replace('\r', ' ')
+        var first = title
+        var second: String? = null
+        if (ink.measureText(title) > limit) {
+            if (tile) {
+                // Let Android break at a real text boundary, keeping the episode suffix on line 2.
+                val layout = StaticLayout.Builder.obtain(title, 0, title.length, ink, limit)
+                    .setIncludePad(false).setMaxLines(2).build()
+                val cut = layout.getLineEnd(0)
+                first = title.take(cut).trimEnd()
+                val tail = title.drop(cut).trimStart()
+                if (tail.isNotEmpty()) {
+                    second = TextUtils.ellipsize(tail, ink, limit.toFloat(), TextUtils.TruncateAt.START).toString()
+                }
+            } else {
+                first = TextUtils.ellipsize(title, ink, limit.toFloat(), TextUtils.TruncateAt.MIDDLE).toString()
+            }
+        }
+        return Caption(raw, seconds, width, tile, first, second, time, reserve).also {
+            captions.put(item.key, it)
+        }
+    }
+
+    fun paint(
+        canvas: Canvas, item: Item, x: Float, y: Float, width: Float, height: Float,
+        columns: Int, first: Boolean, last: Boolean, selected: Boolean, alpha: Float,
+    ) {
+        if (width <= 0f || height <= 0f || alpha <= 0f) return
+        val save = canvas.save()
+        try {
+            canvas.translate(x, y)
+            if (!canvas.clipRect(0f, 0f, width, height)) return
+            opacity = (alpha.coerceAtMost(1f) * 255).roundToInt()
+            if (columns == 1) canvas.list(item, width, height, first, last, selected)
+            else canvas.tile(item, width, height, selected)
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
+    private fun Paint.tinted(tint: Color): Paint {
+        color = tint.toArgb()
+        if (opacity < 255) alpha = alpha * opacity / 255
+        return this
+    }
+
+    private fun Canvas.target(
+        x: Float, y: Float, w: Float, h: Float, radius: Float, selected: Boolean,
+        background: Color = p.card, outline: Color = p.line,
+    ) {
+        if (w <= 0f || h <= 0f) return
+        withSave {
+            translate(x, y)
+            val bg = if (selected) {
+                p.focus.applyTo(Size(w, h), focus, opacity / 255f)
+                focus.asFrameworkPaint()
+            } else fill.tinted(background)
+            drawRoundRect(0f, 0f, w, h, radius, radius, bg)
+            border.strokeWidth = (if (selected) 4 else 2) * dp
+            val pad = border.strokeWidth / 2f
+            val inner = radius - pad
+            drawRoundRect(pad, pad, w - pad, h - pad, inner, inner, border.tinted(if (selected) p.focusLine else outline))
+        }
+    }
+
+    private fun Canvas.list(item: Item, w: Float, h: Float, first: Boolean, last: Boolean, selected: Boolean) {
+        val nested = item.depth > 0
+        val inset = (item.depth.coerceAtMost(6) * 38 + 8) * dp
+        val left = inset + (if (nested) 22 else 2) * dp
+        val right = w - 10 * dp
+        val middle = h / 2f
+        val fg = if (selected) p.focusText else p.text
+        val hint = if (selected) fg else p.secondary
+        val radius = 24 * dp
+        if (first || last) {
+            // The cell clip leaves only the corners on the outside of the section.
+            drawRoundRect(0f, if (first) 0f else -radius, w, if (last) h else h + radius,
+                radius, radius, fill.tinted(p.panel))
+        } else drawRect(0f, 0f, w, h, fill.tinted(p.panel))
+        if (nested) {
+            drawRect(inset, 0f, w - 8 * dp, h, fill.tinted(p.nested))
+            drawRect(inset + 6 * dp, 0f, inset + 10 * dp, h, fill.tinted(p.accent))
+        }
+        if (!last) drawRect(inset + 90 * dp, h - 1.8f * dp, w - 30 * dp, h - .2f * dp, fill.tinted(p.line))
+        if (selected) target(left, 2 * dp, right - left, h - 4 * dp, 16 * dp, true)
+        icon(item, left + 24 * dp, middle, 50 * dp, selected)
+        val start = left + 100 * dp
+        val end = right - 24 * dp
+        val label = caption(item, end - 24 * dp - start, false)
+        drawText(label.first, start, middle + listName.baseline, listName.ink.tinted(fg))
+        if (item.isFolder && !item.close) {
+            glyph(if (item.expanded) Symbols.down else Symbols.right, end - label.reserve, middle, 40 * dp, hint)
+        } else if (label.time.isNotEmpty()) {
+            drawText(label.time, end, middle + listTime.baseline, listTime.ink.tinted(hint))
+        }
+    }
+
+    private fun Canvas.tile(item: Item, w: Float, h: Float, selected: Boolean) {
+        if (item.depth != 0) {
+            val band = if (item.depth % 2 == 1) p.nesting
+                else if (p.light) Color(0xFFD8B98D) else Color(0xFF6D69A6)
+            drawRect(0f, 0f, w, h, fill.tinted(band))
+        }
+        val nested = item.close || item.expanded || (item.depth != 0 && !p.light)
+        target(9 * dp, 9 * dp, w - 18 * dp, h - 18 * dp, 24 * dp, selected,
+            if (nested) p.nested else p.card, if (item.expanded) p.accent else p.line)
+
+        val label = caption(item, w - (if (p.light) 42 else 145) * dp, true)
+        val fg = if (selected) p.focusText else p.text
+        val lines = if (label.second == null) 1 else 2
+        val gap = if (p.light) 0f else 4 * dp
+        val timeHeight = if (label.time.isEmpty()) 0f else gap + tileTime.step
+        val extra = if (p.light) 84 * dp else 0f
+        val top = (h - extra - tileName.step * lines - timeHeight) / 2f
+        val start = if (p.light) w / 2f else 112 * dp
+        if (p.light) icon(item, start - 37.5f * dp, top + 37.5f * dp, 75 * dp, selected)
+        else icon(item, 33 * dp, h / 2f, 60 * dp, selected)
+
+        val ink = tileName.ink.tinted(fg)
+        val baseline = top + extra + tileName.step / 2f + tileName.baseline
+        drawText(label.first, start, baseline, ink)
+        if (label.second != null) drawText(label.second, start, baseline + tileName.step, ink)
+        if (label.time.isNotEmpty()) {
+            val center = top + extra + lines * tileName.step + gap + tileTime.step / 2f
+            drawText(label.time, start, center + tileTime.baseline, tileTime.ink.tinted(if (selected) fg else p.secondary))
+        }
+    }
+
+    private fun Canvas.icon(item: Item, x: Float, center: Float, size: Float, selected: Boolean) {
+        val symbol = when {
+            item.close -> Symbols.close
+            item.isFolder -> if (item.expanded) Symbols.open else Symbols.folder
+            item.entry.kind == Kind.PHOTO -> Symbols.photo
+            item.entry.kind == Kind.VIDEO -> Symbols.video
+            item.entry.kind == Kind.AUDIO -> Symbols.audio
+            else -> Symbols.other
+        }
+        val tint = when {
+            selected -> p.focusText
+            item.close -> p.accent
+            item.isFolder -> p.folder
+            item.entry.kind == Kind.PHOTO -> p.photo
+            item.entry.kind == Kind.VIDEO -> p.accent
+            item.entry.kind == Kind.AUDIO -> p.sound
+            else -> p.secondary
+        }
+        glyph(symbol, x, center, size, tint)
+    }
+
+    private fun Canvas.glyph(symbol: Path, x: Float, center: Float, size: Float, color: Color) {
+        withSave {
+            translate(x, center - size / 2f)
+            scale(size / 24f, size / 24f)
+            drawPath(symbol, fill.tinted(color))
+        }
+    }
+
+    /** These nine Material symbols are flat, filled paths with the same 24-unit viewport. */
+    private object Symbols {
+        private fun shape(vector: ImageVector) = Path().apply {
+            for (node in vector.root) {
+                if (node is VectorPath) addPath(node.pathData.toPath().asAndroidPath())
+            }
+        }
+
+        val close = shape(Icons.Rounded.SubdirectoryArrowLeft)
+        val folder = shape(Icons.Rounded.Folder)
+        val open = shape(Icons.Rounded.FolderOpen)
+        val photo = shape(Icons.Rounded.Photo)
+        val video = shape(Icons.Rounded.SmartDisplay)
+        val audio = shape(Icons.Rounded.MusicNote)
+        val other = shape(Icons.Rounded.Description)
+        val down = shape(Icons.Rounded.KeyboardArrowDown)
+        val right = shape(Icons.AutoMirrored.Rounded.KeyboardArrowRight)
+    }
+}

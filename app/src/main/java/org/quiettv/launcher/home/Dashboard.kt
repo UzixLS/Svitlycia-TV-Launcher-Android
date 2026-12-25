@@ -72,7 +72,7 @@ private fun Clock() {
 @Composable
 fun DashboardRow(
     row: SectionRow, active: String, access: Access,
-    columns: Int, onPick: (String) -> Unit,
+    onPick: (String) -> Unit,
 ) {
     val p = palette
     when (row) {
@@ -172,6 +172,6 @@ fun DashboardRow(
                 Glyph(if (key == ACCESS) Icons.AutoMirrored.Rounded.KeyboardArrowRight else Icons.Rounded.Refresh, 42, tint)
             }
         }
-        is SectionRow.Files -> FileRow(row, columns, active, onPick)
+        is SectionRow.Files -> Unit // Rendered by CatalogViewport.
     }
 }

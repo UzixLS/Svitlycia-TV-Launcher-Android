@@ -1,6 +1,5 @@
 package org.quiettv.launcher.home
 
-import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.data.NowPlaying
 import org.quiettv.launcher.data.TvApp
 import org.quiettv.launcher.data.Volume
@@ -100,9 +99,7 @@ class Sections(
             val parent = file(Item.keyOf(selected.volume, parentId)) ?: return BackTarget.Top
             return BackTarget.Collapse(parent)
         }
-        val siblings = selected.siblings
-        val first = siblings.firstOrNull { it.kind != Kind.FOLDER } ?: siblings.first()
-        val key = Item.keyOf(selected.volume, first.id)
+        val key = Item.keyOf(selected.volume, selected.siblings.first().id)
         return if (active == key) BackTarget.Top else BackTarget.DriveStart(key)
     }
 }

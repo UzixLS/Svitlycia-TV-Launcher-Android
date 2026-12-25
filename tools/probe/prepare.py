@@ -63,10 +63,30 @@ def prepare(root, target, revision):
 
 """ + text[text.index("    fun update("):]
     model.write_text(text, encoding="utf-8")
-    patch(home / "Dashboard.kt", "is SectionRow.Files -> FileRow(row, columns, active, onPick)", """
-        is SectionRow.Files -> Probe.track(row, active) { FileRow(row, columns, active, onPick) }
-    """)
-    (home / "Probe.kt").write_bytes((root / "tools/probe/Probe.kt").read_bytes())
+    viewport = home / "CatalogViewport.kt"
+    if viewport.exists():
+        patch(viewport, "val selection = navigator.current", """val selection = navigator.current
+    Probe.track(navigator)""")
+        patch(viewport, "val canvas = output.nativeCanvas", """val canvas = output.nativeCanvas
+                Probe.startFrame()""")
+        patch(viewport, "row.first, row.last, !motion.leaving && file.key == active, opacity)\n                }", """
+                        row.first, row.last, !motion.leaving && file.key == active, opacity)
+                    if (!motion.leaving) Probe.cell(file.key, y)
+                }
+                Probe.finishFrame(canvas, size.width, geometry)""")
+        patch(home / "CatalogNavigator.kt", "    fun resize(height: Int) {", """
+    fun fixturePosition(key: String, y: Int) {
+        set(key)
+        present(layout.top(requireNotNull(structure.nav.locate(key)).row) - y, animate = false)
+    }
+
+    fun resize(height: Int) {""")
+        (home / "Probe.kt").write_bytes((root / "tools/probe/Probe.kt").read_bytes())
+    else:
+        patch(home / "Dashboard.kt", "is SectionRow.Files -> FileRow(row, columns, active, onPick)", """
+            is SectionRow.Files -> Probe.track(row, active) { FileRow(row, columns, active, onPick) }
+        """)
+        (home / "Probe.kt").write_bytes((target / "tools/probe/Probe.kt").read_bytes())
 
 
 if __name__ == "__main__":
