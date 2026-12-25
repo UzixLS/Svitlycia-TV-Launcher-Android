@@ -23,8 +23,9 @@ class ChannelSectionsTest {
     private fun navigator(
         channels: List<AppChannel>, prefs: SectionSettings = SectionSettings(),
         cursor: HomeCursor = HomeCursor(), volumes: List<Volume> = emptyList(),
-    ) = CatalogNavigator(cursor, RowGeometry(1f, 1f, 1, false)) { paths ->
-        Sections(emptyList(), null, volumes, paths, 3, Access.NONE, prefs, grid = false, channels = channels)
+    ) = CatalogNavigator(cursor, RowGeometry(1f, 1f, 1, false)) { paths, full ->
+        Sections(emptyList(), null, volumes, paths, 3, Access.NONE, prefs, grid = false,
+            channels = channels, fullSection = full)
     }.apply { refresh() }
 
     @Test fun inactiveOrEmptyChannelsHaveNoFocusableRowButRemainOrderable() {

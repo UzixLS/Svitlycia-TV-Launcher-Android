@@ -75,8 +75,8 @@ fun QuietHome(
         val sources = remember(model.apps) { model.apps.associateBy { it.id.substringBefore('/') } }
         val geometry = RowGeometry(density, p.fontScale, if (p.grid) columns else 1, light)
         val navigator = remember(favorites, playing, drives, geometry, access, p.sections, channels, sources) {
-            CatalogNavigator(cursor, geometry, model::expandNetwork) { expanded ->
-                Sections(favorites, playing, drives, expanded, columns, access, p.sections, p.grid, channels, sources)
+            CatalogNavigator(cursor, geometry, model::expandNetwork) { expanded, full ->
+                Sections(favorites, playing, drives, expanded, columns, access, p.sections, p.grid, channels, sources, full)
             }
         }
         LaunchedEffect(navigator) { navigator.refresh() }
@@ -85,6 +85,7 @@ fun QuietHome(
             liveSelection = null
         }
         fun activate(key: String) {
+            if (navigator.expandSection(key)) return
             navigator.choose(key)
             when {
                 key == ALL -> show(Menu.APPS)

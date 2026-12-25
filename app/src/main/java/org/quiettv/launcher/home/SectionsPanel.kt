@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import org.quiettv.launcher.R
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
+import org.quiettv.launcher.prefs.MAX_SECTION_LIMIT
 import org.quiettv.launcher.prefs.SectionView
 
 @Composable
@@ -45,8 +46,12 @@ internal fun SectionsPanel(model: HomeModel) {
     }
 
     val id = editing?.takeIf { it in ordered }
+    var adjustLimit by remember(id) { mutableStateOf(false) }
+    var returnToLimit by remember(id) { mutableStateOf(false) }
     LaunchedEffect(editing, ordered) { if (editing != null && id == null) editing = null }
-    BackHandler(enabled = id != null) { editing = null }
+    BackHandler(enabled = id != null) {
+        if (adjustLimit) adjustLimit = false else editing = null
+    }
     if (id == null) {
         val rows = ordered.mapIndexed { index, section ->
             val mode = p.sections.view(section, p.grid)
@@ -59,6 +64,28 @@ internal fun SectionsPanel(model: HomeModel) {
             }
         }
         Options(context.getString(R.string.sections), rows, context.getString(R.string.sections_help), focused)
+    } else if (adjustLimit) {
+        val saved = p.sections.limits[id]
+        var amount by remember(id) { mutableIntStateOf(saved ?: 6) }
+        fun save(count: Int) {
+            val prefs = model.prefs
+            model.update(prefs.copy(sections = prefs.sections.withLimit(id, count)))
+            adjustLimit = false
+        }
+        val choices = listOf(
+            Choice("all", context.getString(R.string.section_unlimited), tick = saved == null) { save(0) },
+            Choice("count", context.getString(R.string.section_count), "←   $amount   →",
+                tick = saved == amount, adjust = { delta, repeat ->
+                    val step = when {
+                        repeat >= 40 -> 100
+                        repeat >= 20 -> 10
+                        else -> 1
+                    }
+                    amount = (amount + delta * step).coerceIn(1, MAX_SECTION_LIMIT)
+                }) { save(amount) },
+        )
+        Options(context.getString(R.string.section_limit), choices,
+            context.getString(R.string.section_limit_hint), if (saved == null) "all" else "count")
     } else {
         val mode = p.sections.view(id, p.grid)
         val rows = buildList {
@@ -75,6 +102,12 @@ internal fun SectionsPanel(model: HomeModel) {
                     editing = null
                 })
             }
+            add(Choice("limit", context.getString(R.string.section_limit),
+                p.sections.limits[id]?.toString() ?: context.getString(R.string.section_unlimited),
+                next = true, symbol = Icons.Rounded.FormatListNumbered) {
+                returnToLimit = true
+                adjustLimit = true
+            })
             if (id != FAVORITES_SECTION) {
                 val on = id in p.sections.thumbnails
                 add(Choice("thumbnails", context.getString(R.string.section_thumbnails),
@@ -94,6 +127,6 @@ internal fun SectionsPanel(model: HomeModel) {
             id in channels -> context.getString(R.string.channel_thumbnails_hint)
             else -> ""
         }
-        Options(title(id), rows, hint, mode.name)
+        Options(title(id), rows, hint, if (returnToLimit) "limit" else mode.name)
     }
 }

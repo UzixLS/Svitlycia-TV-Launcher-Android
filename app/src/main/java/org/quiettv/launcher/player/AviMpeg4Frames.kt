@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import java.nio.ByteBuffer
 
@@ -37,10 +38,27 @@ internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(c
         allowedVideoJoiningTimeMs: Long,
         out: ArrayList<Renderer>,
     ) {
+        // The format is known in the renderer, whereas a global MediaCodecSelector
+        // sees only the MIME type. Keep optional Media3 extensions in their original order.
+        val selector = vp6Retry.selector(mediaCodecSelector)
+        val start = out.size
         super.buildVideoRenderers(
-            context, extensionRendererMode, vp6Retry.selector(mediaCodecSelector), enableDecoderFallback,
+            context, extensionRendererMode, selector, enableDecoderFallback,
             eventHandler, eventListener, allowedVideoJoiningTimeMs, out,
         )
+        val index = (start until out.size).firstOrNull { out[it].javaClass == MediaCodecVideoRenderer::class.java }
+        if (index != null) {
+            out[index] = FormatAwareVideoRenderer(
+                MediaCodecVideoRenderer.Builder(context)
+                    .setCodecAdapterFactory(getCodecAdapterFactory())
+                    .setMediaCodecSelector(selector)
+                    .setEnableDecoderFallback(enableDecoderFallback)
+                    .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                    .setEventHandler(eventHandler)
+                    .setEventListener(eventListener)
+                    .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
+            )
+        }
         if (extensionRendererMode != EXTENSION_RENDERER_MODE_OFF) {
             out.add(Vp6VideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener))
         }

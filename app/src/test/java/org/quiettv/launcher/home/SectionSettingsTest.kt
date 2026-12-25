@@ -47,8 +47,8 @@ class SectionSettingsTest {
     private fun navigator(
         drives: List<Volume>, prefs: SectionSettings, cursor: HomeCursor = HomeCursor(),
         columns: Int = 3, changed: (Entry, Boolean) -> Unit = { _, _ -> },
-    ) = CatalogNavigator(cursor, RowGeometry(1f, 1f, 1, false), changed) { paths ->
-        Sections(emptyList(), null, drives, paths, columns, Access.FULL, prefs, grid = false)
+    ) = CatalogNavigator(cursor, RowGeometry(1f, 1f, 1, false), changed) { paths, full ->
+        Sections(emptyList(), null, drives, paths, columns, Access.FULL, prefs, grid = false, fullSection = full)
     }.apply { refresh() }
 
     @Test fun mixedStylesFollowUserOrderAndHeadingsStayInert() {
@@ -109,7 +109,7 @@ class SectionSettingsTest {
         assertEquals(PIN, nav.current.value)
     }
 
-    @Test fun openingAndClosingInAStripKeepsTheParentAnchoredOnBothAxes() {
+    @Test fun openingAndClosingInAStripCentersTheDestinationSmoothlyOnBothAxes() {
         for (columns in 2..5) {
             val root = Entry("folder", "Folder", Kind.FOLDER, children = movies("child", 100))
             val disk = volume(usb, movies(usb, 30) + root + movies("other", 50))
@@ -126,16 +126,17 @@ class SectionSettingsTest {
             nav.expand(nav.structure.file(key)!!)
             val child = Item.keyOf(usb, "child:0")
             assertEquals(child, nav.current.value)
-            assertEquals(x + 2, nav.frame.files.single { it.cell.key == child }.x(1f), 0f)
-            assertEquals(x + 1, nav.frame.files.single { it.cell.file?.close == true }.x(1f), 0f)
-            repeat(2) { iteration ->
-                val fixed = nav.frame.files.single { it.cell.key == key }
-                for (i in 0..10) {
-                    assertEquals(x, fixed.x(i / 10f), 0f)
-                    assertEquals(y, fixed.y(i / 10f), 0f)
-                }
-                if (iteration == 0) nav.back { fail() }
-            }
+            assertEquals(x, nav.frame.files.single { it.cell.key == child }.x(1f), 0f)
+            assertEquals(x - 1, nav.frame.files.single { it.cell.file?.close == true }.x(1f), 0f)
+            val moving = nav.frame.files.single { it.cell.key == key }
+            assertEquals(x, moving.x(0f), 0f)
+            assertEquals(y, moving.y(0f), 0f)
+            assertEquals(x - 2, moving.x(1f), 0f)
+            nav.frame.fraction = .4f
+            nav.back { fail() }
+            val restored = nav.frame.files.single { it.cell.key == key }
+            assertEquals(moving.x(.4f), restored.x(0f), .001f)
+            assertEquals(x, restored.x(1f), 0f)
             assertEquals(key, nav.current.value)
         }
     }

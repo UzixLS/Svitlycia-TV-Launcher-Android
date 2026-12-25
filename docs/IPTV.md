@@ -1,6 +1,12 @@
 # IPTV
 
-Use **Settings → IPTV playlists** to add an HTTP or HTTPS M3U/M3U8 address you are authorized to use. No provider, channel, account, credential or local address ships with QuietTV. Each playlist is its own section. Layout, order and optional HTTPS logo loading use the same section settings as other sources. OK opens a group or a station. P+/P− or the D-pad switches channels within a group, wrapping at either end. OK pauses or rejoins the live edge. Back returns to the selected channel. No file history or resume bookmark is created for live playback.
+Use **Settings → IPTV playlists** to add an HTTP or HTTPS M3U/M3U8 address you are authorized to use. Alternatively, select a ready-made catalogue under **Free playlists**. No channel data, account, credential or local address ships with QuietTV. Each playlist is its own section. Layout, order and optional HTTPS logo loading use the same section settings as other sources. OK opens a group or a station. P+/P− or the D-pad switches channels within a group, wrapping at either end. OK pauses or rejoins the live edge. Back returns to the selected channel. No file history or resume bookmark is created for live playback.
+
+## Optional catalogues
+
+The [IPTV-org](https://github.com/iptv-org/iptv) suggestions cover Russian, Ukrainian, Documentary and Education. [Free-TV](https://github.com/Free-TV/IPTV) supplies the World suggestion. The app stores the five public catalogue URLs locally. It does not contact the publishers, schedule a refresh or show sections until explicitly enabled. Source availability and channels may change and access may depend on region. Enable only services you are entitled to use. Some providers use plain HTTP.
+
+Once enabled, a catalogue is a regular playlist with daily refresh and availability checks initially off. An enabled source can be configured, backed up and restored. Disabling it removes that subscription, its cache and schedule. A manually added URL is independent, even when it points at the same address. Changing a built-in address converts that saved entry into a personal playlist.
 
 ## Refresh and validation
 
@@ -18,7 +24,7 @@ A channel check has a 12-second budget. A direct transport stream is recognized 
 
 Use HTTPS wherever possible. A top-level HTTP station explicitly listed inside a trusted catalogue is independent of the playlist transport and receives no playlist headers or query. Cleartext HTTP is unencrypted. HTTPS redirects, HLS references and inherited paths may never downgrade to HTTP. No global cleartext exception or custom trust manager is installed. There is no automatic forwarding of credentials, cookies, referrers or authentication headers. URLs containing user information are rejected. Only the original literal private LAN IP, port and scheme can authorize a local connection. Public catalogues cannot select local addresses. Logos still require public HTTPS. User links never become Media3-facing URIs and should never appear in logs or screenshots.
 
-The companion `QuietTV-0.1.9-hls-sources.zip` contains the AndroidX Media3 HLS 1.8.0 source module, metadata and Apache 2.0 license.
+The companion `QuietTV-0.1.10-hls-sources.zip` contains the AndroidX Media3 HLS 1.8.0 source module, metadata and Apache 2.0 license.
 
 ## Repeatable checks
 

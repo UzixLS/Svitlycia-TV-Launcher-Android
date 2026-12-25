@@ -1,4 +1,18 @@
 <resources>
+    <string name="iptv_presets">Безкоштовні плейлисти</string>
+    <string name="iptv_presets_intro">Виберіть плейлист, щоб дізнатися про видавця й переглянути налаштування. QuietTV звернеться до видавця та додасть розділ на головний екран лише після ввімкнення плейлиста.</string>
+    <string name="iptv_russian">Російською</string>
+    <string name="iptv_ukrainian">Українською</string>
+    <string name="iptv_documentary">Документальні</string>
+    <string name="iptv_education">Освіта</string>
+    <string name="iptv_world">Канали світу</string>
+    <string name="iptv_publisher">Видавець — %1$s</string>
+    <string name="iptv_preset_info">Видавець — %1$s.\nКанали сторонніх сервісів можуть змінюватися й залежати від регіону. Деякі потоки йдуть через HTTP без шифрування. Якщо ввімкнути фільтр, перевіримо всі канали й повторимо невдалі спроби один раз.</string>
+    <string name="iptv_preset_edit">Після заміни посилання плейлист стане вашим особистим. Якщо ховати недоступні канали, перевіримо кожен потік і повторимо невдалі спроби один раз.</string>
+    <string name="iptv_enable">Увімкнути плейлист</string>
+    <string name="iptv_disable">Вимкнути плейлист</string>
+    <string name="iptv_disable_title">Вимкнути плейлист?</string>
+    <string name="iptv_disable_hint">%1$s\nОновлення припиняться. Розділ, завантажені канали й налаштування цього плейлиста буде видалено. Його можна ввімкнути знову.</string>
     <string name="iptv_title">IPTV-плейлисти</string>
     <string name="iptv_section">IPTV · %1$s</string>
     <string name="iptv_add">Додати плейлист</string>

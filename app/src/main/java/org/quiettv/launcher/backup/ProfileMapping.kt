@@ -23,7 +23,7 @@ internal fun mapProfile(
 ): MappedProfile {
     val source = data.preferences
     val sections = source.sections
-    val keys = (sections.order + sections.views.keys + sections.thumbnails + source.channels).toSet()
+    val keys = (sections.order + sections.views.keys + sections.thumbnails + sections.limits.keys + source.channels).toSet()
     val destination = mutableMapOf<String, String?>()
     fun owner(id: String) = id.removePrefix("channel:").substringBefore(':')
     for (id in keys.filter { it.startsWith("channel:") && ":row:" in it }) {
@@ -43,6 +43,7 @@ internal fun mapProfile(
             order = sections.order.mapNotNull(::mapId).distinct(),
             views = sections.views.entries.mapNotNull { (key, value) -> mapId(key)?.let { it to value } }.toMap(),
             thumbnails = sections.thumbnails.mapNotNullTo(linkedSetOf(), ::mapId),
+            limits = sections.limits.entries.mapNotNull { (key, count) -> mapId(key)?.let { it to count } }.toMap(),
         ),
         photoToken = if (data.wallpaper == null) 0 else System.currentTimeMillis(),
     )

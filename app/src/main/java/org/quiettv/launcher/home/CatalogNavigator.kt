@@ -10,7 +10,7 @@ internal class HomeCursor {
     var selected by mutableStateOf("")
     var column = 0
     var paths = emptyMap<String, List<String>>()
-    var selectedY: Int? = null
+    var fullSection: String? = null
     var offsets = emptyMap<String, Int>()
     val stripSelection = mutableMapOf<String, String>()
     val channelSelection = mutableMapOf<String, ProgramPosition>()
@@ -26,7 +26,7 @@ internal data class ProgramPosition(val key: String, val index: Int)
 /** Identity of the loading cell. Never steal the cursor if the viewer has moved on. */
 internal data class PendingFocus(val volume: String, val folder: String?)
 
-/** The space below a folder is reserved while moving onto it, never after it opens. */
+/** Layout sizes in physical pixels. */
 internal data class RowGeometry(val density: Float, val font: Float, val columns: Int, val light: Boolean) {
     val margin = (12 * density).roundToInt()
     val height = heightFor(columns)
@@ -38,36 +38,30 @@ internal data class RowGeometry(val density: Float, val font: Float, val columns
         return ((row.pictureHeight + 48 + row.captionHeight * font) * density).roundToInt()
     }
 
-    fun below(folder: Boolean, count: Int = columns) = when {
-        !folder -> 0
-        count == 1 -> 2 * heightFor(count)
-        else -> heightFor(count)
-    }
-
-    fun fitChild(
-        structure: Sections, folder: String, preferred: String?, fallback: String,
-        y: Int, viewport: Int,
-    ): String {
-        val origin = structure.nav.locate(folder) ?: return fallback
-        val rowHeight = heightFor(structure.rows[origin.row] as? SectionRow.Content ?: return fallback)
-        fun fits(key: String): Boolean {
-            val row = structure.nav.locate(key)?.row ?: return false
-            return y + (row - origin.row + 1) * rowHeight <= viewport
-        }
-        // A nested directory might itself contain hundreds of folders before its first movie.
-        if (preferred != null && fits(preferred)) return preferred
-        return if (fits(fallback)) fallback else folder
+    fun childTarget(layout: CatalogLayout, folder: String, preferred: String?, fallback: String, viewport: Int): String {
+        if (preferred == null) return fallback
+        val origin = layout.sections.nav.locate(folder) ?: return fallback
+        val candidate = layout.sections.nav.locate(preferred) ?: return fallback
+        val row = layout.sections.rows[origin.row]
+        // A directory may start with thousands of subfolders. Never jump past a
+        // full screen of them merely to prioritize the first playable item.
+        val near = if (row.strip != null) candidate.col - origin.col < row.columns
+            else layout.top(candidate.row) + layout.height(candidate.row) - layout.top(origin.row) <= viewport
+        return if (near) preferred else fallback
     }
 }
+
+internal fun SectionRow.centeredOffset(column: Int) =
+    (column - (columns - 1) / 2).coerceIn(0, (keys.size - columns).coerceAtLeast(0))
 
 /** Commands commit a complete window synchronously. Visual interpolation never owns focus. */
 internal class CatalogNavigator(
     private val cursor: HomeCursor,
     private val geometry: RowGeometry,
     private val folderChanged: (Entry, Boolean) -> Unit = { _, _ -> },
-    private val build: (Map<String, List<String>>) -> Sections,
+    private val build: (Map<String, List<String>>, String?) -> Sections,
 ) {
-    private var layout = CatalogLayout(build(cursor.paths), geometry)
+    private var layout = CatalogLayout(build(cursor.paths, cursor.fullSection), geometry)
     private var viewport = (930 * geometry.density).roundToInt()
     var frame by mutableStateOf(initialFrame())
         private set
@@ -79,26 +73,17 @@ internal class CatalogNavigator(
         return (viewport / height - 1).coerceAtLeast(2)
     }
 
-    // A rescan can move a visible item by thousands of rows. Build the first frame directly
-    // around its stored position, without painting the top of the library for one frame.
     private fun initialFrame(): CatalogFrame {
         val sections = layout.sections
         val key = resolveSelection(sections)
         val cell = sections.nav.locate(key)
-        val y = cursor.selectedY
-        val origin = if (cell == null || y == null || key == sections.start ||
-            cell.row == 0 || sections.rows[cell.row] is SectionRow.Media) 0 else layout.top(cell.row) - y
+        val origin = if (cell == null) 0 else layout.centeredOrigin(cell.row, viewport)
         cursor.offsets = buildMap {
             for ((id, row) in sections.strips) {
-                val selected = cursor.stripSelection[id]?.let { sections.nav.locate(it) }
-                val offset = cursor.offsets[id] ?: 0
-                val count = row.keys.size
-                val max = if (selected == null || row !is SectionRow.Files) (count - row.columns).coerceAtLeast(0)
-                    else count - 1
-                val visible = if (selected != null && row is SectionRow.Cards) {
-                    offset.coerceIn(maxOf(0, selected.col + 1 - row.columns), selected.col)
-                } else offset
-                if (visible > 0 && max > 0) put(id, minOf(max, visible))
+                val selected = if (row === sections.row(key)) cell else
+                    cursor.stripSelection[id]?.takeIf { sections.row(it) === row }?.let(sections.nav::locate)
+                val offset = row.centeredOffset(selected?.col ?: 0)
+                if (offset > 0) put(id, offset)
             }
         }
         return CatalogFrame(layout, origin, viewport, offsets = cursor.offsets)
@@ -117,24 +102,36 @@ internal class CatalogNavigator(
             return key?.takeIf { it in sections.nav } ?: parent.key
         }
         return sections.rows.firstOrNull { row ->
-            row is SectionRow.Files && row.first && row.items.first().volume == pending.volume ||
+            row is SectionRow.Files && row.first && row.id == pending.volume ||
                 row is SectionRow.Message && row.id == pending.volume
         }?.keys?.first() ?: sections.start
     }
 
     private fun rememberedProgram(sections: Sections, id: String): String? {
         val old = cursor.channelSelection[id] ?: return null
-        return old.key.takeIf { sections.program(it)?.channel == id } ?: sections.programKey(id, old.index)
+        return old.key.takeIf { sections.row(it)?.sectionId == id } ?: sections.programKey(id, old.index)
     }
 
     private fun set(key: String, resetColumn: Boolean = true) {
+        val destination = layout.sections.row(key)?.sectionId
+        val previous = cursor.fullSection ?: layout.sections.row(cursor.selected)?.sectionId
+        if (previous != null && previous != destination &&
+            (previous == cursor.fullSection ||
+                previous in layout.sections.settings.limits && previous in cursor.paths)) {
+            // A media overlay leaves selection unchanged. Only a genuine move to a
+            // different section folds the old window and releases its nested folders.
+            rebuild(cursor.paths - previous, null)
+            cursor.stripSelection.remove(previous)
+            cursor.channelSelection.remove(previous)
+            offset(previous, 0)
+        }
         val sections = layout.sections
         val cell = sections.nav.locate(key) ?: return
         val row = sections.rows[cell.row]
         cursor.followStart = key == sections.start && cursor.paths.isEmpty() && row !is SectionRow.Cards
         cursor.selectedVolume = when (row) {
             is SectionRow.Message -> row.id.takeIf { it.isNotEmpty() }
-            is SectionRow.Files -> row.items[cell.col].volume
+            is SectionRow.Files -> row.id
             is SectionRow.Cards -> {
                 cursor.channelSelection[row.id] = ProgramPosition(key, row.offset + cell.col)
                 row.id
@@ -143,7 +140,7 @@ internal class CatalogNavigator(
         }
         // A confirmed empty network folder disappears on close. Select its next sibling,
         // or the preceding one at the end, before falling back to the enclosing directory.
-        val item = (row as? SectionRow.Files)?.items?.get(cell.col)
+        val item = (row as? SectionRow.Files)?.items?.getOrNull(cell.col)
         cursor.afterRemoval = if (item != null && item.isFolder && !item.expanded && !item.close &&
             item.entry.status == VolumeStatus.EMPTY && item.volume.isNetworkSection()) {
             val at = item.siblings.indexOfFirst { it.id == item.entry.id }
@@ -167,8 +164,8 @@ internal class CatalogNavigator(
         cursor.selected = key
     }
 
-    private fun rebuild(paths: Map<String, List<String>>) {
-        if (cursor.paths == paths) return
+    private fun rebuild(paths: Map<String, List<String>>, full: String? = cursor.fullSection) {
+        if (cursor.paths == paths && cursor.fullSection == full) return
         for ((volume, old) in cursor.paths) if (volume.isNetworkSection()) {
             val keep = paths[volume].orEmpty()
             for (id in old.asReversed()) {
@@ -178,11 +175,11 @@ internal class CatalogNavigator(
             }
         }
         cursor.paths = paths
-        layout = CatalogLayout(build(paths), geometry)
+        cursor.fullSection = full
+        layout = CatalogLayout(build(paths, full), geometry)
     }
 
     private fun present(origin: Int, anchor: String? = null, animate: Boolean = true) {
-        cursor.selectedY = layout.sections.nav.locate(cursor.selected)?.let { layout.top(it.row) - origin }
         if (layout == frame.layout && origin == frame.origin && viewport == frame.viewport &&
             cursor.offsets == frame.offsets) return
         frame = CatalogFrame(layout, origin, viewport, frame.takeIf { animate }, anchor, cursor.offsets)
@@ -195,7 +192,7 @@ internal class CatalogNavigator(
     }
 
     fun top() {
-        rebuild(emptyMap())
+        rebuild(emptyMap(), null)
         cursor.offsets = emptyMap()
         cursor.stripSelection.clear()
         cursor.channelSelection.clear()
@@ -204,21 +201,49 @@ internal class CatalogNavigator(
     }
 
     fun back(exit: () -> Unit) {
-        when (val target = structure.back(current.value)) {
-            is BackTarget.Collapse -> expand(target.folder)
+        val target = structure.back(current.value)
+        val full = cursor.fullSection
+        if (target is BackTarget.Collapse) {
+            expand(target.folder)
+        } else if (full != null) {
+            val currentKey = current.value
+            rebuild(cursor.paths - full, null)
+            val action = moreKey(full)
+            val destination = when {
+                action in layout.sections.nav -> action
+                currentKey in layout.sections.nav -> currentKey
+                else -> layout.sections.start
+            }
+            set(destination)
+            reveal(destination, anchor = action)
+        } else when (target) {
             is BackTarget.DriveStart -> {
                 rebuild(emptyMap())
                 cursor.offsets = emptyMap()
                 cursor.stripSelection.clear()
                 cursor.channelSelection.clear()
                 set(target.key)
-                val cell = layout.sections.nav.locate(target.key) ?: return top()
-                val heading = layout.top(cell.row - 1)
-                present(heading.coerceAtLeast(0))
+                reveal(target.key)
             }
             BackTarget.Top -> top()
             BackTarget.AtStart -> if (cursor.paths.isNotEmpty()) top() else exit()
+            is BackTarget.Collapse -> Unit
         }
+    }
+
+    /** Replace the action with the first omitted item in the very same position. */
+    fun expandSection(key: String): Boolean {
+        val target = structure.revealTarget(key) ?: return false
+        val id = structure.row(key)?.sectionId ?: return false
+        if (cursor.selected != key) set(key)
+        rebuild(cursor.paths, id)
+        if (target !in layout.sections.nav) {
+            top()
+            return true
+        }
+        set(target)
+        reveal(target, anchor = key)
+        return true
     }
 
     private fun offset(id: String, column: Int) {
@@ -229,51 +254,45 @@ internal class CatalogNavigator(
 
     fun expand(node: Item) {
         val key = Item.keyOf(node.volume, node.entry.id)
-        val old = structure.nav.locate(key) ?: return
-        val targetY = layout.top(old.row) - frame.origin
-        val oldY = frame.shownY(key) ?: targetY
+        if (key !in structure.nav) return
         val (path, target) = node.toggle()
         val paths = if (path.isEmpty()) cursor.paths - node.volume else cursor.paths + (node.volume to path)
         rebuild(paths)
-        val next = layout.sections
-        val cell = next.nav.locate(key) ?: return top()
-        val row = next.rows[cell.row]
-        // The parent can be far above the screen when Back closes a long folder.
-        val full = 0..(viewport - layout.height(cell.row))
-        val y = when {
-            oldY in full -> oldY
-            targetY in full -> targetY
-            else -> geometry.margin
-        }
         val opening = !node.close && !node.expanded
-        val preferred = if (opening) node.firstChildFileKey() else null
-        val destination = when {
-            row.strip != null -> {
-                val oldX = old.col - (frame.offsets[row.strip] ?: 0)
-                val lastSlot = row.columns - if (opening) 3 else 1
-                val x = if (oldX in 0 until row.columns) minOf(oldX, lastSlot, cell.col) else 0
-                offset(row.strip, cell.col - x)
-                val candidate = preferred?.let { next.nav.locate(it) }
-                if (preferred != null && candidate != null && candidate.col - cell.col + x < row.columns) preferred else target
-            }
-            opening -> geometry.fitChild(next, key, preferred, target, y, viewport)
-            else -> target
+        val destination = if (opening) geometry.childTarget(layout, key, node.firstChildFileKey(), target, viewport)
+            else target
+        // A visible folder temporarily shows all siblings. The viewer may then
+        // choose a sibling beyond the limit. Keep that parent visible on Back.
+        if (destination !in layout.sections.nav && layout.sections.revealTarget(moreKey(node.volume)) != null) {
+            rebuild(paths, node.volume)
         }
+        if (destination !in layout.sections.nav) return top()
         set(destination)
-        // Do not clamp origin: even the first or last item may be pinned in mid-window.
-        present(layout.top(cell.row) - y, key)
+        reveal(destination, anchor = key)
         if (opening && node.volume.isNetworkSection()) folderChanged(node.entry, true)
     }
 
     fun selectLiveChannel(volume: String, entry: String) {
+        if (!volume.isPlaylist()) return
         val key = Item.keyOf(volume, entry)
-        if (!volume.isPlaylist() || key !in structure.nav) return
-        set(key, resetColumn = true)
+        if (key !in structure.nav) {
+            if (structure.revealTarget(moreKey(volume)) == null) return
+            val previous = cursor.fullSection
+            rebuild(cursor.paths, volume)
+            if (key !in layout.sections.nav) {
+                rebuild(cursor.paths, previous)
+                return
+            }
+        }
+        set(key)
         reveal(key)
     }
 
     fun choose(key: String) {
-        if (key in structure.nav) set(key)
+        if (key in structure.nav && cursor.selected != key) {
+            set(key)
+            reveal(key)
+        }
     }
 
     fun horizontal(direction: Int, repeats: Int) {
@@ -302,8 +321,7 @@ internal class CatalogNavigator(
                 cursor.stripSelection[to.strip]?.takeIf { structure.row(it) === to } ?: to.keys.first()
             else -> target
         }
-        val entered = enteringChannel || to is SectionRow.Files &&
-            (from !is SectionRow.Files || to.items.first().volume != from.items.first().volume)
+        val entered = to.sectionId != from?.sectionId
         set(next, dx != 0 || entered)
         reveal(next)
     }
@@ -323,40 +341,15 @@ internal class CatalogNavigator(
             }.filterValues { it.isNotEmpty() }
         }
         val key = current.value
-        val asyncChild = cursor.pending?.folder != null && key != cursor.selected
-        if (key != cursor.selected) {
-            if (cursor.pending == null && cursor.afterRemoval.isEmpty()) cursor.selectedY = null
-            set(key)
-        } else set(key, resetColumn = false)
-        reveal(key, restoring = true, asyncChild = asyncChild)
+        set(key, resetColumn = key != cursor.selected)
+        reveal(key, restoring = true)
     }
 
-    private fun reveal(key: String, restoring: Boolean = false, asyncChild: Boolean = false) {
-        val cell = structure.nav.locate(key) ?: return
-        val row = structure.rows[cell.row]
-        val file = structure.file(key)
-        val opening = !asyncChild && file != null && file.isFolder && !file.expanded && !file.close
-        if (row.strip != null) {
-            val reserve = if (opening) 2 else 0
-            val left = (cell.col + 1 + reserve - row.columns).coerceAtLeast(0)
-            val old = cursor.offsets[row.strip] ?: 0
-            offset(row.strip, old.coerceIn(left, cell.col))
-        }
-        if (cell.row == 0 || row is SectionRow.Media || structure.row(structure.start) === row) {
-            present(0, animate = !restoring)
-            return
-        }
-        val reserve = when {
-            row.strip != null || !opening -> 0
-            row.columns == 1 -> layout.height(cell.row) * 2
-            else -> layout.height(cell.row)
-        }
-        // Keep the selected compact title and its section name above the cards.
-        val upper = if (row is SectionRow.Content && row.compact) layout.height(cell.row - 1)
-            else geometry.margin
-        val lower = (viewport - layout.height(cell.row) - reserve - geometry.margin).coerceAtLeast(upper)
-        val top = layout.top(cell.row)
-        val y = if (restoring) cursor.selectedY ?: (top - frame.origin) else top - frame.origin
-        present(top - y.coerceIn(upper, lower), animate = !restoring)
+    private fun reveal(key: String, restoring: Boolean = false, anchor: String? = null) {
+        val cell = layout.sections.nav.locate(key) ?: return
+        val row = layout.sections.rows[cell.row]
+        if (row.strip != null) offset(row.strip, row.centeredOffset(cell.col))
+        val changed = if (frame.layout !== layout) key else null
+        present(layout.centeredOrigin(cell.row, viewport), anchor ?: changed, animate = !restoring)
     }
 }

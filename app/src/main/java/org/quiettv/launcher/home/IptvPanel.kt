@@ -17,14 +17,24 @@ import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.*
 import org.quiettv.launcher.R
 import org.quiettv.launcher.iptv.IptvError
+import org.quiettv.launcher.iptv.IptvPreset
 import org.quiettv.launcher.iptv.IptvRef
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private enum class IptvPage { LIST, DETAIL, EDIT, INTERVAL, REMOVE, SAVING }
+private enum class IptvPage { LIST, PRESETS, DETAIL, EDIT, INTERVAL, REMOVE, SAVING }
 private enum class PlaylistField { NAME, LINK }
+
+private val IptvPreset.titleResource: Int
+    get() = when (this) {
+        IptvPreset.RUSSIAN -> R.string.iptv_russian
+        IptvPreset.UKRAINIAN -> R.string.iptv_ukrainian
+        IptvPreset.DOCUMENTARY -> R.string.iptv_documentary
+        IptvPreset.EDUCATION -> R.string.iptv_education
+        IptvPreset.WORLD -> R.string.iptv_world
+    }
 
 private class PlaylistDraft(source: IptvRef?) {
     val id = source?.id.orEmpty()
@@ -117,12 +127,15 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(IptvPage.LIST) }
     var selected by remember { mutableStateOf("add") }
+    var picked by remember { mutableStateOf<IptvPreset?>(null) }
     var draft by remember { mutableStateOf(PlaylistDraft(null)) }
     var field by remember { mutableStateOf<PlaylistField?>(null) }
     var hint by remember { mutableIntStateOf(0) }
     var editFocus by remember { mutableStateOf("name") }
     val ref = sources.firstOrNull { it.id == selected }
     val editing = draft.id.isNotEmpty()
+    val enabling = picked?.takeIf { !editing && selected == "presets" }
+    val managed = ref?.presetId != null
     fun t(id: Int) = context.getString(id)
 
     fun status(item: IptvRef): String = when {
@@ -139,17 +152,25 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
     }
     fun list() {
         draft = PlaylistDraft(null)
-        go(IptvPage.LIST)
+        if (picked == null) go(IptvPage.LIST)
+        else {
+            selected = "presets"
+            go(IptvPage.PRESETS)
+        }
     }
     fun back() {
         when (page) {
             IptvPage.LIST -> done()
+            IptvPage.PRESETS -> {
+                picked = null
+                list()
+            }
             IptvPage.INTERVAL -> go(IptvPage.EDIT)
             IptvPage.DETAIL -> list()
             IptvPage.SAVING -> Unit
             else -> {
                 draft = PlaylistDraft(null)
-                go(if (ref == null) IptvPage.LIST else IptvPage.DETAIL)
+                if (ref == null) list() else go(IptvPage.DETAIL)
             }
         }
     }
@@ -181,18 +202,16 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
             return
         }
         val link = draft.url
-        if ((!editing && link.isNullOrBlank()) || link != null &&
+        if ((!editing && enabling == null && link.isNullOrBlank()) || link != null &&
             !link.startsWith("https://", true) && !link.startsWith("http://", true)) {
             hint = R.string.iptv_invalid
             return
         }
-        val ids = sources.mapTo(hashSetOf()) { it.id }
         work {
-            service.save(draft.id, draft.name, link, draft.interval, draft.hide)
+            selected = service.save(draft.id, draft.name, link, draft.interval, draft.hide, enabling)
             if (link != null) model.thumbnails.clear()
-            selected = draft.id.ifEmpty { service.playlists.value.firstOrNull { it.id !in ids }?.id ?: "add" }
             draft = PlaylistDraft(null)
-            go(if (selected == "add") IptvPage.LIST else IptvPage.DETAIL)
+            go(IptvPage.DETAIL)
         }
     }
 
@@ -203,22 +222,30 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
     }
     val title = when (page) {
         IptvPage.LIST -> t(R.string.iptv_title)
+        IptvPage.PRESETS -> t(R.string.iptv_presets)
         IptvPage.DETAIL -> ref?.label.orEmpty()
-        IptvPage.EDIT -> t(if (editing) R.string.iptv_edit else R.string.iptv_add)
+        IptvPage.EDIT -> t(enabling?.titleResource ?: if (editing) R.string.iptv_edit else R.string.iptv_add)
         IptvPage.INTERVAL -> t(R.string.iptv_interval)
-        IptvPage.REMOVE -> t(R.string.iptv_remove_title)
+        IptvPage.REMOVE -> t(if (managed) R.string.iptv_disable_title else R.string.iptv_remove_title)
         IptvPage.SAVING -> t(R.string.iptv_saving)
     }
     val help = if (hint != 0) t(hint) else when (page) {
         IptvPage.LIST -> t(R.string.iptv_intro)
-        IptvPage.EDIT -> t(R.string.iptv_filter_hint)
-        IptvPage.REMOVE -> ref?.label.orEmpty()
+        IptvPage.PRESETS -> t(R.string.iptv_presets_intro)
+        IptvPage.EDIT -> when {
+            enabling != null -> context.getString(R.string.iptv_preset_info, enabling.publisher)
+            managed -> t(R.string.iptv_preset_edit)
+            else -> t(R.string.iptv_filter_hint)
+        }
+        IptvPage.REMOVE -> if (managed) context.getString(R.string.iptv_disable_hint, ref?.label.orEmpty())
+            else ref?.label.orEmpty()
         IptvPage.DETAIL -> if (ref == null) "" else buildString {
             val time = if (ref.lastSuccessMs > 0) {
                 DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
                     .withLocale(androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
                     .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ref.lastSuccessMs))
             } else t(R.string.iptv_never)
+            ref.presetId?.let { appendLine(context.getString(R.string.iptv_publisher, it.publisher)) }
             appendLine(context.getString(R.string.iptv_success, time))
             appendLine(context.getString(R.string.iptv_counts, ref.count, ref.hiddenCount))
             append(t(period(ref.intervalHours)))
@@ -234,9 +261,29 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
                 selected = "add"
                 edit(null)
             }
+            options += Choice("presets", t(R.string.iptv_presets), next = true) {
+                selected = "presets"
+                go(IptvPage.PRESETS)
+            }
             for (item in sources) {
                 options += Choice(item.id, item.label, status(item), next = true) {
                     selected = item.id
+                    go(IptvPage.DETAIL)
+                }
+            }
+        }
+        IptvPage.PRESETS -> for (preset in IptvPreset.entries) {
+            val active = sources.firstOrNull { it.presetId == preset }
+            val name = t(preset.titleResource)
+            val status = t(if (active != null) R.string.enabled else R.string.disabled)
+            options += Choice(preset.name, name, status, next = true) {
+                picked = preset
+                if (active == null) {
+                    draft = PlaylistDraft(null).also { it.name = name }
+                    editFocus = "enable"
+                    go(IptvPage.EDIT)
+                } else {
+                    selected = active.id
                     go(IptvPage.DETAIL)
                 }
             }
@@ -247,20 +294,25 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
                 hint = 0
             }
             options += Choice("edit", t(R.string.iptv_edit), next = true) { edit(ref) }
-            options += Choice("remove", t(R.string.iptv_remove), next = true) { go(IptvPage.REMOVE) }
+            options += Choice("remove", t(if (managed) R.string.iptv_disable else R.string.iptv_remove), next = true) {
+                go(IptvPage.REMOVE)
+            }
         }
         IptvPage.EDIT -> {
+            if (enabling != null) options += Choice("enable", t(R.string.iptv_enable)) { save() }
             options += Choice("name", t(R.string.iptv_name), draft.name.ifBlank { t(R.string.iptv_enter) }) {
                 hint = 0
                 field = PlaylistField.NAME
             }
-            options += Choice("link", t(if (editing) R.string.iptv_replace else R.string.iptv_link), when {
-                draft.url != null -> "••••••"
-                editing -> t(R.string.iptv_saved)
-                else -> t(R.string.iptv_enter)
-            }) {
-                hint = 0
-                field = PlaylistField.LINK
+            if (enabling == null) {
+                options += Choice("link", t(if (editing) R.string.iptv_replace else R.string.iptv_link), when {
+                    draft.url != null -> "••••••"
+                    editing -> t(R.string.iptv_saved)
+                    else -> t(R.string.iptv_enter)
+                }) {
+                    hint = 0
+                    field = PlaylistField.LINK
+                }
             }
             options += Choice("interval", t(R.string.iptv_interval), t(period(draft.interval)), next = true) {
                 editFocus = "interval"
@@ -269,7 +321,7 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
             options += Choice("hide", t(R.string.iptv_filter), t(if (draft.hide) R.string.enabled else R.string.disabled)) {
                 draft.hide = !draft.hide
             }
-            options += Choice("save", t(R.string.iptv_save)) { save() }
+            if (enabling == null) options += Choice("save", t(R.string.iptv_save)) { save() }
         }
         IptvPage.INTERVAL -> for (hours in listOf(0, 1, 6, 12, 24, 72, 168)) {
             options += Choice(hours.toString(), t(period(hours)), tick = draft.interval == hours) {
@@ -279,13 +331,13 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
         }
         IptvPage.REMOVE -> if (ref != null) {
             options += Choice("cancel", t(android.R.string.cancel)) { back() }
-            options += Choice("confirm", t(R.string.iptv_remove)) {
+            options += Choice("confirm", t(if (managed) R.string.iptv_disable else R.string.iptv_remove)) {
                 work {
                     service.remove(ref.id)
                     model.thumbnails.clear()
                     val prefs = model.prefs
                     model.update(prefs.copy(sections = prefs.sections.without("iptv:" + ref.id)))
-                    selected = "add"
+                    selected = if (managed) "presets" else "add"
                     list()
                 }
             }
@@ -294,6 +346,7 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
     }
     val initial = when (page) {
         IptvPage.LIST -> selected
+        IptvPage.PRESETS -> picked?.name
         IptvPage.EDIT -> editFocus
         IptvPage.INTERVAL -> draft.interval.toString()
         else -> null

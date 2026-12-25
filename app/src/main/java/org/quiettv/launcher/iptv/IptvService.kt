@@ -188,21 +188,29 @@ internal class IptvService(
             val state = session.info
             IptvRef(saved.id, saved.label, saved.intervalHours, saved.hideUnavailable,
                 saved.lastSuccessMs, session.queued || session.task != null, state.error,
-                display.channels.size - display.hidden.size, display.hidden.size, state.phase, state.checked, state.total)
+                display.channels.size - display.hidden.size, display.hidden.size, state.phase, state.checked, state.total,
+                IptvPreset.find(saved))
         }
     }
 
-    suspend fun save(id: String, label: String, url: String?, intervalHours: Int, hideUnavailable: Boolean) {
+    suspend fun save(
+        id: String, label: String, url: String?, intervalHours: Int, hideUnavailable: Boolean,
+        preset: IptvPreset? = null,
+    ): String {
         loaded.await()
+        require(preset == null || id.isEmpty() && url == null)
         require(intervalHours in setOf(0, 1, 6, 12, 24, 72, 168))
         val name = label.trim()
         require(IptvCatalog.validLabel(name))
-        writable.withLock {
+        return writable.withLock {
+            // A second confirmation while storage was loading must not create another subscription.
+            preset?.activeId(sessions.values.asSequence().map { it.saved })?.let { return@withLock it }
             val current = if (id.isEmpty()) null else requireNotNull(sessions[id])
             val old = current?.saved
-            val address = url?.trim() ?: requireNotNull(old).url
+            val address = preset?.url ?: url?.trim() ?: requireNotNull(old).url
             require((current?.client ?: IptvClient()).validate(address))
-            val key = old?.id ?: UUID.randomUUID().toString()
+            val key = old?.id ?: preset?.newId() ?: UUID.randomUUID().toString()
+            require(old != null || key !in sessions)
             val replace = old == null || address != old.url
             val checking = current?.pending?.snapshot?.takeUnless { replace || hideUnavailable }
             val reload = replace || hideUnavailable && old?.hideUnavailable != true ||
@@ -228,6 +236,7 @@ internal class IptvService(
                 if (reload) enqueue(session, resume = false)
                 updateAccess()
             }
+            key
         }
     }
 

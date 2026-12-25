@@ -34,6 +34,7 @@ import org.quiettv.launcher.prefs.Backdrop
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
 import org.quiettv.launcher.prefs.Mode
 import org.quiettv.launcher.prefs.Preferences
+import org.quiettv.launcher.prefs.MAX_SECTION_LIMIT
 import org.quiettv.launcher.prefs.SectionSettings
 import org.quiettv.launcher.prefs.SectionView
 import org.quiettv.launcher.prefs.ShortcutGroup
@@ -76,7 +77,8 @@ private fun fail(reason: BackupError): Nothing = throw BackupException(reason)
 
 private const val SETTINGS = "settings.json"
 private const val IMAGE = "wallpaper.png"
-private const val VERSION = 1
+private const val BASE_VERSION = 1
+private const val LIMITS_VERSION = 2
 private const val MAX_JSON = 4 * 1024 * 1024
 
 /** Blocking in-memory ZIP. Only a deliberately empty password selects unencrypted output. */
@@ -385,7 +387,9 @@ private fun json(data: BackupData): ByteArray {
             }
             val p = data.preferences
             w.beginObject()
-            w.name("version").value(VERSION.toLong())
+            // Keep the exact 0.1.9 schema for viewers who do not use limits.
+            val version = if (p.sections.limits.isEmpty()) BASE_VERSION else LIMITS_VERSION
+            w.name("version").value(version.toLong())
             w.name("preferences").beginObject()
             strings("favorites", p.favorites)
             strings("hiddenVolumes", p.hiddenVolumes)
@@ -406,6 +410,11 @@ private fun json(data: BackupData): ByteArray {
             for ((id, view) in p.sections.views) w.name(id).value(view.name)
             w.endObject()
             strings("thumbnails", p.sections.thumbnails)
+            if (version == LIMITS_VERSION) {
+                w.name("limits").beginObject()
+                for ((id, count) in p.sections.limits) w.name(id).value(count.toLong())
+                w.endObject()
+            }
             w.endObject()
             strings("channels", p.channels)
             w.endObject()
@@ -470,7 +479,7 @@ private class SettingsReader(private val r: JsonReader) {
         return token.toInt().also { require(it.toString() == token) }
     }
 
-    private fun fields(keys: String, read: (String) -> Unit) {
+    private fun fields(keys: String, optional: String? = null, read: (String) -> Unit) {
         val expected = keys.split(' ').toMutableSet()
         r.beginObject()
         while (r.hasNext()) {
@@ -479,6 +488,7 @@ private class SettingsReader(private val r: JsonReader) {
             read(name)
         }
         r.endObject()
+        if (optional != null) expected.remove(optional)
         require(expected.isEmpty())
     }
 
@@ -533,13 +543,19 @@ private class SettingsReader(private val r: JsonReader) {
         return p
     }
 
+    private var hasLimits = false
+
     private fun sections(): SectionSettings {
         var s = SectionSettings()
-        fields("order views thumbnails") {
+        fields("order views thumbnails limits", optional = "limits") {
             s = when (it) {
                 "order" -> s.copy(order = strings(SECTIONS, SECTION_KEY).toList())
                 "views" -> s.copy(views = map(SECTIONS, SECTION_KEY) { SectionView.valueOf(text(16)) })
                 "thumbnails" -> s.copy(thumbnails = strings(SECTIONS, SECTION_KEY))
+                "limits" -> {
+                    hasLimits = true
+                    s.copy(limits = map(SECTIONS, SECTION_KEY) { integer() })
+                }
                 else -> fail(BackupError.INVALID)
             }
         }
@@ -586,6 +602,7 @@ private class SettingsReader(private val r: JsonReader) {
 
     fun read(image: ByteArray?): BackupData {
         var p: Preferences? = null
+        var version = 0
         var names = emptyMap<String, String>()
         val networks = mutableListOf<BackupNetwork>()
         val playlists = mutableListOf<BackupPlaylist>()
@@ -593,7 +610,10 @@ private class SettingsReader(private val r: JsonReader) {
         try {
             fields("version preferences channelNames networks playlists") {
                 when (it) {
-                    "version" -> if (integer() != VERSION) fail(BackupError.UNSUPPORTED)
+                    "version" -> {
+                        version = integer()
+                        if (version !in BASE_VERSION..LIMITS_VERSION) fail(BackupError.UNSUPPORTED)
+                    }
                     "preferences" -> p = preferences()
                     "channelNames" -> names = map(CHANNELS, SECTION_KEY) { text(1027) }
                     "networks" -> array(PROFILES) { networks += network() }
@@ -601,6 +621,7 @@ private class SettingsReader(private val r: JsonReader) {
                 }
             }
             require(r.peek() == JsonToken.END_DOCUMENT)
+            require(hasLimits == (version == LIMITS_VERSION))
             val data = BackupData(requireNotNull(p), networks, playlists, image, names)
             validate(data)
             success = true
@@ -680,6 +701,7 @@ private fun validate(data: BackupData) {
     bounded(p.sections.order.size, SECTIONS)
     bounded(p.sections.views.size, SECTIONS)
     bounded(p.sections.thumbnails.size, SECTIONS)
+    bounded(p.sections.limits.size, SECTIONS)
     bounded(p.channels.size, CHANNELS)
     bounded(data.channelNames.size, CHANNELS)
     bounded(data.networks.size, PROFILES)
@@ -693,6 +715,7 @@ private fun validate(data: BackupData) {
     val sections = p.sections
     require(sections.order.toSet().size == sections.order.size && sections.order.all(::validSection))
     require(sections.views.keys.all(::validSection))
+    require(sections.limits.all { (key, count) -> validSection(key) && count in 1..MAX_SECTION_LIMIT })
     require(FAVORITES_SECTION !in sections.thumbnails && sections.thumbnails.all(::validSection))
     require(p.channels.all(::validChannel))
     require(data.channelNames.all { (id, name) -> id in p.channels && name.length <= 1027 && label(name) })

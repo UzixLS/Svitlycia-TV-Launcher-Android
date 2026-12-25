@@ -6,11 +6,44 @@ import org.quiettv.launcher.data.TvApp
 import org.quiettv.launcher.data.Volume
 import org.quiettv.launcher.data.VolumeStatus
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
+import org.quiettv.launcher.prefs.MAX_SECTION_LIMIT
 import org.quiettv.launcher.prefs.SectionSettings
 import org.quiettv.launcher.prefs.SectionView
 
 private const val COMPACT_SLOTS = 6
 private val SectionView.horizontal get() = this == SectionView.STRIP || this == SectionView.COMPACT
+
+internal fun moreKey(id: String) = "more:$id"
+
+// The action occupies a normal cell, including the first slot of a new row when
+// the last row is full. It is never a media entry, an app or a program.
+internal class SectionWindow(val id: String, count: Int, limit: Int?) {
+    val visible = limit?.takeIf { it in 1 until count } ?: count
+    val clipped = visible < count
+    val slots = visible + if (clipped) 1 else 0
+    fun moreAt(end: Int) = if (clipped && end == slots) moreKey(id) else null
+    inline fun fades(target: MutableMap<String, Float>, key: (Int) -> String) {
+        if (!clipped) return
+        for (i in 0 until minOf(3, visible)) {
+            target[key(visible - 1 - i)] = .48f + .17f * i
+        }
+    }
+
+    inline fun rows(width: Int, add: (from: Int, end: Int, more: String?, last: Boolean) -> Unit) {
+        for (offset in 0 until slots step width.coerceAtLeast(1)) {
+            val end = minOf(slots, offset + width)
+            add(offset, minOf(end, visible), moreAt(end), end == slots)
+        }
+    }
+
+    fun favoriteWidth(view: SectionView): Int = when (view) {
+        SectionView.LIST -> 1
+        SectionView.TILES -> 3
+        SectionView.STRIP, SectionView.COMPACT -> slots
+    }
+}
+
+private fun keysWithMore(keys: List<String>, more: String?) = if (more == null) keys else keys + more
 
 /** Keys belong to content, never to its current row or grid column. */
 const val ALL = "apps"
@@ -37,12 +70,13 @@ sealed class SectionRow(
     }
     class Favorites(
         val apps: List<TvApp>, val first: Boolean, val view: SectionView = SectionView.TILES,
+        more: String? = null,
     ) : SectionRow(
-        if (apps.isEmpty()) listOf(PIN) else apps.map { "app:${it.id}" },
+        if (apps.isEmpty() && more == null) listOf(PIN) else keysWithMore(apps.map { "app:${it.id}" }, more),
         when (view) {
             SectionView.STRIP -> 3
             SectionView.COMPACT -> COMPACT_SLOTS
-            else -> apps.size.coerceAtLeast(1)
+            else -> if (more != null) apps.size + 1 else apps.size.coerceAtLeast(1)
         },
         FAVORITES_SECTION.takeIf { view.horizontal && apps.isNotEmpty() },
     ) {
@@ -63,8 +97,9 @@ sealed class SectionRow(
 
     sealed class Content(
         tiles: List<CatalogTile>, val first: Boolean, val last: Boolean, columns: Int, strip: String?,
-        val compact: Boolean, val thumbnails: Boolean,
-    ) : SectionRow(if (tiles.size == 1) listOf(tiles[0].key) else tiles.map { it.key }, columns, strip) {
+        val compact: Boolean, val thumbnails: Boolean, more: String?,
+    ) : SectionRow(keysWithMore(if (tiles.size == 1) listOf(tiles[0].key) else tiles.map { it.key }, more),
+        columns, strip) {
         abstract val items: List<CatalogTile>
 
         // Full-HD design units. Picture and caption are independent of load state.
@@ -80,12 +115,23 @@ sealed class SectionRow(
     class Files(
         override val items: List<Item>, first: Boolean, last: Boolean,
         columns: Int, strip: String? = null, compact: Boolean = false, thumbnails: Boolean = false,
-    ) : Content(items, first, last, columns, strip, compact, thumbnails)
+        val id: String = items.first().volume, more: String? = null,
+    ) : Content(items, first, last, columns, strip, compact, thumbnails, more)
 
     class Cards(
         val id: String, override val items: List<Program>, val offset: Int, last: Boolean,
         columns: Int, strip: String?, compact: Boolean = false, thumbnails: Boolean = false,
-    ) : Content(items, offset == 0, last, columns, strip, compact, thumbnails)
+        more: String? = null,
+    ) : Content(items, offset == 0, last, columns, strip, compact, thumbnails, more)
+
+    val sectionId: String? get() = when (this) {
+        is Favorites -> FAVORITES_SECTION
+        is Files -> id
+        is Cards -> id
+        is Heading -> id
+        is Message -> id.ifEmpty { null }
+        Header, is Media -> null
+    }
 }
 
 sealed interface BackTarget {
@@ -102,12 +148,17 @@ class Sections(
     expanded: Map<String, List<String>>,
     columns: Int,
     access: Access,
-    settings: SectionSettings = SectionSettings(),
+    val settings: SectionSettings = SectionSettings(),
     grid: Boolean = columns > 1,
     channels: List<AppChannel> = emptyList(),
     sources: Map<String, TvApp> = emptyMap(),
+    fullSection: String? = null,
 ) {
     private val programs = mutableMapOf<String, List<Program>>()
+    private val reveals = mutableMapOf<String, String>()
+    private val fades = mutableMapOf<String, Float>()
+    internal fun revealTarget(key: String) = reveals[key]
+    internal fun opacity(key: String, active: String) = if (key == active) 1f else fades[key] ?: 1f
     val rows = buildList {
         add(SectionRow.Header)
         now?.let { SectionRow.Media(it) }?.takeIf { it.keys.isNotEmpty() }?.let { add(it) }
@@ -116,15 +167,18 @@ class Sections(
         var needsPermission = access != Access.FULL
         for (id in settings.ordered(drives.keys.toList() + feeds.keys)) {
             val view = settings.view(id, grid)
+            val limit = settings.limits[id]?.takeIf {
+                it in 1..MAX_SECTION_LIMIT && id != fullSection && expanded[id].isNullOrEmpty()
+            }
             if (id == FAVORITES_SECTION) {
-                val count = when (view) {
-                    SectionView.LIST -> 1
-                    SectionView.TILES -> 3
-                    SectionView.STRIP, SectionView.COMPACT -> apps.size.coerceAtLeast(1)
-                }
+                val window = SectionWindow(id, apps.size, limit)
                 if (apps.isEmpty()) add(SectionRow.Favorites(emptyList(), true, view))
-                apps.chunked(count).forEachIndexed { index, group ->
-                    add(SectionRow.Favorites(group, index == 0, view))
+                if (window.clipped) {
+                    reveals[moreKey(id)] = "app:${apps[window.visible].id}"
+                    window.fades(fades) { "app:${apps[it].id}" }
+                }
+                window.rows(window.favoriteWidth(view)) { from, end, more, _ ->
+                    add(SectionRow.Favorites(apps.subList(from, end), from == 0, view, more))
                 }
                 continue
             }
@@ -132,7 +186,13 @@ class Sections(
             val thumbnails = id in settings.thumbnails
             val channel = feeds[id]
             if (channel != null) {
-                val items = channel.cards.distinctBy { it.key }.map { Program(id, it, sources[it.sourcePackage]) }
+                val cards = channel.cards.distinctBy { it.key }
+                val window = SectionWindow(id, cards.size, limit)
+                val items = cards.subList(0, window.visible).map { Program(id, it, sources[it.sourcePackage]) }
+                if (window.clipped) {
+                    reveals[moreKey(id)] = Program(id, cards[window.visible], null).key
+                    window.fades(fades) { items[it].key }
+                }
                 programs[id] = items
                 add(SectionRow.ChannelHeading(id, channel.title))
                 val count = when (view) {
@@ -142,11 +202,10 @@ class Sections(
                     SectionView.COMPACT -> COMPACT_SLOTS
                 }
                 val strip = view.horizontal
-                val size = if (strip) items.size else count
-                for (offset in items.indices step size) {
-                    val end = minOf(items.size, offset + size)
-                    add(SectionRow.Cards(id, items.subList(offset, end), offset, end == items.size,
-                        count, id.takeIf { strip }, compact, thumbnails))
+                val size = if (strip) window.slots else count
+                window.rows(size) { from, end, more, last ->
+                    add(SectionRow.Cards(id, items.subList(from, end), from, last,
+                        count, id.takeIf { strip }, compact, thumbnails, more))
                 }
                 continue
             }
@@ -164,18 +223,22 @@ class Sections(
                 add(SectionRow.Message(status, drive.id))
                 continue
             }
-            val items = Catalog.items(drive, expanded[drive.id].orEmpty())
+            val items = Catalog.items(drive, expanded[id].orEmpty(), limit ?: Int.MAX_VALUE)
+            val window = SectionWindow(id, maxOf(items.size, drive.entries.size), limit)
+            if (window.clipped) {
+                reveals[moreKey(id)] = Item.keyOf(id, drive.entries[window.visible].id)
+                window.fades(fades) { items[it].key }
+            }
             if (view.horizontal) {
                 // At least three slots let the selected folder, Close and the first child coexist.
                 val slots = if (compact) COMPACT_SLOTS else columns.coerceAtLeast(3)
-                add(SectionRow.Files(items, true, true, slots, id, compact, thumbnails))
+                add(SectionRow.Files(items, true, true, slots, id, compact, thumbnails, id, window.moreAt(window.slots)))
                 continue
             }
             val count = if (view == SectionView.LIST) 1 else columns.coerceAtLeast(2)
-            for (offset in items.indices step count) {
-                val end = minOf(offset + count, items.size)
-                val group = if (count == 1) listOf(items[offset]) else items.subList(offset, end)
-                add(SectionRow.Files(group, offset == 0, end == items.size, count, thumbnails = thumbnails))
+            window.rows(count) { from, end, more, last ->
+                add(SectionRow.Files(items.subList(from, end), from == 0, last, count,
+                    thumbnails = thumbnails, id = id, more = more))
             }
         }
     }
@@ -187,7 +250,7 @@ class Sections(
 
     fun program(key: String): Program? {
         val cell = nav.locate(key) ?: return null
-        return (rows[cell.row] as? SectionRow.Cards)?.items?.get(cell.col)
+        return (rows[cell.row] as? SectionRow.Cards)?.items?.getOrNull(cell.col)
     }
 
     fun programKey(id: String, index: Int): String? =
@@ -195,12 +258,16 @@ class Sections(
 
     fun file(key: String): Item? {
         val cell = nav.locate(key) ?: return null
-        return (rows[cell.row] as? SectionRow.Files)?.items?.get(cell.col)
+        return (rows[cell.row] as? SectionRow.Files)?.items?.getOrNull(cell.col)
     }
 
     /** A root target is resolved from the drive's own siblings, never from an expanded child. */
     fun back(active: String): BackTarget {
         if (active == start) return BackTarget.AtStart
+        if (active in reveals) {
+            val id = row(active)?.sectionId
+            return BackTarget.DriveStart(rows.first { it.sectionId == id && it.keys.isNotEmpty() }.keys.first())
+        }
         val card = program(active)
         if (card != null) {
             val first = programKey(card.channel, 0) ?: return BackTarget.Top

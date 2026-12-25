@@ -75,6 +75,7 @@ private fun Clock() {
 fun DashboardRow(
     row: SectionRow, active: String, access: Access,
     onPick: (String) -> Unit, indicator: String = "", detail: String = "",
+    sections: Sections? = null,
 ) {
     val p = palette
     when (row) {
@@ -113,7 +114,8 @@ fun DashboardRow(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 row.keys.forEachIndexed { index, key ->
-                    FavoriteCard(row, index, active == key, onPick, Modifier.weight(1f))
+                    FavoriteCard(row, index, active == key, onPick,
+                        Modifier.weight(1f).graphicsLayer { alpha = sections?.opacity(key, active) ?: 1f })
                 }
             }
         }
@@ -170,12 +172,44 @@ fun DashboardRow(
 }
 
 @Composable
+internal fun ExpandCard(
+    key: String, selected: Boolean, list: Boolean, onPick: (String) -> Unit, modifier: Modifier,
+) {
+    val p = palette
+    val label = stringResource(R.string.section_expand)
+    val ink = if (selected) p.focusText else p.accent
+    val target = modifier.target(selected, { onPick(key) }, 22, p.nested, p.line, label)
+    if (list) {
+        Row(target, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Glyph(Icons.Rounded.UnfoldMore, 46, ink)
+            Spacer(Modifier.width(14.dp))
+            Label(label, 34, color = ink, strong = true)
+        }
+    } else {
+        Column(target, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Glyph(Icons.Rounded.MoreHoriz, 68, ink)
+            Label(label, 31, color = ink, strong = true)
+        }
+    }
+}
+
+@Composable
 internal fun FavoriteCard(
     row: SectionRow.Favorites, index: Int, selected: Boolean,
     onPick: (String) -> Unit, modifier: Modifier,
 ) {
     val p = palette
     val app = row.apps.getOrNull(index)
+    if (app == null && row.keys[index] != PIN) {
+        val height = when {
+            row.view == SectionView.LIST -> 98f * LocalDensity.current.fontScale
+            row.view == SectionView.COMPACT -> compactAppHeight(LocalDensity.current.fontScale)
+            p.light -> 157f
+            else -> 204f
+        }
+        ExpandCard(row.keys[index], selected, row.view == SectionView.LIST, onPick, modifier.height(height.dp))
+        return
+    }
     if (app != null && row.view == SectionView.COMPACT) {
         val tint = if (selected) p.focusText else p.text
         Column(

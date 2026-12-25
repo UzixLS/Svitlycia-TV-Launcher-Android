@@ -3,12 +3,14 @@ package org.quiettv.launcher.prefs
 enum class SectionView { LIST, TILES, STRIP, COMPACT }
 
 const val FAVORITES_SECTION = "favorites"
+const val MAX_SECTION_LIMIT = 9999
 
 /** A device can disappear between edits. Keep its saved slot until it comes back. */
 data class SectionSettings(
     val order: List<String> = emptyList(),
     val views: Map<String, SectionView> = emptyMap(),
     val thumbnails: Set<String> = emptySet(),
+    val limits: Map<String, Int> = emptyMap(),
 ) {
     fun ordered(volumes: List<String>): List<String> {
         val present = linkedSetOf(FAVORITES_SECTION).apply { addAll(volumes) }
@@ -46,11 +48,28 @@ data class SectionSettings(
         else -> copy(thumbnails = thumbnails + id)
     }
 
-    fun without(id: String) = copy(order = order - id, views = views - id, thumbnails = thumbnails - id)
+    fun withLimit(id: String, count: Int): SectionSettings = when (count) {
+        0 -> copy(limits = limits - id)
+        in 1..MAX_SECTION_LIMIT -> copy(limits = limits + (id to count))
+        else -> this
+    }
+
+    fun without(id: String) = copy(
+        order = order - id, views = views - id, thumbnails = thumbnails - id, limits = limits - id,
+    )
 
     internal fun encodeViews() = views.mapTo(mutableSetOf()) { (id, value) -> "${value.name}:$id" }
+    internal fun encodeLimits() = limits.mapTo(mutableSetOf()) { (id, count) -> "$count:$id" }
 
     companion object {
+        internal fun decodeLimits(values: Set<String>) = buildMap {
+            for (value in values) {
+                val count = value.substringBefore(':').toIntOrNull() ?: continue
+                val id = value.substringAfter(':', "")
+                if (count in 1..MAX_SECTION_LIMIT && id.isNotBlank()) put(id, count)
+            }
+        }
+
         internal fun decodeViews(values: Set<String>) = buildMap {
             for (value in values) {
                 val id = value.substringAfter(':', "")

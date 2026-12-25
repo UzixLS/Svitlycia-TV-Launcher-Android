@@ -13,6 +13,7 @@ internal data class IptvRef(
     val phase: Int = 0,
     val checked: Int = 0,
     val total: Int = 0,
+    val presetId: IptvPreset? = null,
 )
 
 internal data class RefreshProgress(

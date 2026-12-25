@@ -228,6 +228,22 @@ class BackupCodecTest {
         }
     }
 
+    @Test fun configuredSectionLimitsRoundTripWithAndWithoutEncryption() {
+        val sections = SectionSettings(limits = mapOf("favorites" to 3, disk to 10, channel to 9999))
+        val data = BackupData(Preferences(sections = sections))
+        for (secret in listOf(open, password)) {
+            val archive = BackupCodec.encode(data, secret)
+            BackupCodec.decode(archive, secret).use { assertEquals(sections, it.preferences.sections) }
+        }
+        for (value in listOf(-1, 0, 10000)) {
+            val invalid = SectionSettings(limits = mapOf(disk to value))
+            failure(BackupError.INVALID) { BackupCodec.encode(BackupData(Preferences(sections = invalid)), open) }
+        }
+        BackupCodec.decode(standard("settings.json" to text()), open).use {
+            assertTrue(it.preferences.sections.limits.isEmpty())
+        }
+    }
+
     @Test fun zipLimitsApplyToDeclaredAndActualInflatedBytes() {
         val oversized = standard("settings.json" to ByteArray(4 * 1024 * 1024 + 1))
         failure(BackupError.TOO_LARGE) { BackupCodec.requiresPassword(oversized) }
@@ -243,7 +259,8 @@ class BackupCodecTest {
             require(before in source)
             return standard("settings.json" to source.replaceFirst(before, after).toByteArray())
         }
-        failure(BackupError.UNSUPPORTED) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 2"), open) }
+        failure(BackupError.UNSUPPORTED) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 3"), open) }
+        failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 2"), open) }
         for (broken in listOf(
             changed("{", "{\"unknown\":0,"),
             changed("{", "{\"version\":1,"),

@@ -42,6 +42,22 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
 
     fun top(row: Int) = edges[row]
     fun height(row: Int) = edges[row + 1] - edges[row]
+    val contentHeight get() = edges.last()
+
+    fun centeredOrigin(row: Int, viewport: Int): Int {
+        if (row == 0) return 0
+        val section = sections.rows[row]
+        val inset = if (section is SectionRow.Favorites) {
+            ((if (section.first) 42 + 51 * geometry.font else 12f) * geometry.density).roundToInt()
+        } else 0
+        val header = ((if (geometry.light) 148 else 146) * geometry.density).roundToInt()
+        val center = (viewport - header) / 2
+        val target = top(row) + (height(row) + inset) / 2 - center
+        val maxScroll = (contentHeight + geometry.margin - viewport).coerceAtLeast(0)
+        // Keep the entire cell visible even when the viewport is unusually small.
+        val lower = (edges[row + 1] - viewport).coerceAtLeast(0)
+        return target.coerceIn(lower, maxOf(lower, top(row))).coerceIn(0, maxScroll)
+    }
 
     /** Only materialise cells at the destination and a one-row overscan, even on big jumps. */
     fun visible(origin: Int, viewport: Int, offsets: Map<String, Int>): List<Placement> = buildList {
@@ -60,13 +76,13 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
                 // Include one tile on either side while the window moves. A strip may be huge.
                 val range = maxOf(0, startColumn - 1)..minOf(row.keys.lastIndex, startColumn + row.columns)
                 for (j in range) {
-                    val file = (row as? SectionRow.Content)?.items?.get(j)
+                    val file = (row as? SectionRow.Content)?.items?.getOrNull(j)
                     add(Placement(row.keys[j], row, file, (j - startColumn).toFloat(),
                         (y + inset).toFloat(), height(i) - inset, if (favorites) j else -1))
                 }
             } else if (row is SectionRow.Content) {
-                row.items.forEachIndexed { column, item ->
-                    add(Placement(item.key, row, item, column.toFloat(), y.toFloat(), height(i)))
+                row.keys.forEachIndexed { column, key ->
+                    add(Placement(key, row, row.items.getOrNull(column), column.toFloat(), y.toFloat(), height(i)))
                 }
             } else add(Placement(row.lazyKey, row, null, 0f, y.toFloat(), height(i)))
         }
@@ -104,8 +120,15 @@ internal class CatalogFrame(
     previous: CatalogFrame? = null, val anchor: String? = null,
     val offsets: Map<String, Int> = emptyMap(),
 ) {
-    val duration = if (anchor == null) 118 else 212
-    var fraction by mutableFloatStateOf(if (previous == null) 1f else if (anchor == null) .16f else 0f)
+    // Measure from the input event, not the next recomposition. Repeated keys
+    // may replace a window before its LaunchedEffect gets a second frame.
+    val startedAtNanos = System.nanoTime()
+    val duration = when {
+        anchor != null -> 184
+        previous != null && previous.fraction < 1f -> 88
+        else -> 122
+    }
+    var fraction by mutableFloatStateOf(if (previous == null) 1f else 0f)
     val cells: List<Travel>
     val chrome: List<Travel>
     val files: List<Travel>
@@ -119,21 +142,19 @@ internal class CatalogFrame(
         val t = previous?.fraction ?: 1f
         val incoming = ArrayList<Travel>(visible.size)
         val entries = ArrayList<Travel>(visible.size * 2)
-        var fixed: Travel? = null
         for (cell in visible) {
             val last = old?.remove(cell.key)
-            val pinned = cell.key == anchor
-            val matched = last != null && abs(last.y(t) - cell.y) <= step * 2.5f
-            val strip = cell.row.strip?.takeIf { cell.tile != null || cell.favorite >= 0 }
+            val matched = last != null && abs(last.y(t) - cell.y) <= maxOf(step * 2.5f, viewport.toFloat())
+            val strip = cell.row.strip?.takeIf { cell.row is SectionRow.Content || cell.favorite >= 0 }
             val offset = when {
-                pinned || previous == null -> 0f
+                previous == null -> 0f
                 strip != null && anchor != null -> 0f
                 anchor != null -> -step * .43f
                 else -> pan
             }
-            val y0 = if (!pinned && matched) last!!.y(t) else cell.y + offset
+            val y0 = if (matched) last!!.y(t) else cell.y + offset
             val x0 = when {
-                last != null && (pinned || matched) -> last.x(t)
+                matched -> last!!.x(t)
                 strip == null || previous == null -> cell.column
                 anchor != null -> cell.column - .5f
                 else -> {
@@ -142,13 +163,13 @@ internal class CatalogFrame(
                 }
             }
             val alpha = when {
-                pinned || previous == null -> 1f
+                previous == null -> 1f
                 matched -> last!!.alpha(t)
                 anchor == null -> 1f
                 else -> 0f
             }
             val travel = Travel(cell, x0, y0, cell.column, cell.y, alpha, false)
-            if (pinned) fixed = travel else incoming.add(travel)
+            incoming.add(travel)
         }
         // Never keep a chain of old layouts, even under very fast held keys.
         old?.values?.forEach { last ->
@@ -159,7 +180,6 @@ internal class CatalogFrame(
             }
         }
         entries.addAll(incoming)
-        fixed?.let(entries::add)
         cells = entries
         chrome = entries.filter { it.cell.tile == null }
         files = entries.filter { it.cell.tile != null }

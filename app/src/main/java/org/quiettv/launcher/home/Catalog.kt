@@ -77,23 +77,27 @@ data class Item(
 }
 
 object Catalog {
-    fun items(volume: Volume, open: List<String>): List<Item> = buildList(volume.entries.size) {
+    fun items(volume: Volume, open: List<String>, limit: Int = Int.MAX_VALUE): List<Item> {
+        val result = ArrayList<Item>(minOf(volume.entries.size, limit.coerceAtLeast(0)))
         fun addChildren(children: List<Entry>, parents: List<String>) {
             for (file in children) {
+                if (result.size >= limit) return
                 val expanded = file.kind == Kind.FOLDER && file.id == open.getOrNull(parents.size)
                 val cell = Item(volume.id, file, parents, children, expanded = expanded)
-                add(cell)
-                if (expanded) {
+                result.add(cell)
+                if (expanded && result.size < limit) {
                     val chain = parents + file.id
-                    add(cell.copy(parents = chain, close = true))
+                    result.add(cell.copy(parents = chain, close = true))
+                    if (result.size >= limit) return
                     if (volume.id.isNetworkSection() && (file.status != VolumeStatus.READY || file.children.isEmpty())) {
                         val status = if (file.status == VolumeStatus.READY) VolumeStatus.EMPTY else file.status
-                        add(cell.copy(parents = chain, status = status))
+                        result.add(cell.copy(parents = chain, status = status))
                     } else addChildren(file.children, chain)
                 }
             }
         }
         addChildren(volume.entries, emptyList())
+        return result
     }
 
     /** Reuse unchanged branches rather than cloning an entire library on a filter change. */

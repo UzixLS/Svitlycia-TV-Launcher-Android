@@ -21,6 +21,7 @@ class ProfileMappingTest {
             listOf(disk, source, FAVORITES_SECTION, channel),
             mapOf(source to SectionView.COMPACT, disk to SectionView.LIST),
             setOf(source, channel),
+            limits = mapOf(source to 4, FAVORITES_SECTION to 7),
         ),
     ), channelNames = mapOf(source to "TV"))
 
@@ -30,6 +31,7 @@ class ProfileMappingTest {
         assertEquals(setOf(channel), mapped.preferences.channels)
         assertEquals(setOf(channel), mapped.preferences.sections.thumbnails)
         assertFalse(source in mapped.preferences.sections.order)
+        assertEquals(mapOf(FAVORITES_SECTION to 7), mapped.preferences.sections.limits)
         assertEquals(2, mapped.summary.missingChannels)
         assertEquals(1, mapped.summary.missingApps)
         assertEquals(0, mapped.summary.missingDrives)

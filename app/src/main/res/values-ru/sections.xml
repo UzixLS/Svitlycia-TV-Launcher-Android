@@ -1,4 +1,9 @@
 <resources>
+    <string name="section_expand">Раскрыть</string>
+    <string name="section_limit">Лимит элементов</string>
+    <string name="section_unlimited">Без ограничения</string>
+    <string name="section_count">Сколько показывать</string>
+    <string name="section_limit_hint">Выберите число и измените его стрелками ← →. Нажмите OK для сохранения. Пункт «Раскрыть» покажет остальные элементы. При выходе из раздела они снова скроются.</string>
     <string name="sections">Разделы</string>
     <string name="network_folders">Сетевые папки</string>
     <string name="network_section_title">Сеть · %1$s</string>

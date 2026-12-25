@@ -1,4 +1,9 @@
 <resources>
+    <string name="section_expand">Expand</string>
+    <string name="section_limit">Item limit</string>
+    <string name="section_unlimited">No limit</string>
+    <string name="section_count">Show items</string>
+    <string name="section_limit_hint">Select the number and use ← → to change it. Press OK to save. Choose Expand to see the rest. The section collapses when you leave it.</string>
     <string name="sections">Sections</string>
     <string name="network_folders">Network folders</string>
     <string name="network_section_title">Network · %1$s</string>

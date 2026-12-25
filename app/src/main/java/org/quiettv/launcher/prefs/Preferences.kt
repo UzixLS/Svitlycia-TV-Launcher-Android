@@ -79,6 +79,7 @@ class PreferenceStore(context: Context, private val slot: String? = null) {
             order = strings("sectionOrder"),
             views = SectionSettings.decodeViews(data.getStringSet("sectionViews", emptySet()).orEmpty()),
             thumbnails = data.getStringSet("sectionThumbnails", emptySet()).orEmpty() - FAVORITES_SECTION,
+            limits = SectionSettings.decodeLimits(data.getStringSet("sectionLimits", emptySet()).orEmpty()),
         ),
         hiddenVolumes = data.getStringSet("hidden", emptySet()).orEmpty().toSet(),
         types = Kind.entries.filterTo(mutableSetOf()) {
@@ -112,6 +113,7 @@ class PreferenceStore(context: Context, private val slot: String? = null) {
         putString("sectionOrder", JSONArray(p.sections.order).toString())
         putStringSet("sectionViews", p.sections.encodeViews())
         putStringSet("sectionThumbnails", p.sections.thumbnails)
+        putStringSet("sectionLimits", p.sections.encodeLimits())
         for (type in Kind.entries) putBoolean("show.$type", type in p.types)
         putBoolean("grid", p.grid)
         putBoolean("remote", p.remote)

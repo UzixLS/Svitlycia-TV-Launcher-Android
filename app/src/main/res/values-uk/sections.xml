@@ -1,4 +1,9 @@
 <resources>
+    <string name="section_expand">Розгорнути</string>
+    <string name="section_limit">Ліміт елементів</string>
+    <string name="section_unlimited">Без обмеження</string>
+    <string name="section_count">Скільки показувати</string>
+    <string name="section_limit_hint">Виберіть число та змініть його стрілками ← →. Натисніть OK, щоб зберегти. Пункт «Розгорнути» покаже решту елементів. Коли ви вийдете з розділу, вони знову сховаються.</string>
     <string name="sections">Розділи</string>
     <string name="network_folders">Мережеві папки</string>
     <string name="network_section_title">Мережа · %1$s</string>

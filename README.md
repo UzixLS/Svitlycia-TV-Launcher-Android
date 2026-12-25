@@ -4,6 +4,12 @@ QuietTV is a remote-first Android TV home screen and an ordinary TV app. It list
 
 [Памятка для пульта на русском](docs/remote.ru.md)
 
+## Section limits and navigation
+
+**Settings → Sections → choose a section → Item limit** controls how many items appear before the Expand action. Favorites, drives, network shares, playlists and app channels each start without a limit. Choose a value from 1 to 9,999 per section with the left and right arrows, then confirm with OK. Folders and IPTV groups each count as one top-level item. Their children and the Expand action never count against the limit. The limit can be changed independently of the layout. With hidden items, the last few visible tiles fade toward Expand. The selected tile stays legible. Expand selects the first hidden item. Entering a folder opens the complete section so that the folder remains accessible. Leaving the section collapses it, while returning from a file or card keeps the selection. Navigation aims for the screen center within the available scroll range. In a horizontal row, left and right move along it and up and down go straight to adjacent sections. Rows keep complete tiles visible.
+
+**Settings → IPTV playlists → Free playlists** lists five optional sources from [IPTV-org](https://github.com/iptv-org/iptv) and [Free-TV](https://github.com/Free-TV/IPTV). Each remains disabled until selected and explicitly enabled. Stations and availability vary over time and by region. See [IPTV](docs/IPTV.md) for details.
+
 ## Portable settings
 
 Use **Settings → Backup** to export or restore a [configuration ZIP](docs/BACKUP.md) with optional AES-256 password protection. An unprotected ZIP can expose saved SMB credentials and private IPTV URLs. Applications, Android permissions and viewing history are excluded.
@@ -125,6 +131,8 @@ If the JBR cannot reach remote Maven repositories, an optional file-only configu
 
 A separate debug-only test build may be compiled with `./gradlew :app:assembleDebug '-Pquiettv.silentTest=true'` to verify local video playback without decoding audio, requesting audio focus or touching bookmarks. This is off by default. Launch intents cannot enable it. Rebuild normally before evaluating sound and history.
 
+For unprotected SD AVC with a known frame rate up to 21 fps, QuietTV can prefer a supported software decoder when the first candidate is c2.amlogic.avc.decoder. On this family of codecs, input samples can arrive at regular intervals while whole sequences of output frames disappear. The policy is local to the individual format. Secure, HD, normal-cadence and unknown-rate streams retain their usual decoder order. Every original candidate remains available for initialization fallback.
+
 The player checks the exact RIFF/AVI signature before loose elementary-stream detection. Its Media3 1.8 adapter handles MPEG Layer II headers, word-aligned stream names and AC-3, MP2 or MP3 audio frames split across AVI chunks or grouped in a single large chunk. For MPEG-4 Part 2 in AVI, QuietTV checks the actual hardware decoder output. If a separate B picture overtakes its reference with a decoder-order timestamp, the output receives the appropriate original timestamp for display. Software decoders and already ordered output pass through unchanged. This applies to indexed AVI and OpenDML. Packed streams containing more than one picture per chunk retain the original timing once detected. These changes apply in memory. The normal renderer can fall back to the [bundled offline audio decoder](docs/DECODER.md). Hardware video support still depends on the device. The [isolated playback tests](tools/playback/README.md) check video frames, track controls and decoded PCM without sending samples to an audio output. The [wallpaper probe](tools/wallpaper/README.md) tests the picker with synthetic images and no media permissions.
 
 The [isolated navigation probe](tools/probe/README.md) measures frame commits and folder movement on an Android TV test device. Its manifest, generated content and measurement hooks are outside the app source sets.
@@ -132,7 +140,7 @@ The [isolated navigation probe](tools/probe/README.md) measures frame commits an
 ## Structure
 
 - `data` owns the catalog-source contract, removable storage, MediaStore, Android app discovery, notification access, external playback sessions and private wallpaper storage.
-- `home` builds independently rendered section rows. The flattened catalog applies sorting, filtering, expansion and focus rules. Navigation uses stable content keys. CatalogLayout plans a bounded window, CatalogNavigator handles focus and anchoring, and CatalogViewport draws visible files through CatalogPainter. Accessible names and actions follow the same cells.
+- `home` builds independently rendered section rows. The flattened catalog applies sorting, filtering, expansion and focus rules. Navigation uses stable content keys. CatalogLayout plans a bounded window, CatalogNavigator handles focus and centering, and CatalogViewport draws visible files through CatalogPainter. Accessible names and actions follow the same cells.
 - `player` owns foreground playback, photo decoding, track choices, the transport state machine and bookmark lifetime. Its input is a folder-local queue of entries.
 - `thumbnails` manages visible image requests, cancellation, in-memory caching and read-only previews.
 - `channels` validates TV Provider links and resolves the source application. The home screen owns the permission flow and foreground subscription.

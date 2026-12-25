@@ -78,10 +78,9 @@ internal fun CatalogViewport(
     }
     LaunchedEffect(frame) {
         if (frame.fraction < 1f) {
-            val start = System.nanoTime()
             while (frame.fraction < 1f) {
                 withFrameNanos { now ->
-                    val t = ((now - start) / (frame.duration * 1_000_000f)).coerceIn(0f, 1f)
+                    val t = ((now - frame.startedAtNanos) / (frame.duration * 1_000_000f)).coerceIn(0f, 1f)
                     frame.fraction = maxOf(frame.fraction, 1f - (1f - t) * (1f - t))
                 }
             }
@@ -114,7 +113,8 @@ internal fun CatalogViewport(
                     val file = cell.tile ?: continue
                     val y = motion.y(t)
                     val height = cell.height.toFloat()
-                    val opacity = motion.alpha(t)
+                    val focused = !motion.leaving && cell.key == active
+                    val opacity = if (focused) 1f else motion.alpha(t) * frame.layout.sections.opacity(cell.key, active)
                     if (opacity <= 0f || y >= size.height || y + height <= 0f) continue
                     val row = cell.row as SectionRow.Content
                     val columns = row.columns
@@ -123,7 +123,7 @@ internal fun CatalogViewport(
                     if (x + 1 <= 0f || x >= columns) continue
                     val picture = if (row.thumbnails) thumbnails.peek(file) else null
                     painter.paint(canvas, file, x * width, y, width, height, row, picture,
-                        row.first, row.last, !motion.leaving && file.key == active, opacity)
+                        row.first, row.last, focused, opacity)
                 }
             }
         }
@@ -168,10 +168,11 @@ internal fun CatalogViewport(
         for (motion in frame.chrome) {
             val row = motion.cell.row
             val card = motion.cell.favorite
+            val action = row is SectionRow.Content
             key(motion.cell.key) {
-                val hidden = motion.leaving || card >= 0 &&
+                val hidden = motion.leaving || (action || card >= 0) &&
                     (motion.cell.column < 0 || motion.cell.column >= row.columns)
-                val width = if (card >= 0) 1f / row.columns else 1f
+                val width = if (action || card >= 0) 1f / row.columns else 1f
                 val showing by remember(frame, motion) {
                     derivedStateOf { !motion.leaving || frame.fraction < 1f }
                 }
@@ -180,12 +181,17 @@ internal fun CatalogViewport(
                         val t = frame.fraction
                         translationX = motion.x(t) * size.width
                         translationY = motion.y(t)
-                        alpha = motion.alpha(t)
+                        alpha = if (!hidden && motion.cell.key == selection.value) 1f else motion.alpha(t)
                     }.then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier),
                 ) {
-                    if (row is SectionRow.Favorites && card >= 0) {
+                    if (action) {
+                        ExpandCard(motion.cell.key, motion.cell.key == selection.value, row.columns == 1, onPick,
+                            Modifier.fillMaxWidth().height(with(density) { motion.cell.height.toDp() })
+                                .padding(if (row.columns == 1) 3.dp else 9.dp))
+                    } else if (row is SectionRow.Favorites && card >= 0) {
                         FavoriteCard(row, card, selection.value == motion.cell.key, onPick,
-                            Modifier.fillMaxWidth().padding(horizontal = 10.dp))
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                                .graphicsLayer { alpha = frame.layout.sections.opacity(motion.cell.key, selection.value) })
                     } else {
                         val id = if (row is SectionRow.Heading) row.id else row.strip
                         val strip = id?.let { frame.layout.sections.strips[it] }
@@ -207,17 +213,18 @@ internal fun CatalogViewport(
                                 val col = if (sections.row(active) === strip) sections.nav.locate(active)?.col else null
                                 when {
                                     col == null -> ""
-                                    strip is SectionRow.Favorites -> strip.apps[col].title
+                                    strip is SectionRow.Favorites -> strip.apps.getOrNull(col)?.title.orEmpty()
                                     strip is SectionRow.Content -> {
-                                        val tile = strip.items[col]
-                                        if (tile is Item && (tile.close || tile.status != null)) "" else tile.title
+                                        val tile = strip.items.getOrNull(col)
+                                        if (tile is Item && (tile.close || tile.status != null)) "" else tile?.title.orEmpty()
                                     }
                                     else -> ""
                                 }
                             }
                             else -> ""
                         }
-                        DashboardRow(row, highlight(row, selection), access, onPick, indicator, detail)
+                        DashboardRow(row, highlight(row, selection), access, onPick, indicator, detail,
+                            frame.layout.sections)
                     }
                 }
             }

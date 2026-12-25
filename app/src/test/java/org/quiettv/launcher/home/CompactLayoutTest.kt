@@ -22,8 +22,8 @@ class CompactLayoutTest {
 
     private fun local(
         settings: SectionSettings, entries: List<Entry> = media, cursor: HomeCursor = HomeCursor(),
-    ) = CatalogNavigator(cursor, RowGeometry(2f / 3, 1.3f, 1, false)) { paths ->
-        Sections(emptyList(), null, listOf(volume(usb, entries)), paths, 2, Access.FULL, settings)
+    ) = CatalogNavigator(cursor, RowGeometry(2f / 3, 1.3f, 1, false)) { paths, full ->
+        Sections(emptyList(), null, listOf(volume(usb, entries)), paths, 2, Access.FULL, settings, fullSection = full)
     }.apply { refresh() }
 
     @Test fun thumbnailsAreOptInAndIndependentOfPresentationOrOrder() {
@@ -93,9 +93,9 @@ class CompactLayoutTest {
     @Test fun compactProgramsShowSixPostersAt720pAndOnlyTheFocusedWindowSurvivesAHeldKey() {
         val settings = SectionSettings(listOf(feed), mapOf(feed to SectionView.COMPACT), setOf(feed))
         for (light in listOf(false, true)) for (scale in listOf(1f, 1.15f, 1.3f)) {
-            val nav = CatalogNavigator(HomeCursor(), RowGeometry(2f / 3, scale, 1, light)) { paths ->
+            val nav = CatalogNavigator(HomeCursor(), RowGeometry(2f / 3, scale, 1, light)) { paths, full ->
                 Sections(emptyList(), null, emptyList(), paths, if (light) 5 else 2, Access.FULL,
-                    settings, channels = listOf(channel))
+                    settings, channels = listOf(channel), fullSection = full)
             }
             nav.refresh()
             nav.resize(620)
@@ -107,14 +107,14 @@ class CompactLayoutTest {
             assertEquals(6, tiles.size)
             assertEquals(nav.current.value, tiles.first().key)
             assertEquals(tiles.map { it.key }.toSet(), posters)
-            assertEquals((31..36).map { "c$it" }.toSet(), tiles.map { (it as Program).card.key }.toSet())
+            assertEquals((34..39).map { "c$it" }.toSet(), tiles.map { (it as Program).card.key }.toSet())
             nav.move(0, 1)
             nav.move(0, -1)
             assertEquals(nav.structure.programKey(feed, 36), nav.current.value)
         }
     }
 
-    @Test fun compactFolderExpansionKeepsAnchorAndNeverRequestsCloseOrFolder() {
+    @Test fun compactFolderExpansionCentersChildAndNeverRequestsCloseOrFolder() {
         val settings = SectionSettings(listOf(usb), mapOf(usb to SectionView.COMPACT), setOf(usb))
         val folder = Entry("f", "Folder", Kind.FOLDER, children = media)
         val cursor = HomeCursor()
@@ -127,8 +127,10 @@ class CompactLayoutTest {
         val before = nav.frame.files.single { !it.leaving && it.cell.key == key }
         nav.expand(nav.structure.file(key)!!)
         val after = nav.frame.files.single { !it.leaving && it.cell.key == key }
-        assertEquals(before.x(1f), after.x(1f), 0f)
-        assertEquals(before.y(1f), after.y(1f), 0f)
+        assertEquals(before.x(1f), after.x(0f), 0f)
+        assertEquals(before.y(1f), after.y(0f), 0f)
+        assertEquals(0f, after.x(1f), 0f)
+        assertEquals(2f, nav.frame.files.single { it.cell.key == nav.current.value }.x(1f), 0f)
         nav.frame.fraction = 1f
         val cards = nav.frame.visibleThumbnails(nav.current.value).first
         assertEquals(Item.keyOf(usb, "m0"), cards.first().key)
