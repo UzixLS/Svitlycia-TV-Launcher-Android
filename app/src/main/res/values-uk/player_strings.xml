@@ -7,7 +7,10 @@
     <string name="player_next">Наступна композиція</string>
     <string name="player_music">Музика</string>
     <string name="player_track">Композиція %1$d з %2$d</string>
-    <string name="player_tracks">Доріжки</string>
+    <string name="player_tracks">Звук і субтитри</string>
+    <string name="player_limited">Може не відтворитися</string>
+    <string name="player_unsupported">Формат не підтримується</string>
+    <string name="player_external">Окремий файл</string>
     <string name="player_sound">Звук</string>
     <string name="player_subtitles">Субтитри</string>
     <string name="player_off">Вимкнено</string>

@@ -7,7 +7,10 @@
     <string name="player_next">Next track</string>
     <string name="player_music">Music</string>
     <string name="player_track">Track %1$d of %2$d</string>
-    <string name="player_tracks">Tracks</string>
+    <string name="player_tracks">Audio and subtitles</string>
+    <string name="player_limited">May not play</string>
+    <string name="player_unsupported">Unsupported format</string>
+    <string name="player_external">External file</string>
     <string name="player_sound">Audio</string>
     <string name="player_subtitles">Subtitles</string>
     <string name="player_off">Off</string>

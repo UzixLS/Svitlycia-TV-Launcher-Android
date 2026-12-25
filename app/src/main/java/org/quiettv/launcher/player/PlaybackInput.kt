@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
+import androidx.media3.common.C
 import kotlinx.coroutines.delay
 
 /** Bridges Android key events and Compose's timer to a single transport state machine. */
@@ -25,10 +26,15 @@ internal class PlaybackInput(private val session: Playback, private val exit: ()
 
     fun cancelPress() = transport.cancel()
 
-    fun openTracks() {
+    fun openTracks(type: Int? = null) {
         cancelPress()
         touch()
-        if (session.choices.isNotEmpty()) menuIndex = 0
+        menuIndex = trackMenuStart(session.choices, type)
+    }
+
+    fun syncChoices() {
+        val current = menuIndex ?: return
+        menuIndex = if (session.choices.isEmpty()) null else current.coerceIn(session.choices.indices)
     }
 
     fun back() {
@@ -42,7 +48,9 @@ internal class PlaybackInput(private val session: Playback, private val exit: ()
     }
 
     fun choose(index: Int) {
-        session.choices.getOrNull(index)?.let { session.select(it) }
+        val choice = session.choices.getOrNull(index) ?: return
+        if (!choice.selectable) return
+        session.select(choice)
         menuIndex = null
         touch()
     }
@@ -70,14 +78,17 @@ internal class PlaybackInput(private val session: Playback, private val exit: ()
                 code == KeyEvent.KEYCODE_DPAD_UP -> menuIndex = (menu - 1).coerceAtLeast(0)
                 isConfirm(code) -> if (event.repeatCount == 0) choose(menu)
                 code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT -> back()
+                code == KeyEvent.KEYCODE_MENU -> if (event.repeatCount == 0) back()
+                code == KeyEvent.KEYCODE_CAPTIONS -> if (event.repeatCount == 0) openTracks(C.TRACK_TYPE_TEXT)
+                code == KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> if (event.repeatCount == 0) openTracks(C.TRACK_TYPE_AUDIO)
                 else -> return false
             }
             return true
         }
         when (code) {
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MENU,
-            KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK ->
-                if (event.repeatCount == 0) openTracks()
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MENU -> if (event.repeatCount == 0) openTracks()
+            KeyEvent.KEYCODE_CAPTIONS -> if (event.repeatCount == 0) openTracks(C.TRACK_TYPE_TEXT)
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> if (event.repeatCount == 0) openTracks(C.TRACK_TYPE_AUDIO)
             KeyEvent.KEYCODE_DPAD_DOWN -> Unit
             else -> if (!transport.down(code, event.downTime, event.deviceId, event.repeatCount)) return false
         }

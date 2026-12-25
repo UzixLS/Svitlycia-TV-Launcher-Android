@@ -8,24 +8,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
+import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.DefaultTrackNameProvider
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
-
-internal data class TrackChoice(
-    val type: Int,
-    val name: String,
-    val selection: TrackSelectionOverride?,
-    val active: Boolean,
-)
 
 /** Owns a foreground-only player. One item at a time lets each long track resume independently. */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -38,7 +31,27 @@ internal class Playback(
 ) : Player.Listener, PlaybackTarget {
     // Test playback must never restore, overwrite or clear a viewer's saved position.
     private val history = if (muted) null else PlaybackHistory.local(context)
-    private val names = DefaultTrackNameProvider(context.resources)
+    private val locale = context.resources.configuration.locales[0]
+    private val sources = MovieSources(context.applicationContext)
+    private val excluded = mutableSetOf<String>()
+    private var initialAudio = true
+    private var restored = false
+    private var pendingSound: TrackChoice? = null
+    private var baseline = -1
+    var confirmedSound by mutableStateOf<TrackChoice?>(null)
+        private set
+    private val analytics = object : AnalyticsListener {
+        override fun onAudioInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?,
+        ) {
+            val player = engine ?: return
+            if (closed) return
+            if (player.currentTracks.groups.any { it.isAdaptiveSupported && it.type == C.TRACK_TYPE_AUDIO }) {
+                refreshChoices(player.currentTracks, format.id)
+            }
+            if (pendingSound != null) baseline = renderedAudio()
+        }
+    }
     override var index by mutableIntStateOf(startIndex)
         private set
     override val current get() = queue[index]
@@ -65,13 +78,15 @@ internal class Playback(
         if (closed) return
         try {
             if (engine == null) {
-                val mediaSources = DefaultMediaSourceFactory(app, AviExtractorsFactory())
-                engine = ExoPlayer.Builder(app).setMediaSourceFactory(mediaSources).build().apply {
+                val renderers = DefaultRenderersFactory(app)
+                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                engine = ExoPlayer.Builder(app, renderers).build().apply {
                     volume = if (muted) 0f else 1f
                     // Route focus acquisition, transient suppression and permanent loss through Media3.
                     setAudioAttributes(AudioAttributes.DEFAULT, !muted)
                     setHandleAudioBecomingNoisy(!muted)
                     addListener(this@Playback)
+                    addAnalyticsListener(analytics)
                 }
             }
             open(index)
@@ -91,17 +106,28 @@ internal class Playback(
         duration = current.durationMs.coerceAtLeast(0)
         loading = true
         failed = false
+        restored = false
+        excluded.clear()
+        prepare(player, 0, true)
+    }
+
+    private fun prepare(player: ExoPlayer, startMs: Long, autoplay: Boolean) {
+        initialAudio = true
+        pendingSound = null
+        confirmedSound = null
         choices = emptyList()
-        val uri = current.uri ?: return fail()
+        prepared = false
+        loading = true
+        if (current.uri == null) return fail()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverrides()
             // Disabling the track also covers receivers that bypass PCM volume controls.
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, muted)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.playWhenReady = true
-        playing = true
+        player.setMediaSource(sources.create(current, excluded), startMs)
+        player.playWhenReady = autoplay
+        playing = autoplay
         player.prepare()
     }
 
@@ -115,7 +141,8 @@ internal class Playback(
                 updateTime()
                 if (!prepared) {
                     prepared = true
-                    if (duration > 0) {
+                    if (!restored && duration > 0) {
+                        restored = true
                         val resume = history?.restore(current, duration) ?: 0L
                         if (resume > 0 && player.isCurrentMediaItemSeekable) {
                             player.seekTo(resume)
@@ -139,6 +166,31 @@ internal class Playback(
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        val player = engine ?: return
+        if (closed) return
+        if (sources.sidecars.isNotEmpty()) {
+            // A failed optional load must not strand the primary movie. Every attempt
+            // removes at least one source, so a broken movie can never retry forever.
+            val failedFile = sources.failedSidecar
+                ?: pendingSound?.source?.let { sources.sidecars.getOrNull(it - 1) }
+            if (failedFile != null) excluded.add(failedFile.id)
+            else excluded.addAll(sources.sidecars.map { it.id })
+            val resume = if (player.isCurrentMediaItemSeekable) player.currentPosition.coerceAtLeast(0) else 0
+            val autoplay = player.playWhenReady
+            val item = index
+            prepared = false
+            loading = true
+            android.os.Handler(player.applicationLooper).post {
+                if (!closed && index == item && player.playerError === error) {
+                    try {
+                        prepare(player, resume, autoplay)
+                    } catch (_: RuntimeException) {
+                        fail()
+                    }
+                }
+            }
+            return
+        }
         save()
         fail()
     }
@@ -173,6 +225,23 @@ internal class Playback(
         if (closed || failed) return
         position = player.currentPosition.coerceAtLeast(0)
         if (player.duration > 0) duration = player.duration
+        val request = pendingSound ?: return
+        if (baseline >= 0 && player.isPlaying && renderedAudio() > baseline &&
+            choices.any { it.active && it.selection == request.selection }
+        ) {
+            confirmedSound = request
+            pendingSound = null
+        }
+    }
+
+    private fun renderedAudio(): Int {
+        val counts = engine?.audioDecoderCounters ?: return 0
+        counts.ensureUpdated()
+        return counts.renderedOutputBufferCount
+    }
+
+    fun clearConfirmation() {
+        confirmedSound = null
     }
 
     private fun save() {
@@ -186,34 +255,46 @@ internal class Playback(
         save()
         closed = true
         engine?.removeListener(this)
+        engine?.removeAnalyticsListener(analytics)
         engine?.release()
         engine = null
     }
 
     override fun onTracksChanged(tracks: Tracks) {
-        choices = buildList {
-            for (type in listOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT)) {
-                if (muted && type == C.TRACK_TYPE_AUDIO) continue
-                val options = tracks.groups.filter { it.type == type }.flatMap { group ->
-                    (0 until group.length).filter(group::isTrackSupported).map { track ->
-                        TrackChoice(
-                            type,
-                            names.getTrackName(group.getTrackFormat(track)),
-                            TrackSelectionOverride(group.mediaTrackGroup, track),
-                            group.isTrackSelected(track),
-                        )
-                    }
-                }
-                if (type == C.TRACK_TYPE_TEXT && options.isNotEmpty()) {
-                    add(TrackChoice(type, "", null, options.none { it.active }))
-                }
-                if (type == C.TRACK_TYPE_TEXT || options.size > 1) addAll(options)
+        if (closed) return
+        refreshChoices(tracks, engine?.audioFormat?.id)
+        if (initialAudio && choices.any { it.type == C.TRACK_TYPE_AUDIO }) {
+            initialAudio = false
+            if (sources.sidecars.isNotEmpty()) {
+                preferredSound(choices)?.takeUnless { it.active }?.let(::applyTrack)
             }
         }
     }
 
+    private fun refreshChoices(tracks: Tracks, audioFormatId: String?) {
+        choices = buildList {
+            for (type in listOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT)) {
+                if (muted && type == C.TRACK_TYPE_AUDIO) continue
+                addAll(trackChoices(tracks, type, current.title, sources.sidecars, locale, audioFormatId))
+            }
+        }
+    }
+
+    val showTrackShortcut: Boolean
+        get() = choices.size > 1 || choices.any { !it.selectable }
+
     fun select(choice: TrackChoice) {
         if (muted && choice.type == C.TRACK_TYPE_AUDIO) return
+        if (closed || failed || !choice.selectable || choice.active || choice !in choices) return
+        if (choice.type == C.TRACK_TYPE_AUDIO) {
+            confirmedSound = null
+            pendingSound = choice
+            baseline = -1
+        }
+        applyTrack(choice)
+    }
+
+    private fun applyTrack(choice: TrackChoice) {
         val player = engine ?: return
         val builder = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(choice.type)

@@ -61,8 +61,8 @@ internal fun VideoViewer(session: Playback, input: PlaybackInput, show: Boolean)
             Spacer(Modifier.height(20.dp))
             Transport(session, input)
         }
-        if (session.choices.isNotEmpty()) {
-            TrackShortcut(input, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 36.dp))
+        if (session.showTrackShortcut && input.menuIndex == null) {
+            TrackShortcut(session, input, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 36.dp))
         }
     }
 }

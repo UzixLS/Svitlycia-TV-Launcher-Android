@@ -3,6 +3,7 @@ package org.quiettv.launcher.player
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -100,49 +101,111 @@ internal fun Transport(session: Playback, input: PlaybackInput) {
 }
 
 @Composable
-internal fun TrackShortcut(input: PlaybackInput, modifier: Modifier) {
+internal fun TrackShortcut(session: Playback, input: PlaybackInput, modifier: Modifier) {
+    val audio = session.choices.any { it.type == C.TRACK_TYPE_AUDIO }
+    val text = session.choices.any { it.type == C.TRACK_TYPE_TEXT }
+    val title = when {
+        audio && text -> R.string.player_tracks
+        audio -> R.string.player_sound
+        else -> R.string.player_subtitles
+    }
     Row(
         modifier.background(Color(0xB20C1B2B), RoundedCornerShape(14.dp))
-            .clickable(onClick = input::openTracks).padding(horizontal = 13.dp, vertical = 7.dp),
+            .clickable { input.openTracks() }.padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(25.dp), tint = Color.White)
-        Text(stringResource(R.string.player_tracks), color = Color.White, fontSize = 17.sp)
+        Text(stringResource(title), color = Color.White, fontSize = 17.sp)
     }
 }
 
 @Composable
+internal fun SoundConfirmed(choice: TrackChoice, modifier: Modifier) {
+    Row(
+        modifier.padding(start = 36.dp, top = 24.dp).widthIn(max = 490.dp)
+            .background(Color(0xE20C1B2B), RoundedCornerShape(14.dp))
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Default.Check, null, Modifier.size(25.dp), tint = Color(0xFF91F1D1))
+        Text(
+            stringResource(R.string.player_sound) + " " + choice.name, color = Color.White,
+            fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Fits four rows with two title lines and a detail line at the largest player font. */
+internal object TrackMenuLayout {
+    const val heightDp = 448
+    const val insetDp = 16
+    const val rowPaddingDp = 9
+    const val titleLines = 2
+    const val titleLineSp = 24
+    const val detailsLineSp = 20
+}
+
+@Composable
 internal fun TrackMenu(choices: List<TrackChoice>, selected: Int, onChoice: (Int) -> Unit) {
-    val list = rememberLazyListState()
     val current = selected.coerceIn(choices.indices)
-    LaunchedEffect(current) {
-        if (list.layoutInfo.visibleItemsInfo.none { it.index == current }) list.scrollToItem(current)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = current)
+    LaunchedEffect(current, choices.size) {
+        val viewport = list.layoutInfo
+        val row = viewport.visibleItemsInfo.firstOrNull { it.index == current }
+        when {
+            row == null -> list.scrollToItem(current)
+            row.offset < viewport.viewportStartOffset -> list.scrollToItem(current)
+            row.offset + row.size > viewport.viewportEndOffset ->
+                list.scrollBy((row.offset + row.size - viewport.viewportEndOffset).toFloat())
+        }
     }
     Box(Modifier.fillMaxSize().background(Color(0x88000000)), contentAlignment = Alignment.Center) {
         LazyColumn(
             state = list,
-            modifier = Modifier.width(530.dp).heightIn(max = 425.dp)
-                .background(Color(0xFF112234), RoundedCornerShape(24.dp)).padding(18.dp),
+            modifier = Modifier.width(610.dp).heightIn(max = TrackMenuLayout.heightDp.dp)
+                .background(Color(0xFF112234), RoundedCornerShape(24.dp)).padding(TrackMenuLayout.insetDp.dp),
         ) {
             items(choices.size) { i ->
                 val choice = choices[i]
                 val title = stringResource(
                     if (choice.type == C.TRACK_TYPE_AUDIO) R.string.player_sound else R.string.player_subtitles
                 )
-                val selectedColor = Color(0xFF122333)
-                val color = if (current == i) selectedColor else Color.White
+                val color = when {
+                    current == i -> Color(0xFF122333)
+                    !choice.selectable -> Color(0xFFB4C0CC)
+                    else -> Color.White
+                }
                 Row(
                     Modifier.fillMaxWidth().background(
                         if (current == i) Color.White else Color.Transparent, RoundedCornerShape(12.dp)
-                    ).clickable { onChoice(i) }.padding(14.dp),
+                    ).clickable(enabled = choice.selectable) { onChoice(i) }
+                        .padding(horizontal = 14.dp, vertical = TrackMenuLayout.rowPaddingDp.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val name = choice.name.ifBlank { stringResource(R.string.player_off) }
-                    Text(
-                        "$title · $name", Modifier.weight(1f), color,
-                        fontSize = 21.sp, lineHeight = 24.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (choice.active) Icon(Icons.Default.Check, null, tint = color)
+                    val name = choice.name.ifBlank { "· " + stringResource(R.string.player_off) }
+                    val details = listOf(
+                        when (choice.support) {
+                            TrackSupport.NORMAL -> ""
+                            TrackSupport.LIMITED -> stringResource(R.string.player_limited)
+                            TrackSupport.UNAVAILABLE -> stringResource(R.string.player_unsupported)
+                        },
+                        if (choice.source > 0) stringResource(R.string.player_external) else "",
+                        choice.details,
+                    ).filter(String::isNotBlank).joinToString(" · ")
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "$title $name", color = color, fontSize = 21.sp, lineHeight = TrackMenuLayout.titleLineSp.sp,
+                            maxLines = TrackMenuLayout.titleLines, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (details.isNotEmpty()) {
+                            Text(
+                                details, color = color.copy(alpha = 0.85f), fontSize = 16.sp,
+                                lineHeight = TrackMenuLayout.detailsLineSp.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (choice.active) Icon(Icons.Default.Check, null, Modifier.size(27.dp), tint = color)
                 }
             }
         }

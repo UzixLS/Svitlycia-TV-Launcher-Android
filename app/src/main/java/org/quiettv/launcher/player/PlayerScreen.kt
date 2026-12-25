@@ -119,15 +119,19 @@ private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
             showSpinner = true
         }
     }
-    LaunchedEffect(input.lastInteraction, session.playing, session.loading, input.menuIndex) {
+    LaunchedEffect(input.lastInteraction, session.playing, session.loading, input.menuIndex, session.showTrackShortcut) {
         showControls = true
         if (session.playing && !session.loading && input.menuIndex == null) {
             delay(3_500)
             showControls = false
         }
     }
-    LaunchedEffect(session.choices.isEmpty()) {
-        if (session.choices.isEmpty() && input.menuIndex != null) input.back()
+    LaunchedEffect(session.choices.size) { input.syncChoices() }
+    LaunchedEffect(session.confirmedSound) {
+        if (session.confirmedSound != null) {
+            delay(2_500)
+            session.clearConfirmation()
+        }
     }
 
     Box(
@@ -144,6 +148,9 @@ private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
             else -> AudioViewer(session, input)
         }
         if (showSpinner && !session.failed) CircularProgressIndicator(color = Color.White)
+        if (!session.failed && input.menuIndex == null) {
+            session.confirmedSound?.let { SoundConfirmed(it, Modifier.align(Alignment.TopStart)) }
+        }
         if (input.menuIndex != null && session.choices.isNotEmpty()) {
             TrackMenu(session.choices, input.menuIndex ?: 0, input::choose)
         }
