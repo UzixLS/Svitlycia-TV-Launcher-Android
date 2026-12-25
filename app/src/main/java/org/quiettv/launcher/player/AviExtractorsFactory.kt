@@ -48,6 +48,13 @@ internal class AviExtractorsFactory(
 private class AviLayerTwoExtractor(delegate: AviExtractor) : ForwardingExtractor(delegate) {
     private var headerSize = -1
     private var layerTwoTracks: Set<Int> = emptySet()
+    private val labels = mutableMapOf<Int, String>()
+    private val audio = mutableListOf<AviAc3Frames>()
+
+    override fun seek(position: Long, timeUs: Long) {
+        audio.forEach { it.reset(timeUs) }
+        super.seek(position, timeUs)
+    }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
         // Media3 1.8 reads RIFF/AVI, then the 12-byte LIST hdrl header, then its body
@@ -66,7 +73,8 @@ private class AviLayerTwoExtractor(delegate: AviExtractor) : ForwardingExtractor
                         bytes.getInt(offset + 8) == AviExtractor.FOURCC_hdrl && size >= 4
                     ) size - 4 else -1
                 } else if (position == 24L && length == headerSize) {
-                    layerTwoTracks = AviAudioHeader.adapt(target, offset, length)
+                    labels.clear()
+                    layerTwoTracks = AviAudioHeader.adapt(target, offset, length, labels)
                 }
             }
         }
@@ -76,11 +84,16 @@ private class AviLayerTwoExtractor(delegate: AviExtractor) : ForwardingExtractor
     override fun init(output: ExtractorOutput) {
         super.init(object : ForwardingExtractorOutput(output) {
             override fun track(id: Int, type: Int): TrackOutput {
-                val track = super.track(id, type)
-                if (type != C.TRACK_TYPE_AUDIO || id !in layerTwoTracks) return track
+                val delegate = super.track(id, type)
+                if (type != C.TRACK_TYPE_AUDIO) return delegate
+                val track = AviAc3Frames(delegate).also { audio.add(it) }
+                if (id !in layerTwoTracks && id !in labels) return track
                 return object : ForwardingTrackOutput(track) {
                     override fun format(format: Format) {
-                        super.format(format.buildUpon().setSampleMimeType(MimeTypes.AUDIO_MPEG_L2).build())
+                        val builder = format.buildUpon()
+                        if (id in layerTwoTracks) builder.setSampleMimeType(MimeTypes.AUDIO_MPEG_L2)
+                        labels[id]?.let { builder.setLabels(emptyList()).setLabel(it) }
+                        super.format(builder.build())
                     }
                 }
             }

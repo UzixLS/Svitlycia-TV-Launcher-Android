@@ -88,6 +88,23 @@ class AviAudioHeaderTest {
         assertArrayEquals(original, bytes)
     }
 
+    @Test fun oddStreamNamesConsumeTheRiffPadWithoutChangingFileOffsets() {
+        val label = "Трек1"
+        val bytes = label.toByteArray(charset("windows-1251"))
+        val prefix = "strl".toByteArray() + chunk("strh","auds".toByteArray()) + chunk("strf",wave(0x2000))
+        val data = chunk("LIST", prefix + chunk("strn",bytes) + chunk("JUNK",ByteArray(12)))
+        val expected = chunk("LIST", prefix + chunk("strn",bytes+0.toByte()) + chunk("JUNK",ByteArray(12)))
+        val labels = mutableMapOf<Int,String>()
+        assertTrue(AviAudioHeader.adapt(data,0,data.size,labels).isEmpty())
+        assertEquals(label,labels[0])
+        assertArrayEquals(expected,data)
+    }
+
+    @Test fun malformedNameDoesNotCommitPartialPaddingEdits() {
+        val data = chunk("LIST","strl".toByteArray() + chunk("strn","abc".toByteArray()) + byteArrayOf(1,2))
+        unchanged(data)
+    }
+
     private fun unchanged(bytes: ByteArray) {
         val original = bytes.copyOf()
         assertTrue(AviAudioHeader.adapt(bytes, 0, bytes.size).isEmpty())

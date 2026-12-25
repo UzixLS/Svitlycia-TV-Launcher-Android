@@ -16,10 +16,15 @@ internal object AviAudioHeader {
     private const val MPEG_EXTRA_SIZE = 22
 
     /** Receives only the body of LIST hdrl, excluding its four-byte list type. */
-    fun adapt(bytes: ByteArray, offset: Int, length: Int): Set<Int> {
+    fun adapt(
+        bytes: ByteArray, offset: Int, length: Int,
+        labels: MutableMap<Int, String> = mutableMapOf(),
+    ): Set<Int> {
         if (offset !in 0..bytes.size || length !in 0..(bytes.size - offset)) return emptySet()
         val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val edits = mutableMapOf<Int, Int>()
+        val paddedSizes = mutableMapOf<Int, Int>()
+        val names = mutableMapOf<Int, String>()
         var streamId = 0
         data.chunks(offset, offset + length) { header, body, end ->
             if (data.tag(header, "LIST") && end - body >= 4 && data.tag(body, "strl")) {
@@ -27,7 +32,24 @@ internal object AviAudioHeader {
                 var seenHeader = false
                 var seenFormat = false
                 data.chunks(body + 4, end) { chunk, content, limit ->
+                    // RIFF aligns each subchunk to two bytes. Media3 1.8 ListChunk
+                    // advances exactly by the declared length, so an odd strn would
+                    // leave the reader one byte before the next chunk header.
+                    val size = limit - content
+                    if (size % 2 == 1 && limit < end && data.tag(chunk, "strn")) {
+                        paddedSizes[chunk + 4] = size + 1
+                    }
                     when {
+                        data.tag(chunk, "strn") && size in 1..4096 -> {
+                            val raw = bytes.copyOfRange(content, limit)
+                            val text = raw.toString(Charsets.UTF_8)
+                            val label = if ('\uFFFD' in text) {
+                                runCatching { raw.toString(charset("windows-1251")) }.getOrNull()
+                            } else text
+                            label?.substringBefore(0.toChar())?.trim()?.takeIf(String::isNotBlank)?.let {
+                                names[streamId] = it
+                            }
+                        }
                         data.tag(chunk, "strh") -> {
                             if (seenHeader || seenFormat || limit - content < 4) return emptySet()
                             seenHeader = true
@@ -45,6 +67,8 @@ internal object AviAudioHeader {
             }
         } || return emptySet()
         // Apply only after validating the whole list. This is Media3's transient read buffer.
+        for ((at, size) in paddedSizes) data.putInt(at, size)
+        labels.putAll(names)
         edits.values.forEach { data.putShort(it, MPEG_LAYER_III.toShort()) }
         return edits.keys
     }
