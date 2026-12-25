@@ -1,14 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="background_custom">Свой цвет</string>
-    <string name="background_red">Красный</string>
-    <string name="background_green">Зелёный</string>
-    <string name="background_blue">Синий</string>
-    <string name="background_done">Готово</string>
+    <string name="background_colors">Цвет фона</string>
+    <string name="background_saved">Сохранённый</string>
+    <string name="background_hint">OK — применить     Назад — отменить</string>
+    <string name="background_plum">Сливовый</string>
+    <string name="background_coffee">Кофейный</string>
+    <string name="background_black">Чёрный</string>
+    <string name="background_ocean">Морской</string>
+    <string name="background_fern">Зелёный</string>
+    <string name="background_violet">Фиолетовый</string>
+    <string name="background_brick">Кирпичный</string>
+    <string name="background_sky">Голубой</string>
+    <string name="background_teal">Бирюзовый</string>
+    <string name="background_berry">Ягодный</string>
+    <string name="background_amber">Янтарный</string>
+    <string name="background_olive">Оливковый</string>
+    <string name="background_mint">Мятный</string>
+    <string name="background_lavender">Лавандовый</string>
+    <string name="background_peach">Персиковый</string>
+    <string name="background_white">Белый</string>
     <string name="background_cancel">Отмена</string>
-    <string name="background_rgb_help">↑ ↓  Выберите канал.  ← →  Измените значение.\nУдерживайте стрелку для ускорения.</string>
     <string name="background_preview">Предпросмотр</string>
-    <string name="background_contrast">Фон скорректирован для читаемости текста. В рамке показан исходный цвет.</string>
     <string name="background_reset">Вернуть фон темы</string>
     <string name="background_system">Системный выбор файла</string>
     <string name="background_saving">Сохранение фона…</string>

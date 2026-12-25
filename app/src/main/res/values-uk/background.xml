@@ -1,14 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="background_custom">Власний колір</string>
-    <string name="background_red">Червоний</string>
-    <string name="background_green">Зелений</string>
-    <string name="background_blue">Синій</string>
-    <string name="background_done">Готово</string>
+    <string name="background_colors">Колір тла</string>
+    <string name="background_saved">Збережений</string>
+    <string name="background_hint">OK — застосувати     Назад — скасувати</string>
+    <string name="background_plum">Сливовий</string>
+    <string name="background_coffee">Кавовий</string>
+    <string name="background_black">Чорний</string>
+    <string name="background_ocean">Морський</string>
+    <string name="background_fern">Зелений</string>
+    <string name="background_violet">Фіолетовий</string>
+    <string name="background_brick">Цегляний</string>
+    <string name="background_sky">Блакитний</string>
+    <string name="background_teal">Бірюзовий</string>
+    <string name="background_berry">Ягідний</string>
+    <string name="background_amber">Бурштиновий</string>
+    <string name="background_olive">Оливковий</string>
+    <string name="background_mint">М’ятний</string>
+    <string name="background_lavender">Лавандовий</string>
+    <string name="background_peach">Персиковий</string>
+    <string name="background_white">Білий</string>
     <string name="background_cancel">Скасувати</string>
-    <string name="background_rgb_help">↑ ↓  Виберіть канал.  ← →  Змініть значення.\nУтримуйте стрілку для прискорення.</string>
     <string name="background_preview">Попередній перегляд</string>
-    <string name="background_contrast">Фон скориговано для читабельності тексту. У рамці показано початковий колір.</string>
     <string name="background_reset">Повернути фон теми</string>
     <string name="background_system">Системний вибір файлу</string>
     <string name="background_saving">Збереження фону…</string>

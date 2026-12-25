@@ -1,14 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="background_custom">Custom color</string>
-    <string name="background_red">Red</string>
-    <string name="background_green">Green</string>
-    <string name="background_blue">Blue</string>
-    <string name="background_done">Done</string>
+    <string name="background_colors">Background color</string>
+    <string name="background_saved">Saved color</string>
+    <string name="background_hint">OK to apply  ·  Back to cancel</string>
+    <string name="background_plum">Plum</string>
+    <string name="background_coffee">Coffee</string>
+    <string name="background_black">Black</string>
+    <string name="background_ocean">Ocean</string>
+    <string name="background_fern">Fern</string>
+    <string name="background_violet">Violet</string>
+    <string name="background_brick">Brick</string>
+    <string name="background_sky">Sky blue</string>
+    <string name="background_teal">Turquoise</string>
+    <string name="background_berry">Berry</string>
+    <string name="background_amber">Amber</string>
+    <string name="background_olive">Olive</string>
+    <string name="background_mint">Mint</string>
+    <string name="background_lavender">Lavender</string>
+    <string name="background_peach">Peach</string>
+    <string name="background_white">White</string>
     <string name="background_cancel">Cancel</string>
-    <string name="background_rgb_help">↑ ↓  Choose a channel.  ← →  Adjust the value.\nHold an arrow to change it faster.</string>
     <string name="background_preview">Preview</string>
-    <string name="background_contrast">The background is adjusted for text contrast. The swatch shows your original color.</string>
     <string name="background_reset">Use theme background</string>
     <string name="background_system">System file picker</string>
     <string name="background_saving">Saving background…</string>

@@ -70,7 +70,7 @@ fun MenuPanel(
                 link(Menu.FAVORITES)
                 link(Menu.MEDIA)
                 link(Menu.THEME, t(modes[p.mode.ordinal]))
-                link(Menu.BACKGROUND, t(p.backdrop.labelResource()))
+                link(Menu.BACKGROUND, t(p.backgroundLabel()))
                 link(Menu.SIZE, t(fonts[p.scale]))
                 link(Menu.LANGUAGE, languages[p.language].orEmpty())
                 link(Menu.SHORTCUTS)

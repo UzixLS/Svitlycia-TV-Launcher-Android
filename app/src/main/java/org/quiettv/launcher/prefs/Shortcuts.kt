@@ -8,6 +8,7 @@ import android.view.KeyEvent
 // key codes on older systems. No post-26 method or field lookup is needed.
 @SuppressLint("InlinedApi")
 internal enum class ShortcutGroup(val codes: IntRange) {
+    FUNCTION(KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12),
     BUTTON(KeyEvent.KEYCODE_BUTTON_1..KeyEvent.KEYCODE_BUTTON_16),
     VIDEO(KeyEvent.KEYCODE_VIDEO_APP_1..KeyEvent.KEYCODE_VIDEO_APP_8),
     FEATURED(KeyEvent.KEYCODE_FEATURED_APP_1..KeyEvent.KEYCODE_FEATURED_APP_4),

@@ -2,6 +2,7 @@ package org.quiettv.launcher.home
 
 import android.content.Context
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,7 @@ internal sealed interface ShortcutPage {
 private fun Context.buttonName(code: Int): String {
     val group = requireNotNull(ShortcutGroup.find(code))
     val label = when (group) {
+        ShortcutGroup.FUNCTION -> R.string.shortcut_function
         ShortcutGroup.BUTTON -> R.string.shortcut_button
         ShortcutGroup.VIDEO -> R.string.shortcut_video
         ShortcutGroup.FEATURED -> R.string.shortcut_featured
@@ -103,7 +105,19 @@ internal fun ShortcutPanel(model: HomeModel, onGlobal: () -> Unit, done: () -> U
             ShortcutPage.Capture -> {
                 Box(Modifier.fillMaxSize().onPreviewKeyEvent {
                     val event = it.nativeKeyEvent
-                    if (page != ShortcutPage.Capture || !supportedShortcut(event.keyCode)) {
+                    if (page != ShortcutPage.Capture || !event.hasNoModifiers() || !supportedShortcut(event.keyCode)) {
+                        if (page == ShortcutPage.Capture && event.action == KeyEvent.ACTION_DOWN &&
+                            event.repeatCount == 0 && !event.isCanceled && event.hasNoModifiers() && !event.isSystem &&
+                            event.keyCode !in setOf(
+                                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP,
+                                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER,
+                                KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_A,
+                            )
+                        ) {
+                            // Show only the numeric code during explicit setup. Never store unknown keys.
+                            Toast.makeText(context, context.getString(R.string.unsupported_key, event.keyCode),
+                                Toast.LENGTH_SHORT).show()
+                        }
                         false // Back, volume and other ordinary controls keep their normal behavior.
                     } else {
                         page = page.capture(event.keyCode, event.action, event.repeatCount, event.isCanceled)

@@ -12,4 +12,6 @@
     <string name="shortcut_video">Video %1$d · code %2$d</string>
     <string name="shortcut_featured">Featured %1$d · code %2$d</string>
     <string name="shortcut_demo">Demo %1$d · code %2$d</string>
+    <string name="shortcut_function">F%1$d · code %2$d</string>
+    <string name="unsupported_key">Unsupported button (code %1$d). Try another shortcut.</string>
 </resources>

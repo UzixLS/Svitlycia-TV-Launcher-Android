@@ -25,16 +25,6 @@ import org.quiettv.launcher.data.Wallpaper
 import org.quiettv.launcher.data.WallpaperImportActivity
 import org.quiettv.launcher.prefs.Backdrop
 
-internal fun Backdrop.labelResource(): Int = when (this) {
-    Backdrop.DEFAULT -> R.string.default_bg
-    Backdrop.BLUE -> R.string.bg_blue
-    Backdrop.GREEN -> R.string.bg_green
-    Backdrop.GRAPHITE -> R.string.bg_gray
-    Backdrop.SAND -> R.string.bg_warm
-    Backdrop.PHOTO -> R.string.bg_photo
-    Backdrop.CUSTOM -> R.string.background_custom
-}
-
 private enum class Editor { MENU, COLOR, PICTURES }
 
 @Composable
@@ -100,7 +90,9 @@ internal fun BackgroundPanel(model: HomeModel, wallpaper: Wallpaper, initial: St
         return
     }
     when (page) {
-        Editor.COLOR -> ColorEditor(prefs.customRgb, { commit(Backdrop.CUSTOM, it) }, ::back)
+        Editor.COLOR -> ColorPalette(prefs.backgroundColor) { tone ->
+            commit(tone.mode, tone.rgbForStorage(prefs))
+        }
         Editor.PICTURES -> PictureBrowser(
             wallpaper = wallpaper,
             mounts = model.volumes.map { it.id to it.status },
@@ -110,18 +102,14 @@ internal fun BackgroundPanel(model: HomeModel, wallpaper: Wallpaper, initial: St
         )
         Editor.MENU -> {
             val options = buildList {
-                for (bg in Backdrop.entries.filter { it != Backdrop.CUSTOM && it != Backdrop.PHOTO }) {
-                    val label = if (bg == Backdrop.DEFAULT) R.string.background_reset else bg.labelResource()
-                    add(Choice(
-                        bg.name, stringResource(label), tick = prefs.backdrop == bg, swatch = bg.rgb,
-                        symbol = if (bg == Backdrop.DEFAULT) Icons.Rounded.RestartAlt else null,
-                    ) { commit(bg) })
-                }
+                val chosenColor = prefs.backgroundColor
                 add(Choice(
-                    Backdrop.CUSTOM.name, stringResource(R.string.background_custom), colorCode(prefs.customRgb),
-                    tick = prefs.backdrop == Backdrop.CUSTOM, next = true, symbol = Icons.Rounded.ColorLens,
+                    Editor.COLOR.name, stringResource(R.string.background_colors),
+                    value = if (chosenColor == null) "" else stringResource(prefs.backgroundLabel()),
+                    tick = chosenColor != null, next = true, swatch = chosenColor,
+                    symbol = if (chosenColor == null) Icons.Rounded.ColorLens else null,
                 ) {
-                    cursor = Backdrop.CUSTOM.name
+                    cursor = Editor.COLOR.name
                     page = Editor.COLOR
                 })
                 add(Choice(
@@ -135,8 +123,13 @@ internal fun BackgroundPanel(model: HomeModel, wallpaper: Wallpaper, initial: St
                     "system", stringResource(R.string.background_system), next = true, symbol = Icons.Rounded.FolderOpen,
                     apply = ::systemPicker,
                 ))
+                add(Choice(
+                    Backdrop.DEFAULT.name, stringResource(R.string.background_reset),
+                    tick = prefs.backdrop == Backdrop.DEFAULT, symbol = Icons.Rounded.RestartAlt,
+                ) { commit(Backdrop.DEFAULT) })
             }
-            Options(stringResource(R.string.background), options, "", cursor)
+            val start = if (prefs.backdrop == Backdrop.PHOTO) Backdrop.PHOTO.name else Editor.COLOR.name
+            Options(stringResource(R.string.background), options, "", cursor ?: start)
         }
     }
 }

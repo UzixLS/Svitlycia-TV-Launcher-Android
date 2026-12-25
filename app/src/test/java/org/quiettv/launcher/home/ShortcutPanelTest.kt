@@ -7,7 +7,7 @@ import org.quiettv.launcher.prefs.changeShortcut
 
 class ShortcutPanelTest {
     @Test fun onlyDedicatedShortcutsAreAccepted() {
-        val expected = (188..203).toList() + (289..304).toList()
+        val expected = (131..142).toList() + (188..203).toList() + (289..304).toList()
         assertEquals(expected, (-1..600).filter(::supportedShortcut))
         assertTrue(supportedShortcut(190))
         assertFalse(supportedShortcut(Int.MAX_VALUE))
@@ -24,6 +24,30 @@ class ShortcutPanelTest {
         val picked = capture.capture(code, ACTION_DOWN, 0, false)
         assertEquals(ShortcutPage.PickApp(code), picked)
         assertSame(picked, picked.capture(KEYCODE_VIDEO_APP_3, ACTION_DOWN, 0, false))
+    }
+
+    @Test fun allFunctionKeysRejectHeldRepeatsUntilAFreshPress() {
+        val capture = ShortcutPage.Capture
+        for (code in KEYCODE_F1..KEYCODE_F12) {
+            assertSame(capture, capture.capture(code, ACTION_DOWN, 3, false))
+            assertSame(capture, capture.capture(code, ACTION_UP, 0, false))
+            assertSame(capture, capture.capture(code, ACTION_DOWN, 0, true))
+            val picked = capture.capture(code, ACTION_DOWN, 0, false)
+            assertEquals(ShortcutPage.PickApp(code), picked)
+            assertSame(picked, picked.capture(code, ACTION_DOWN, 1, false))
+            assertSame(picked, picked.capture(code, ACTION_UP, 0, false))
+        }
+    }
+
+    @Test fun functionKeysCanBeLearnedWithoutReplacingOtherMappings() {
+        val capture = ShortcutPage.Capture
+        val base = mapOf(KEYCODE_BUTTON_3 to "old")
+        assertEquals(ShortcutPage.PickApp(KEYCODE_F1), capture.capture(131, ACTION_DOWN, 0, false))
+        val next = base.changeShortcut(131, "new", setOf("new"))
+        assertEquals("new", next[KEYCODE_F1])
+        assertEquals("old", next[KEYCODE_BUTTON_3])
+        assertEquals(mapOf(131 to "new"), next.changeShortcut(190, null, emptySet()))
+        assertEquals(base, next.changeShortcut(131, null, emptySet()))
     }
 
     @Test fun systemNavigationAndMediaKeysRemainUnbound() {
