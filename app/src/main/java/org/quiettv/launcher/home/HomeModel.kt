@@ -14,6 +14,9 @@ import org.quiettv.launcher.channels.AppChannel
 import org.quiettv.launcher.channels.ChannelCard
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.network.NetworkCatalog
+import org.quiettv.launcher.favorites.FavoriteLink
+import org.quiettv.launcher.favorites.Favorites
+import org.quiettv.launcher.recent.RecentHistory
 import org.quiettv.launcher.iptv.PlaylistJobs
 import org.quiettv.launcher.backup.BackupManager
 import org.quiettv.launcher.prefs.PreferenceStore
@@ -49,6 +52,44 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
 
     var prefs by mutableStateOf(store.read())
         private set
+    private val history = RecentHistory(app)
+    internal var recent by mutableStateOf(history.links())
+        private set
+
+    internal fun record(link: FavoriteLink?) {
+        if (link == null || !prefs.rememberRecent) return
+        history.record(link)
+        recent = history.links()
+    }
+
+    internal fun removeRecent(id: String) {
+        history.remove(id)
+        recent = history.links()
+    }
+
+    internal fun clearRecent() {
+        history.clear()
+        recent = history.links()
+    }
+
+    private var playbackSource: Volume? = null
+    private var replayId: String? = null
+
+    internal fun openPlayback(value: Playback, fromRecent: Boolean) {
+        playbackSource = volumes.singleOrNull { it.id == value.volume }?.copy(entries = emptyList())
+        replayId = if (fromRecent) value.items.getOrNull(value.startIndex)?.id else null
+        player = value
+    }
+
+    internal fun opened(entry: Entry) {
+        val source = playbackSource ?: return
+        val skip = replayId
+        replayId = null
+        if (entry.id == skip || !prefs.rememberRecent) return
+        if (volumes.none { it.id == source.id && it.sourceToken == source.sourceToken }) return
+        record(Favorites.entry(source, entry))
+    }
+
     internal val thumbnails = ThumbnailLoader(app, viewModelScope)
     internal val feeds = AppFeeds(app, viewModelScope, prefs.channels)
     val selectedChannels: List<AppChannel> get() = feeds.selected
@@ -71,6 +112,10 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         get() = active
         set(value) {
             iptv.playing(value?.items?.firstOrNull()?.live != null)
+            if (value == null) {
+                playbackSource = null
+                replayId = null
+            }
             active = value
         }
 
@@ -81,6 +126,7 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
             quiesce = { network.quiesce() },
             changed = { replacement ->
                 prefs = replacement
+                recent = history.links()
                 feeds.choose(replacement.channels)
                 thumbnails.clear()
                 volumes = emptyList()
@@ -141,9 +187,12 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         if (next.remote != before.remote) watchPlayback()
     }
 
-    suspend fun revealFavorite(id: String): Boolean {
-        val link = prefs.favoriteLinks[id] ?: return false
-        if (network.revealFavorite(link) == null || prefs.favoriteLinks[id] != link) return false
+    internal fun shortcut(id: String, origin: ShortcutOrigin): FavoriteLink? =
+        if (origin == ShortcutOrigin.FAVORITES) prefs.favoriteLinks[id] else recent.firstOrNull { it.id == id }
+
+    internal suspend fun revealFavorite(id: String, origin: ShortcutOrigin): Boolean {
+        val link = shortcut(id, origin) ?: return false
+        if (network.revealFavorite(link) == null || shortcut(id, origin) != link) return false
         val fresh = network.snapshot(link.source) ?: return false
         // The combined flow may still hold the previous tree for a frame.
         volumes = volumes.map { if (it.id == link.source) fresh else it }

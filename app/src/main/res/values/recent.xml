@@ -1,0 +1,17 @@
+<resources>
+    <string name="quick_menu">Menu</string>
+    <string name="launcher_settings">Launcher settings</string>
+    <string name="recent">Recently opened</string>
+    <string name="recent_show">Show on Home</string>
+    <string name="recent_track">Remember opened items</string>
+    <string name="recent_clear">Clear history</string>
+    <string name="recent_empty">Nothing opened yet</string>
+    <string name="recent_off">History is paused</string>
+    <string name="recent_help">OK on a file shows it in its folder. Hold OK for more options.</string>
+    <string name="recent_privacy">Up to 40 items are saved on this device. Apps are excluded. History is separate from resume positions and backups.</string>
+    <string name="recent_remove">Remove from history</string>
+    <string name="recent_removed">Removed from history</string>
+    <string name="recent_confirm">Clear recent items?</string>
+    <string name="recent_clear_hint">Files, favorites and playback positions will be kept.</string>
+    <string name="recent_unavailable">Item unavailable. Check that the source is connected and the item is still there.</string>
+</resources>

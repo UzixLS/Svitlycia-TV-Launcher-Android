@@ -27,6 +27,10 @@ import org.quiettv.launcher.R
 import org.quiettv.launcher.prefs.SectionView
 import org.quiettv.launcher.thumbnails.ThumbnailLoader
 
+private fun ThumbnailLoader.picture(row: SectionRow.Content, tile: CatalogTile) =
+    if (!row.thumbnails) null else peek(tile, row.compact &&
+        (tile is Program || tile is RecentTile && tile.artwork is Program))
+
 /** A moving grid tile can slide beneath a neighbour. Exclude its whole slot,
  * including the gap at the rounded edge, so two labels never share pixels. */
 private fun android.graphics.Canvas.excludeFront(
@@ -76,21 +80,23 @@ internal fun CatalogViewport(
     }
     val selection = navigator.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, navigator, thumbnails, visible) {
-        if (!visible) return@LaunchedEffect
+    // Keep one lifecycle owner of background work. Replacing a navigator must
+    // not let the previous composition cancel the new window's requests.
+    val activeWindow by rememberUpdatedState(navigator.takeIf { visible })
+    LaunchedEffect(lifecycle, thumbnails) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 // Sample at a window/priority change and when the animation settles.
                 // Neither a rendered frame nor a cache update queues more requests.
-                var previous: List<String>? = null
                 snapshotFlow {
-                    val current = navigator.frame
-                    Triple(current, selection.value, current.fraction >= 1f)
-                }.collect { (current, active) ->
-                    val (cards, posters) = current.visibleThumbnails(active)
-                    val keys = cards.map { it.key }
-                    if (keys != previous) {
-                        previous = keys
+                    activeWindow?.let { home ->
+                        val current = home.frame
+                        Triple(current, home.current.value, current.fraction >= 1f)
+                    }
+                }.collect { window ->
+                    if (window == null) thumbnails.show(emptyList())
+                    else {
+                        val (cards, posters) = window.first.visibleThumbnails(window.second)
                         thumbnails.show(cards, posters)
                     }
                 }
@@ -164,7 +170,7 @@ internal fun CatalogViewport(
                         val top = ty + height * mask.top
                         val bottom = ty + height * mask.bottom
                         if (left >= size.width || right <= 0f || top >= size.height || bottom <= 0f) continue
-                        val picture = if (row.thumbnails) thumbnails.peek(file) else null
+                        val picture = thumbnails.picture(row, file)
                         val save = canvas.save()
                         try {
                             if (!canvas.clipRect(left, top, right, bottom)) continue
@@ -190,6 +196,8 @@ internal fun CatalogViewport(
             val file = cell.tile ?: continue
             key(cell.key) {
                 val name = when (file) {
+                    is RecentTile -> if (file.item.available) file.title else
+                        file.title + ", " + stringResource(R.string.favorite_unavailable)
                     is Program -> file.title
                     is Item -> if (file.status != null) stringResource(folderStatus(file))
                         else remember(cell.key, file.title, close) {
@@ -198,9 +206,10 @@ internal fun CatalogViewport(
                             if (file.close) close else if (filename.startsWith("$raw.")) filename else raw
                         }
                 }
-                val label = if ((cell.row as? SectionRow.Content)?.thumbnails == true) {
+                val row = cell.row as SectionRow.Content
+                val label = if (row.thumbnails) {
                     thumbnails.revision
-                    if (thumbnails.peek(file) != null) stringResource(R.string.with_preview, name) else name
+                    if (thumbnails.picture(row, file) != null) stringResource(R.string.with_preview, name) else name
                 } else name
                 Box(
                     Modifier.fillMaxWidth(1f / cell.row.columns)

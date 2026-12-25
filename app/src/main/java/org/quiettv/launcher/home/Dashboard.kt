@@ -57,11 +57,9 @@ fun Header(active: String, onPick: (String) -> Unit, loading: Boolean = false) {
                     color = p.accent, lines = 2)
             }
         }
-        Tool(Icons.Outlined.GridView, stringResource(R.string.apps), active == ALL) { onPick(ALL) }
-        Spacer(Modifier.width(18.dp))
         Tool(Icons.Outlined.NotificationsNone, stringResource(R.string.notifications), active == NOTIFY) { onPick(NOTIFY) }
         Spacer(Modifier.width(18.dp))
-        Tool(Icons.Outlined.Settings, stringResource(R.string.settings), active == SETTINGS) { onPick(SETTINGS) }
+        Tool(Icons.Rounded.MoreVert, stringResource(R.string.quick_menu), active == SETTINGS) { onPick(SETTINGS) }
         Spacer(Modifier.width(30.dp))
         Box(Modifier.width(2.dp).height(54.dp).background(p.line))
         Spacer(Modifier.width(26.dp))
@@ -140,6 +138,7 @@ fun DashboardRow(
         ) {
             Label(
                 when (row) {
+                    SectionRow.RecentHeading -> stringResource(R.string.recent)
                     is SectionRow.ChannelHeading -> row.title
                     is SectionRow.Drive -> stringResource(if (row.id.isPlaylist()) R.string.iptv_section
                         else if (row.id.isNetworkSection()) R.string.network_section_title

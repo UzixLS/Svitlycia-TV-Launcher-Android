@@ -1,0 +1,17 @@
+<resources>
+    <string name="quick_menu">Меню</string>
+    <string name="launcher_settings">Настройки лаунчера</string>
+    <string name="recent">Последнее открытое</string>
+    <string name="recent_show">Показывать на главном экране</string>
+    <string name="recent_track">Запоминать открытые элементы</string>
+    <string name="recent_clear">Очистить историю</string>
+    <string name="recent_empty">Список пока пуст</string>
+    <string name="recent_off">Запись истории приостановлена</string>
+    <string name="recent_help">OK на файле покажет его в папке. Удерживайте OK для других действий.</string>
+    <string name="recent_privacy">На устройстве хранятся до 40 последних открытий, кроме приложений. История не входит в резервную копию и не влияет на продолжение просмотра.</string>
+    <string name="recent_remove">Убрать из истории</string>
+    <string name="recent_removed">Запись убрана из истории</string>
+    <string name="recent_confirm">Очистить историю открытий?</string>
+    <string name="recent_clear_hint">Файлы, избранное и позиции просмотра сохранятся.</string>
+    <string name="recent_unavailable">Элемент недоступен. Проверьте подключение источника и наличие элемента.</string>
+</resources>

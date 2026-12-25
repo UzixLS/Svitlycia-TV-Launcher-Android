@@ -64,7 +64,7 @@ private fun decodeStreams(open: () -> InputStream?): Bitmap? {
 }
 
 @Composable
-internal fun PhotoViewer(queue: List<Entry>, start: Int, onExit: () -> Unit) {
+internal fun PhotoViewer(queue: List<Entry>, start: Int, onExit: () -> Unit, onOpened: (Entry) -> Unit) {
     var index by remember { mutableIntStateOf(start) }
     var attempt by remember { mutableIntStateOf(0) }
     var showName by remember { mutableStateOf(true) }
@@ -120,6 +120,9 @@ internal fun PhotoViewer(queue: List<Entry>, start: Int, onExit: () -> Unit) {
             bitmap == null -> CircularProgressIndicator(color = Color.White)
             else -> {
                 Image(bitmap.asImageBitmap(), current.title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                LaunchedEffect(current, bitmap) {
+                    if (queue[index] === current) onOpened(current)
+                }
                 if (showName) {
                     Text(
                         "${index + 1} / ${queue.size}    ${current.title}",

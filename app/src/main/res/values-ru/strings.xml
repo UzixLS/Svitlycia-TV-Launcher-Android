@@ -3,7 +3,6 @@
     <string name="session_label">QuietTV • Управление плеерами</string>
     <string name="apps">Все приложения</string>
     <string name="notifications">Уведомления</string>
-    <string name="settings">Настройки</string>
     <string name="system_settings">Настройки Android</string>
     <string name="favorites">Избранное</string>
     <string name="add_favorites">Добавить в избранное</string>

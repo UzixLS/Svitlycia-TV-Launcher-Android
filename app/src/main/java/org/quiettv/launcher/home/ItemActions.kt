@@ -16,6 +16,7 @@ import org.quiettv.launcher.prefs.Preferences
 /** The original, live target remains separate from the opaque persisted shortcut. */
 internal class ItemActions(
     val item: FavoriteItem, val link: FavoriteLink? = null, val inFavorites: Boolean = false,
+    val inHistory: Boolean = false,
 ) {
     val id get() = item.id
     val isApp get() = item.kind == FavoriteKind.APP

@@ -230,6 +230,10 @@ internal fun CatalogFrame.visibleThumbnails(active: String): Pair<List<CatalogTi
         val tile = cell.tile ?: continue
         when (tile) {
             is Program -> if (row.compact) posters.add(tile.key)
+            is RecentTile -> {
+                if (tile.artwork == null) continue
+                if (row.compact && tile.artwork is Program) posters.add(tile.key)
+            }
             is Item -> if (tile.status != null || tile.close || tile.entry.kind == Kind.FOLDER ||
                 tile.entry.kind == Kind.OTHER) continue
         }

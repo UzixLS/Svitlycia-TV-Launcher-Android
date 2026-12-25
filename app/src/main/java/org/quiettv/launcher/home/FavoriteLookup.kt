@@ -1,12 +1,17 @@
 package org.quiettv.launcher.home
 
+internal enum class ShortcutOrigin { FAVORITES, RECENT, MENU }
+
 internal enum class FavoriteAction { OPEN, LOCATE, RESTART }
 
 /** Each gesture creates a new request. An earlier result for the same shortcut must not match. */
-internal class FavoriteRequest(val id: String, val action: FavoriteAction)
+internal class FavoriteRequest(
+    val id: String, val action: FavoriteAction, val origin: ShortcutOrigin = ShortcutOrigin.FAVORITES,
+)
 
 internal class FavoriteJumpRequest(
     val volume: String, val entry: String, val parents: List<String>, val id: String, val folder: Boolean,
+    val origin: ShortcutOrigin = ShortcutOrigin.FAVORITES,
 )
 
 /**
@@ -33,9 +38,9 @@ internal class FavoriteLookup(private val changed: (State) -> Unit = {}) {
 
     fun start(request: FavoriteRequest): Boolean {
         // A second tap can land during handoff. Explicit menu commands can supersede it.
-        if (request.action == FavoriteAction.OPEN && state.jump?.id == request.id) return false
+        if (request.action == FavoriteAction.OPEN && state.jump?.id == request.id && state.jump?.origin == request.origin) return false
         val current = state.pending
-        if (current != null && current.id == request.id && current.action == request.action) return false
+        if (current != null && current.id == request.id && current.action == request.action && current.origin == request.origin) return false
         return publish(State(pending = request))
     }
 

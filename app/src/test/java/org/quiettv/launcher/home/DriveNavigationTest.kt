@@ -63,8 +63,21 @@ class DriveNavigationTest {
         assertEquals(firstOnB, sections.back(key("first", "b")))
         assertEquals(BackTarget.Top, sections.back(key("folder", "b")))
         assertEquals(BackTarget.AtStart, sections.back(sections.start))
-        assertEquals(BackTarget.Top, sections.back(ALL))
+        assertEquals(BackTarget.Top, sections.back(NOTIFY))
+        assertEquals(BackTarget.Top, sections.back(SETTINGS))
         assertEquals(BackTarget.Top, sections.back("disconnected"))
+    }
+
+    @Test fun headerHasOnlyNotificationsAndQuickMenuInVisualOrder() {
+        val sections = sections()
+        val nav = sections.nav
+        assertEquals(listOf(NOTIFY, SETTINGS), SectionRow.Header.keys)
+        assertFalse("apps" in nav)
+        assertEquals(NOTIFY, nav.move(sections.start, 0, -1))
+        assertEquals(NOTIFY, nav.move(NOTIFY, -1, 0))
+        assertEquals(SETTINGS, nav.move(NOTIFY, 1, 0))
+        assertEquals(SETTINGS, nav.move(SETTINGS, 1, 0))
+        assertEquals(sections.start, nav.move(SETTINGS, 0, 1))
     }
 
     @Test fun backOnAChildOrCloseCellClosesOnlyItsEnclosingFolder() {

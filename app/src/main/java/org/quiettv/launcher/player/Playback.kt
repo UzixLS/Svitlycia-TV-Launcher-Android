@@ -42,6 +42,8 @@ internal class Playback(
     // Test playback must never restore, overwrite or clear a viewer's saved position.
     private val history = if (muted || queue[startIndex].isLiveChannel()) null else PlaybackHistory.local(context)
     var onLiveChannel: (String) -> Unit = {}
+    var onOpened: (Entry) -> Unit = {}
+    private val opened = OpenGate()
     private val locale = context.resources.configuration.locales[0]
     private val sources = MovieSources(context.applicationContext)
     private val excluded = mutableSetOf<String>()
@@ -57,6 +59,14 @@ internal class Playback(
     var confirmedSound by mutableStateOf<TrackChoice?>(null)
         private set
     private val analytics = object : AnalyticsListener {
+        override fun onRenderedFirstFrame(
+            eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long,
+        ) = rendered(eventTime, video = true)
+
+        override fun onAudioPositionAdvancing(
+            eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long,
+        ) = rendered(eventTime, video = false)
+
         override fun onAudioInputFormatChanged(
             eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
@@ -118,13 +128,14 @@ internal class Playback(
         }
     }
 
-    private fun open(target: Int) {
+    private fun open(target: Int, automatic: Boolean = false) {
         val player = engine ?: return
         if (closed || target !in queue.indices) return
         save()
         prepared = false
         completed = false
         player.stop()
+        opened.start(explicit = !muted && !automatic)
         videoSource = null
         vp6Retry?.reset()
         val changed = index != target
@@ -148,6 +159,7 @@ internal class Playback(
         choices = emptyList()
         prepared = false
         restart.preparing()
+        opened.preparing()
         loading = true
         if (!live && current.uri == null) return fail()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -186,6 +198,7 @@ internal class Playback(
                         }
                     }
                 }
+                confirmOpen()
             }
             Player.STATE_ENDED -> if (live) fail() else finishItem()
         }
@@ -197,7 +210,33 @@ internal class Playback(
         prepared = false
         if (restart.canWrite) history?.clear(current)
         val next = nextAfterEnd(current.kind, index, count)
-        if (next != null) open(next) else onEnd()
+        if (next != null) open(next, automatic = true) else onEnd()
+    }
+
+    // A renderer may report the previous channel after the viewer has already pressed Next.
+    private fun rendered(event: AnalyticsListener.EventTime, video: Boolean) {
+        val player = engine ?: return
+        if (muted || closed || failed || player.playerError != null) return
+        val timeline = player.currentTimeline
+        val period = event.mediaPeriodId?.periodUid
+        if (timeline.isEmpty || (if (period != null) timeline.getIndexOfPeriod(period) == C.INDEX_UNSET
+            else event.timeline !== timeline)) return
+        opened.rendered(video)
+        confirmOpen()
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) confirmOpen()
+    }
+
+    private fun confirmOpen() {
+        val player = engine ?: return
+        if (muted || closed || !prepared || failed || player.playerError != null) return
+        val tracks = player.currentTracks
+        val video = current.kind == Kind.VIDEO && tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+        val audioOnly = tracks.isTypeSelected(C.TRACK_TYPE_AUDIO) &&
+            (current.kind == Kind.AUDIO || live && !tracks.containsType(C.TRACK_TYPE_VIDEO))
+        if (opened.consume(player.isPlaying, video, audioOnly)) onOpened(current)
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -228,6 +267,7 @@ internal class Playback(
             if (!closed && engine === player && videoSource === source && player.playerError === error) {
                 try {
                     loading = true
+                    opened.preparing()
                     player.setMediaSource(source, resume)
                     player.playWhenReady = autoplay
                     player.prepare()

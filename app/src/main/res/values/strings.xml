@@ -3,7 +3,6 @@
     <string name="session_label">QuietTV • Media controls</string>
     <string name="apps">All applications</string>
     <string name="notifications">Notifications</string>
-    <string name="settings">Settings</string>
     <string name="system_settings">Android settings</string>
     <string name="favorites">Favorites</string>
     <string name="add_favorites">Choose favorite apps</string>

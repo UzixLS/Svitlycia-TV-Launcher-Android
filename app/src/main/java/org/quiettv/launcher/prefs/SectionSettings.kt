@@ -3,6 +3,7 @@ package org.quiettv.launcher.prefs
 enum class SectionView { LIST, TILES, STRIP, COMPACT }
 
 const val FAVORITES_SECTION = "favorites"
+const val RECENT_SECTION = "recent"
 const val MAX_SECTION_LIMIT = 9999
 
 /** A device can disappear between edits. Keep its saved slot until it comes back. */
@@ -22,7 +23,7 @@ data class SectionSettings(
 
     fun view(id: String, grid: Boolean): SectionView =
         views[id] ?: when {
-            id.startsWith("channel:") -> SectionView.STRIP
+            id == RECENT_SECTION || id.startsWith("channel:") -> SectionView.STRIP
             id == FAVORITES_SECTION || grid -> SectionView.TILES
             else -> SectionView.LIST
         }

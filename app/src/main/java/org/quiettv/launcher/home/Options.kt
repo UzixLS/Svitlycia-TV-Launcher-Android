@@ -40,6 +40,7 @@ class Choice(
     val adjust: ((Int, Int) -> Unit)? = null,
     val swatch: Long? = null,
     val symbol: ImageVector? = null,
+    val holdable: Boolean = false,
     val apply: () -> Unit,
 )
 
@@ -135,7 +136,7 @@ fun Options(
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BUTTON_A -> if (down && !key.isCanceled && key.repeatCount == 0 && item != null) {
-                if (confirmDown != null && item.app != null) confirmDown(key, item)
+                if (confirmDown != null && (item.app != null || item.holdable)) confirmDown(key, item)
                 else item.apply()
             }
             else -> return false

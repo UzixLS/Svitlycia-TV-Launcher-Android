@@ -5,8 +5,11 @@ import org.quiettv.launcher.data.NowPlaying
 import org.quiettv.launcher.data.TvApp
 import org.quiettv.launcher.data.Volume
 import org.quiettv.launcher.data.VolumeStatus
+import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.favorites.FavoriteItem
+import org.quiettv.launcher.favorites.FavoriteState
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
+import org.quiettv.launcher.prefs.RECENT_SECTION
 import org.quiettv.launcher.prefs.MAX_SECTION_LIMIT
 import org.quiettv.launcher.prefs.SectionSettings
 import org.quiettv.launcher.prefs.SectionView
@@ -16,6 +19,33 @@ private val SectionView.horizontal get() = this == SectionView.STRIP || this == 
 
 internal fun moreKey(id: String) = "more:$id"
 fun favoriteKey(id: String) = "favorite:$id"
+fun recentKey(id: String) = "recent:$id"
+
+/** Separate navigation identity, with the original artwork shared across sections. */
+class RecentTile(val item: FavoriteItem, val artwork: CatalogTile?) : CatalogTile {
+    override val key = recentKey(item.id)
+    override val title get() = item.title
+}
+
+private fun FavoriteItem.recentArtwork(
+    drives: Map<String, Volume>, feeds: Map<String, AppChannel>, sources: Map<String, TvApp>,
+): CatalogTile? {
+    if (state != FavoriteState.READY) return null
+    if (channel != null && card != null) {
+        val source = feeds[channel] ?: return null
+        if (source.cards.none { it === card || it == card }) return null
+        return Program(channel, card, sources[card.sourcePackage])
+    }
+    val disk = volume ?: return null
+    val drive = drives[disk] ?: return null
+    val file = entry ?: return null
+    if (file.kind == Kind.FOLDER || file.kind == Kind.OTHER || drive.status != VolumeStatus.READY) return null
+    // A user may hide an original but keep a shortcut. Never read a hidden
+    // target for a cover, even during a refresh between the two snapshots.
+    val available = drive.visibleSiblings(parents)
+    if (available.isEmpty() || available !== siblings && available.none { it === file }) return null
+    return Item(disk, file, emptyList(), emptyList())
+}
 
 // The action occupies a normal cell, including the first slot of a new row when
 // the last row is full. It is never a media entry, an app or a program.
@@ -48,7 +78,6 @@ internal class SectionWindow(val id: String, count: Int, limit: Int?) {
 private fun keysWithMore(keys: List<String>, more: String?) = if (more == null) keys else keys + more
 
 /** Keys belong to content, never to its current row or grid column. */
-const val ALL = "apps"
 const val NOTIFY = "notifications"
 const val SETTINGS = "settings"
 const val PIN = "add"
@@ -62,7 +91,7 @@ sealed class SectionRow(
     // A heading participates in layout but never in D-pad focus.
     open val lazyKey: String get() = keys.first()
 
-    data object Header : SectionRow(listOf(ALL, NOTIFY, SETTINGS))
+    data object Header : SectionRow(listOf(NOTIFY, SETTINGS))
     class Media(val session: NowPlaying) : SectionRow(buildList {
         if (session.previous != null) add("prev")
         if (session.toggle != null) add("play")
@@ -86,6 +115,9 @@ sealed class SectionRow(
     }
 
     sealed class Heading(val id: String) : SectionRow(emptyList())
+    data object RecentHeading : Heading(RECENT_SECTION) {
+        override val lazyKey = "heading:$RECENT_SECTION"
+    }
     class ChannelHeading(id: String, val title: String) : Heading(id) {
         override val lazyKey = "heading:$id"
     }
@@ -108,6 +140,7 @@ sealed class SectionRow(
         internal val pictureHeight get() = when {
             !thumbnails -> 76
             compact && this is Cards -> 288
+            compact && this is Recent -> 192
             compact -> 140
             else -> 192
         }
@@ -126,8 +159,14 @@ sealed class SectionRow(
         more: String? = null,
     ) : Content(items, offset == 0, last, columns, strip, compact, thumbnails, more)
 
+    class Recent(
+        override val items: List<RecentTile>, val offset: Int, last: Boolean,
+        columns: Int, strip: String?, compact: Boolean, thumbnails: Boolean, more: String?,
+    ) : Content(items, offset == 0, last, columns, strip, compact, thumbnails, more)
+
     val sectionId: String? get() = when (this) {
         is Favorites -> FAVORITES_SECTION
+        is Recent -> RECENT_SECTION
         is Files -> id
         is Cards -> id
         is Heading -> id
@@ -155,6 +194,7 @@ class Sections(
     channels: List<AppChannel> = emptyList(),
     sources: Map<String, TvApp> = emptyMap(),
     fullSection: String? = null,
+    val recent: List<FavoriteItem> = emptyList(),
 ) {
     private val programs = mutableMapOf<String, List<Program>>()
     private val reveals = mutableMapOf<String, String>()
@@ -167,7 +207,8 @@ class Sections(
         val drives = volumes.associateBy { it.id }
         val feeds = channels.filter { it.key.startsWith("channel:") && it.cards.isNotEmpty() }.associateBy { it.key }
         var needsPermission = access != Access.FULL
-        for (id in settings.ordered(drives.keys.toList() + feeds.keys)) {
+        val history = listOfNotNull(RECENT_SECTION.takeIf { recent.isNotEmpty() })
+        for (id in settings.ordered(drives.keys.toList() + feeds.keys + history)) {
             val view = settings.view(id, grid)
             val limit = settings.limits[id]?.takeIf {
                 it in 1..MAX_SECTION_LIMIT && id != fullSection && expanded[id].isNullOrEmpty()
@@ -186,6 +227,28 @@ class Sections(
             }
             val compact = view == SectionView.COMPACT
             val thumbnails = id in settings.thumbnails
+            if (id == RECENT_SECTION) {
+                val window = SectionWindow(id, recent.size, limit)
+                val items = recent.subList(0, window.visible).map {
+                    RecentTile(it, it.recentArtwork(drives, feeds, sources))
+                }
+                if (window.clipped) {
+                    reveals[moreKey(id)] = recentKey(recent[window.visible].id)
+                    window.fades(fades) { items[it].key }
+                }
+                add(SectionRow.RecentHeading)
+                val count = when (view) {
+                    SectionView.LIST -> 1
+                    SectionView.TILES -> columns.coerceIn(2, 4)
+                    SectionView.STRIP -> 3
+                    SectionView.COMPACT -> COMPACT_SLOTS
+                }
+                window.rows(if (view.horizontal) window.slots else count) { from, end, more, last ->
+                    add(SectionRow.Recent(items.subList(from, end), from, last,
+                        count, id.takeIf { view.horizontal }, compact, thumbnails, more))
+                }
+                continue
+            }
             val channel = feeds[id]
             if (channel != null) {
                 val cards = channel.cards.distinctBy { it.key }
@@ -255,6 +318,18 @@ class Sections(
         return (rows[cell.row] as? SectionRow.Favorites)?.items?.getOrNull(cell.col)
     }
 
+    fun recent(key: String): FavoriteItem? {
+        val cell = nav.locate(key) ?: return null
+        return (rows[cell.row] as? SectionRow.Recent)?.items?.getOrNull(cell.col)?.item
+    }
+
+    internal fun recentAt(id: String, fallback: Int): String {
+        if (recent.isEmpty()) return start
+        val key = recentKey(id)
+        if (key in nav || recent.any { it.id == id }) return key
+        return recentKey(recent[fallback.coerceIn(recent.indices)].id)
+    }
+
     /** Keep an identity after reordering, or its nearest successor after removal. */
     internal fun favoriteAt(id: String, fallback: Int): String {
         val key = favoriteKey(id)
@@ -281,6 +356,10 @@ class Sections(
         if (active in reveals) {
             val id = row(active)?.sectionId
             return BackTarget.DriveStart(rows.first { it.sectionId == id && it.keys.isNotEmpty() }.keys.first())
+        }
+        if (row(active) is SectionRow.Recent) {
+            val first = recentKey(recent.first().id)
+            return if (active == first) BackTarget.Top else BackTarget.DriveStart(first)
         }
         val card = program(active)
         if (card != null) {

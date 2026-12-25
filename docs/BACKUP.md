@@ -7,7 +7,7 @@ Use **Settings → Backup** to create a new ZIP, with or without a password. Cop
 - Appearance, size and language, the private wallpaper PNG, favorite apps and saved links, hidden items, shortcuts, hidden volume identities, file filters, all section order and layout choices and thumbnail preferences.
 - Selected TV channels by publisher and provider identifier. For unstable numeric TV Provider rows, the transfer uses a unique publisher and title match. Ambiguous or unavailable numeric rows are omitted. Review unresolved counts and reselect channels if necessary. Drive preferences stay associated with their original volume identifier. No new application, media permission, notification access, global shortcut service or default Home selection is installed or granted.
 - Read-only SMB profiles and credentials. IPTV playlist addresses, individual intervals and the two-pass filter preference. Export reads stored records and never contacts the providers to test them. An unreadable protected connection fails export. After confirmation the new settings replace the previous profile and network sources are refreshed.
-- Excluded data includes media files, viewing history, launch intents, program and playlist catalogs, last health-check results, incremental progress, caches and Android Keystore keys. Existing playback history on the destination is outside the profile transfer.
+- Excluded data includes media files, viewing history, launch intents, program and playlist catalogs, last health-check results, incremental progress, caches and Android Keystore keys. A confirmed import starts with an empty Recent list. Cancelling an import or a failed profile switch preserves the previous list. The separate 24-hour playback positions on the destination stay intact.
 
 ## File and storage boundaries
 
@@ -17,11 +17,14 @@ To edit a copy on a computer, extract to a private location and use a UTF-8 JSON
 
 ### Version compatibility
 
-QuietTV writes the earliest schema that can represent the selected options. Imports accept all three versions. Disabled IPTV suggestions are absent from every version. Enabled suggestions use the ordinary saved-playlist schema.
+QuietTV writes the earliest schema that can represent the selected options. Imports accept versions 1 to 4. Disabled IPTV suggestions are absent from every version. Enabled suggestions use the ordinary saved-playlist schema.
 
 - Version 1 matches QuietTV 0.1.9. Only app favorites are present and there are no section limits.
 - Version 2 requires QuietTV 0.1.10 or later. It adds `preferences.sections.limits`, mapping each limited section to an integer from 1 to 9999.
 - Version 3 requires QuietTV 0.1.11 or later. It includes the limits map even if empty. It adds `preferences.links` when there are saved non-app favorites or individually hidden items. To export for 0.1.10, remove non-app shortcuts and restore individually hidden items first. For 0.1.9 also clear section limits.
+- Version 4 adds `preferences.showRecent` and `preferences.rememberRecent`. It includes the version 3 links and limits maps. QuietTV selects this version when the Recent section is visible, recording is disabled, or `recent` occurs in the section order, views, limits or thumbnail settings. Versions 1 to 3 use the defaults of a hidden Recent section and recording enabled.
+
+The device keeps up to 40 recent shortcuts per profile in private storage. Each new recording moves that item to the front. Saving the Recent section settings never exports those shortcuts. An item separately pinned or hidden still appears in the corresponding saved links.
 
 Version 3 preserves the order of app component IDs and opaque shortcut IDs in `preferences.favorites`. The `favoriteLinks` and `hidden` maps under `preferences.links` contain the same type of record. Hiding an original and removing a shortcut are independent actions. The separate `hiddenApps` map records app component IDs and display names. Offline captions may reveal which items were saved or hidden. Protect the file with a password to keep these choices private.
 

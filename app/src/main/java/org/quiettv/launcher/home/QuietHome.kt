@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import org.quiettv.launcher.favorites.*
+import org.quiettv.launcher.recent.resolveRecent
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.player.PlayerScreen
@@ -59,8 +60,8 @@ fun QuietHome(
         direct = dest == Menu.FAVORITES
     }
     val snapshot = model.volumes
-    val originals = remember(snapshot, p.hiddenVolumes, p.types) {
-        Catalog.visible(model.volumes, p.hiddenVolumes, p.types)
+    val originals = remember(snapshot, p.hiddenVolumes, p.types, keep?.first) {
+        Catalog.visible(model.volumes, p.hiddenVolumes - keep?.first.orEmpty(), p.types)
     }
     val feeds = model.selectedChannels
     val favorites = remember(p.favorites, p.favoriteLinks, model.apps, originals, feeds) {
@@ -68,6 +69,12 @@ fun QuietHome(
     }
     val drives = remember(originals, p.hidden, keep) { Favorites.visible(originals, p, keep) }
     val channels = remember(feeds, p.hidden) { Favorites.visibleChannels(feeds, p) }
+    val showHistory = p.showRecent || menu == Menu.RECENT
+    val recent = remember(model.recent, drives, channels, showHistory) {
+        if (showHistory) resolveRecent(model.recent, drives, channels) else emptyList()
+    }
+    val historyRow = if (p.showRecent) recent else emptyList()
+    var openedFolder by remember { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(model.volumes) {
         val ids = model.volumes.mapTo(hashSetOf()) { it.id }
         cursor.paths = cursor.paths.filterKeys { it in ids }
@@ -89,9 +96,9 @@ fun QuietHome(
         val playing = model.playing
         val sources = remember(model.apps) { model.apps.associateBy { it.id.substringBefore('/') } }
         val geometry = RowGeometry(density, p.fontScale, if (p.grid) columns else 1, light)
-        val navigator = remember(favorites, playing, drives, geometry, access, p.sections, channels, sources) {
+        val navigator = remember(favorites, playing, drives, geometry, access, p.sections, channels, sources, historyRow) {
             CatalogNavigator(cursor, geometry, model::expandNetwork) { expanded, full ->
-                Sections(favorites, playing, drives, expanded, columns, access, p.sections, p.grid, channels, sources, full)
+                Sections(favorites, playing, drives, expanded, columns, access, p.sections, p.grid, channels, sources, full, historyRow)
             }
         }
         LaunchedEffect(navigator) { navigator.refresh() }
@@ -99,17 +106,30 @@ fun QuietHome(
             liveSelection?.let { navigator.selectLiveChannel(it.first, it.second) }
             liveSelection = null
         }
-        fun queue(file: Item, shortcut: Boolean = false, restart: Boolean = false) {
-            fromFavorite = shortcut
-            model.player = file.queue().copy(fromBeginning = restart)
+        // Observe an explicit opening only. A network response after Back or a refresh does not count.
+        LaunchedEffect(openedFolder, navigator) {
+            val (key, source) = openedFolder ?: return@LaunchedEffect
+            val node = snapshotFlow { navigator.structure.file(key) }
+                .first { it?.expanded != true || it.entry.status != VolumeStatus.SCANNING }
+            if (node?.expanded == true && source == node.volume &&
+                node.entry.status == VolumeStatus.READY && node.entry.children.isNotEmpty()) {
+                model.volumes.singleOrNull { it.id == source }?.let { model.record(Favorites.entry(it, node.entry)) }
+            }
+            openedFolder = null
         }
-        fun playShortcut(id: String, action: FavoriteAction = FavoriteAction.OPEN) {
-            lookup.start(FavoriteRequest(id, action))
+        fun queue(file: Item, shortcut: Boolean = false, restart: Boolean = false, history: Boolean = false) {
+            fromFavorite = shortcut
+            model.openPlayback(file.queue().copy(fromBeginning = restart), history)
+        }
+        fun playShortcut(
+            id: String, action: FavoriteAction = FavoriteAction.OPEN, source: ShortcutOrigin = ShortcutOrigin.FAVORITES,
+        ) {
+            lookup.start(FavoriteRequest(id, action, source))
         }
         // Feedback and the lookup are independent. Never wait for the hint to appear or finish.
         LaunchedEffect(pending) {
             val request = pending ?: return@LaunchedEffect
-            if (model.prefs.favoriteLinks[request.id]?.source?.isNetworkSection() == true) {
+            if (model.shortcut(request.id, request.origin)?.source?.isNetworkSection() == true) {
                 delay(450)
                 lookup.slow(request)
             }
@@ -117,32 +137,45 @@ fun QuietHome(
         LaunchedEffect(pending) {
             val request = pending ?: return@LaunchedEffect
             if (!lookup.active(request)) return@LaunchedEffect
-            val remote = model.prefs.favoriteLinks[request.id]?.source?.isNetworkSection() == true
+            val remote = model.shortcut(request.id, request.origin)?.source?.isNetworkSection() == true
             try {
-                if (remote && !model.revealFavorite(request.id)) {
+                if (remote && !model.revealFavorite(request.id, request.origin)) {
                     if (lookup.consume(request)) toast(R.string.action_network_failed)
                     return@LaunchedEffect
                 }
                 // A cancelled or superseded read must not change focus, show errors or start media.
                 if (!lookup.active(request)) return@LaunchedEffect
                 val prefs = model.prefs
-                val fresh = model.volumes !== snapshot || feeds !== model.selectedChannels || p !== prefs
-                val all = if (fresh) Catalog.visible(model.volumes, prefs.hiddenVolumes, prefs.types) else originals
-                val targets = if (fresh) Favorites.resolve(prefs, model.apps, all, model.selectedChannels) else favorites
+                val history = request.origin != ShortcutOrigin.FAVORITES
+                val link = model.shortcut(request.id, request.origin)
+                val fresh = history || model.volumes !== snapshot || feeds !== model.selectedChannels || p !== prefs
+                val hidden = if (history && link != null) prefs.hiddenVolumes.filterNotTo(hashSetOf()) {
+                    sourceId(it) == link.source
+                } else prefs.hiddenVolumes
+                val all = if (fresh) Catalog.visible(model.volumes, hidden, prefs.types) else originals
+                val targets = when {
+                    history -> resolveRecent(listOfNotNull(link), all, model.selectedChannels)
+                    fresh -> Favorites.resolve(prefs, model.apps, all, model.selectedChannels)
+                    else -> favorites
+                }
                 val target = targets.firstOrNull { it.id == request.id && it.state == FavoriteState.READY }
                 val entry = target?.entry
                 val volume = target?.volume
                 when {
-                    target == null -> toast(R.string.action_unavailable)
+                    target == null -> toast(if (history) R.string.recent_unavailable else R.string.action_unavailable)
                     target.app != null -> if (!openApp(owner, target.app.id)) toast(R.string.unavailable)
-                    target.card != null -> if (!model.playCard(target.card)) toast(R.string.unavailable)
+                    target.card != null -> {
+                        if (!model.playCard(target.card)) toast(R.string.unavailable)
+                        else if (!history) model.record(link)
+                    }
                     entry == null || volume == null -> toast(R.string.action_unavailable)
-                    request.action == FavoriteAction.LOCATE || entry.kind == Kind.FOLDER -> {
-                        val folder = request.action != FavoriteAction.LOCATE
+                    request.action == FavoriteAction.LOCATE || entry.kind == Kind.FOLDER ||
+                        history && !volume.isPlaylist() -> {
+                        val folder = entry.kind == Kind.FOLDER && request.action != FavoriteAction.LOCATE
                         // A hidden folder may be entered via its shortcut for this visit only.
-                        keep = if (folder && prefs.hidden.isNotEmpty())
+                        keep = if ((folder || history) && (prefs.hidden.isNotEmpty() || volume in prefs.hiddenVolumes))
                             volume to (target.parents + entry.id).toSet() else null
-                        lookup.defer(request, FavoriteJumpRequest(volume, entry.id, target.parents, target.id, folder))
+                        lookup.defer(request, FavoriteJumpRequest(volume, entry.id, target.parents, target.id, folder, request.origin))
                     }
                     entry.kind == Kind.OTHER -> toast(R.string.other_detail)
                     else -> {
@@ -152,7 +185,7 @@ fun QuietHome(
                         // A hidden shortcut itself stays playable. Do not silently include
                         // unrelated hidden media in an audio/photo/live queue.
                         val playlist = siblings.takeIf { list -> list.any { it.id == entry.id } } ?: listOf(entry)
-                        queue(Item(volume, entry, target.parents, playlist), true, request.action == FavoriteAction.RESTART)
+                        queue(Item(volume, entry, target.parents, playlist), true, request.action == FavoriteAction.RESTART, history)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -166,11 +199,16 @@ fun QuietHome(
         LaunchedEffect(jump, navigator) {
             val next = jump ?: return@LaunchedEffect
             if (!lookup.consume(next)) return@LaunchedEffect
-            val opened = if (next.folder) navigator.jumpToFolder(next.volume, next.parents + next.entry, next.id)
-                else navigator.jumpToEntry(next.volume, next.parents, next.entry, next.id)
+            val opened = if (next.folder) navigator.jumpToFolder(next.volume, next.parents + next.entry, next.id, next.origin)
+                else navigator.jumpToEntry(next.volume, next.parents, next.entry, next.id, next.origin)
             if (!opened) {
                 keep = null
                 toast(R.string.action_locate_failed)
+            } else {
+                if (next.origin == ShortcutOrigin.MENU) menu = null
+                if (next.folder && next.origin == ShortcutOrigin.FAVORITES) {
+                    openedFolder = Item.keyOf(next.volume, next.entry) to next.volume
+                }
             }
         }
         LaunchedEffect(keep, jump, navigator) {
@@ -181,18 +219,21 @@ fun QuietHome(
             keep = null
         }
         fun activate(key: String) {
-            if (lookup.state.activeId?.let(::favoriteKey) != key) lookup.cancel()
+            val active = lookup.state.activeId
+            if (active == null || key != favoriteKey(active) && key != recentKey(active)) lookup.cancel()
             if (navigator.expandSection(key)) return
             navigator.choose(key)
             when {
-                key == ALL -> show(Menu.APPS)
-                key == SETTINGS -> show(Menu.SETTINGS)
+                key == SETTINGS -> show(Menu.QUICK)
                 key == NOTIFY -> if (!openNotifications(owner)) toast(R.string.no_panel)
                 key == PIN -> show(Menu.FAVORITES)
                 key == ACCESS -> onPermission()
                 key == "prev" -> model.playing?.previous?.invoke()
                 key == "play" -> model.playing?.toggle?.invoke()
                 key == "next" -> model.playing?.next?.invoke()
+                navigator.structure.recent(key) != null -> {
+                    navigator.structure.recent(key)?.let { playShortcut(it.id, source = ShortcutOrigin.RECENT) }
+                }
                 navigator.structure.favorite(key) != null -> {
                     navigator.structure.favorite(key)?.let { playShortcut(it.id) }
                 }
@@ -204,6 +245,8 @@ fun QuietHome(
                             ?.firstOrNull { it.key == shown.card.key }
                     }
                     if (card == null || !model.playCard(card)) toast(R.string.unavailable)
+                    else model.record(Favorites.card(tile.channel, card,
+                        model.selectedChannels.firstOrNull { it.key == tile.channel }?.title.orEmpty()))
                 }
                 key.startsWith("status:") -> {
                     val volume = key.removePrefix("status:")
@@ -216,7 +259,10 @@ fun QuietHome(
                 else -> navigator.structure.file(key)?.let { file ->
                     when {
                         file.status != null -> model.expandNetwork(file.entry, true)
-                        file.isFolder -> navigator.expand(file)
+                        file.isFolder -> {
+                            navigator.expand(file)
+                            openedFolder = if (!file.close && !file.expanded) file.key to file.volume else null
+                        }
                         file.entry.kind == Kind.OTHER -> toast(R.string.other_detail)
                         else -> queue(file)
                     }
@@ -231,7 +277,10 @@ fun QuietHome(
             if (panel != null) {
                 initial = panel.name
                 menu = if (direct && panel == Menu.FAVORITES) null else panel.parent
-            } else navigator.back { if (!isHome) exit() }
+            } else navigator.back(onRecentMenu = { id ->
+                initial = id
+                menu = Menu.RECENT
+            }) { if (!isHome) exit() }
         }
         BackHandler(enabled = player == null && actions == null) { back() }
 
@@ -250,7 +299,10 @@ fun QuietHome(
             if (browsing && navigator.current.value == key) {
                 if (held) {
                     lookup.cancel()
-                    actions = navigator.structure.actions(key, model.prefs, drives, channels)
+                    val recentItem = navigator.structure.recent(key)
+                    actions = if (recentItem != null) ItemActions(recentItem, model.recent.firstOrNull {
+                        it.id == recentItem.id
+                    }, inHistory = true) else navigator.structure.actions(key, model.prefs, drives, channels)
                 } else activate(key)
             }
         }
@@ -282,7 +334,7 @@ fun QuietHome(
                 Key.KEYCODE_DPAD_CENTER, Key.KEYCODE_ENTER, Key.KEYCODE_NUMPAD_ENTER, Key.KEYCODE_BUTTON_A -> {
                     if (event.repeatCount != 0 || event.isCanceled) return true
                     val file = navigator.structure.file(current)
-                    val supports = navigator.structure.favorite(current) != null ||
+                    val supports = navigator.structure.favorite(current) != null || navigator.structure.recent(current) != null ||
                         navigator.structure.program(current) != null || file != null && !file.close && file.status == null
                     if (supports) hold.begin(event, { onConfirm(current, false) }, { onConfirm(current, true) },
                         feedbackId = navigator.structure.favorite(current)?.id)
@@ -299,7 +351,7 @@ fun QuietHome(
                 }
                 Key.KEYCODE_MENU -> if (event.repeatCount == 0) {
                     lookup.cancel()
-                    show(Menu.SETTINGS)
+                    show(Menu.QUICK)
                 }
                 else -> return false
             }
@@ -323,7 +375,27 @@ fun QuietHome(
                     model.thumbnails, browsing, pressedId = lookupState.activeId ?: hold.pressedId)
             }
             if (actions == null) menu?.let { panel ->
-                MenuPanel(model, panel, wallpaper, initial, { target, focus ->
+                if (panel == Menu.RECENT) {
+                    fun openHistory(id: String) {
+                        initial = id
+                        playShortcut(id, source = ShortcutOrigin.MENU)
+                    }
+                    RecentPanel(recent, initial, p.rememberRecent, lookupState.loadingId != null,
+                        open = ::openHistory, back = ::back, focus = { id ->
+                            lookup.cancel()
+                            initial = id
+                        }, confirm = { event, option ->
+                            hold.begin(event, tap = { openHistory(option.id) }, hold = {
+                                lookup.cancel()
+                                val link = model.recent.firstOrNull { it.id == option.id }
+                                val item = recent.firstOrNull { it.id == option.id }
+                                if (item != null && link != null) {
+                                    initial = option.id
+                                    actions = ItemActions(item, link, inHistory = true)
+                                }
+                            })
+                        })
+                } else MenuPanel(model, panel, wallpaper, initial, { target, focus ->
                     menu = target
                     initial = focus
                 }, onPermission) { event, option ->
@@ -372,7 +444,8 @@ fun QuietHome(
     if (player != null) {
         PlayerScreen(player.items, player.startIndex, testingMuted,
             fromBeginning = player.fromBeginning,
-            onLiveChannel = { if (!fromFavorite) liveSelection = player.volume to it }) { model.player = null }
+            onLiveChannel = { if (!fromFavorite) liveSelection = player.volume to it },
+            onOpened = model::opened) { model.player = null }
     }
 }
 

@@ -85,7 +85,7 @@ internal fun ActionPanel(
                     selected = "info"
                     page = ActionPage.INFO
                 }
-                if (recorded) {
+                if (recorded && !target.inHistory) {
                     rows += Choice("start", t(R.string.action_restart), symbol = Icons.Rounded.Replay) {
                         action(FavoriteAction.RESTART)
                     }
@@ -140,7 +140,13 @@ internal fun ActionPanel(
                         }
                     }
                 }
-                if (!target.inFavorites && allowHide && (item.app != null || target.link != null)) {
+                if (target.inHistory) {
+                    rows += Choice("remove", t(R.string.recent_remove), symbol = Icons.Rounded.DeleteOutline) {
+                        model.removeRecent(target.id)
+                        toast(R.string.recent_removed)
+                        dismiss()
+                    }
+                } else if (!target.inFavorites && allowHide && (item.app != null || target.link != null)) {
                     rows += Choice("hide", t(R.string.action_hide), next = true, symbol = Icons.Rounded.VisibilityOff) {
                         selected = "hide"
                         page = ActionPage.HIDE

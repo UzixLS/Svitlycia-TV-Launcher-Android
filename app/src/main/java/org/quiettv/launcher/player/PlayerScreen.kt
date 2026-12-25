@@ -40,7 +40,8 @@ import org.quiettv.launcher.data.Kind
 @Composable
 fun PlayerScreen(
     queue: List<Entry>, startIndex: Int, muted: Boolean,
-    fromBeginning: Boolean = false, onLiveChannel: (String) -> Unit = {}, onExit: () -> Unit,
+    fromBeginning: Boolean = false, onLiveChannel: (String) -> Unit = {},
+    onOpened: (Entry) -> Unit = {}, onExit: () -> Unit,
 ) {
     val initial = queue.getOrNull(startIndex)
     if (initial == null) {
@@ -50,11 +51,13 @@ fun PlayerScreen(
 
     val latestExit by rememberUpdatedState(onExit)
     val latestChannel by rememberUpdatedState(onLiveChannel)
+    val latestOpened by rememberUpdatedState(onOpened)
     val context = LocalContext.current
     val playback = remember(queue, startIndex, muted, fromBeginning) {
         if (initial.kind == Kind.PHOTO) null
         else Playback(context, queue, startIndex, muted, fromBeginning) { latestExit() }.also { session ->
             session.onLiveChannel = { id -> latestChannel(id) }
+            session.onOpened = { entry -> latestOpened(entry) }
         }
     }
     val owner = LocalLifecycleOwner.current
@@ -78,7 +81,7 @@ fun PlayerScreen(
         val scale = minOf(constraints.maxWidth / 960f, constraints.maxHeight / 540f)
         val density = Density(scale.coerceAtLeast(0.5f), LocalDensity.current.fontScale.coerceIn(0.95f, 1.25f))
         CompositionLocalProvider(LocalDensity provides density) {
-            if (playback == null) PhotoViewer(queue, startIndex, onExit)
+            if (playback == null) PhotoViewer(queue, startIndex, onExit) { if (!muted) latestOpened(it) }
             else PlaybackViewer(playback, onExit)
         }
     }

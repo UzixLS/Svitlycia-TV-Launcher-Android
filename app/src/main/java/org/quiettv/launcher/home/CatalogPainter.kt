@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.vector.toPath
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.data.VolumeStatus
+import org.quiettv.launcher.favorites.FavoriteKind
+import org.quiettv.launcher.favorites.FavoriteState
 import kotlin.math.roundToInt
 
 /** One instance per theme, locale and type scale. All drawing runs on the UI thread. */
@@ -45,6 +47,7 @@ internal class CatalogPainter(
     private val bitmapBounds = RectF()
     private val pictureClip = Path()
     private val closeTitle = context.getString(R.string.close_folder)
+    private val unavailable = context.getString(R.string.favorite_unavailable)
     private val semibold = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false)
         else Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val listName = Face(35, semibold, Paint.Align.LEFT)
@@ -77,20 +80,26 @@ internal class CatalogPainter(
     private fun caption(
         item: CatalogTile, available: Float, tile: Boolean,
         name: Face = if (tile) tileName else listName,
-        threeLines: Boolean = item is Program,
+        threeLines: Boolean = item is Program || item is RecentTile && item.artwork is Program,
     ): Caption {
         val raw = when {
             item is Item && item.status != null -> context.getString(folderStatus(item, compact = tile))
             item is Item && item.close -> closeTitle
             else -> item.title
         }
-        val seconds = if (item is Item && item.status == null) item.entry.durationMs / 1000 else 0
+        val seconds = when {
+            item is Item && item.status == null -> item.entry.durationMs / 1000
+            item is RecentTile && !item.item.available -> -1L
+            item is RecentTile -> (item.item.entry?.durationMs ?: 0L) / 1000
+            else -> 0L
+        }
         val width = available.toInt().coerceAtLeast(1)
         val old = captions.get(item.key)
         if (old != null && old.width == width && old.name === name && old.threeLines == threeLines &&
             old.raw == raw && old.seconds == seconds) return old
 
         val time = when {
+            seconds == -1L -> unavailable
             seconds >= 3600 -> context.getString(R.string.hours_minutes, seconds / 3600, seconds / 60 % 60)
             seconds >= 60 -> context.getString(R.string.minutes, seconds / 60)
             seconds > 0 -> context.getString(R.string.seconds, seconds)
@@ -123,7 +132,8 @@ internal class CatalogPainter(
                 } else {
                     val tail = title.drop(cut).trimStart()
                     if (tail.isNotEmpty()) {
-                        val truncate = if (item is Program) TextUtils.TruncateAt.END else TextUtils.TruncateAt.START
+                        val truncate = if (item is Program || item is RecentTile && item.artwork is Program)
+                            TextUtils.TruncateAt.END else TextUtils.TruncateAt.START
                         second = TextUtils.ellipsize(tail, ink, limit.toFloat(), truncate).toString()
                     }
                 }
@@ -280,7 +290,8 @@ internal class CatalogPainter(
         val imageHeight = row.pictureHeight * dp
         val imageBottom = 21 * dp + imageHeight
         artwork(item, picture, center, imageBottom - imageHeight / 2, w - 42 * dp, imageHeight, 76 * dp, selected)
-        val label = caption(item, w - 44 * dp, true, coverName, item is Program && !row.compact)
+        val label = caption(item, w - 44 * dp, true, coverName,
+            !row.compact && (item is Program || item is RecentTile && item.artwork is Program))
         val lines = if (label.third != null) 3 else if (label.second != null) 2 else 1
         val duration = if (label.time.isEmpty()) 0f else coverTime.step
         val textHeight = coverName.step * lines + duration
@@ -319,14 +330,32 @@ internal class CatalogPainter(
     }
 
     private fun Canvas.icon(item: CatalogTile, x: Float, center: Float, size: Float, selected: Boolean) {
-        if (item is Program) {
-            val icon = item.source?.icon
-            if (icon == null || icon.isRecycled) {
-                glyph(Symbols.video, x, center, size, if (selected) p.focusText else p.accent)
-            } else {
+        if (item is Program || item is RecentTile) {
+            val recent = (item as? RecentTile)?.item
+            val program = item as? Program ?: (item as? RecentTile)?.artwork as? Program
+            val icon = program?.source?.icon ?: recent?.app?.icon
+            if (icon != null && !icon.isRecycled) {
                 bitmapBounds.set(x, center - size / 2, x + size, center + size / 2)
                 bitmapPaint.alpha = opacity
                 drawBitmap(icon, null, bitmapBounds, bitmapPaint)
+            } else {
+                val color = when {
+                    selected -> p.focusText
+                    recent?.available == false -> p.secondary
+                    recent?.kind == FavoriteKind.FOLDER || recent?.kind == FavoriteKind.IPTV_GROUP -> p.folder
+                    recent?.kind == FavoriteKind.AUDIO -> p.sound
+                    recent?.kind == FavoriteKind.PHOTO -> p.photo
+                    else -> p.accent
+                }
+                val symbol = if (recent == null) Symbols.video else Symbols.recent.getValue(recent.kind)
+                glyph(symbol, x, center, size, color)
+            }
+            if (recent != null && recent.state != FavoriteState.READY) {
+                val badge = if (recent.available) Symbols.cloud else Symbols.unlinked
+                val cx = x + size * .82f
+                val cy = center + size * .28f
+                drawCircle(cx, cy, size * .26f, fill.tinted(p.panel))
+                glyph(badge, cx - size * .20f, cy, size * .40f, p.text)
             }
             return
         }
@@ -370,6 +399,9 @@ internal class CatalogPainter(
         }
 
         val waiting = shape(Icons.Rounded.HourglassEmpty)
+        val recent = FavoriteKind.entries.associateWith { shape(it.icon()) }
+        val cloud = shape(Icons.Rounded.Cloud)
+        val unlinked = shape(Icons.Rounded.LinkOff)
         val refresh = shape(Icons.Rounded.Refresh)
         val close = shape(Icons.Rounded.SubdirectoryArrowLeft)
         val folder = shape(Icons.Rounded.Folder)

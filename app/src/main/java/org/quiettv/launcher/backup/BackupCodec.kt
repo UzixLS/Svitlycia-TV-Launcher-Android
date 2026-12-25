@@ -33,6 +33,7 @@ import org.quiettv.launcher.iptv.IptvPolicy
 import org.quiettv.launcher.network.NetworkOptions
 import org.quiettv.launcher.prefs.Backdrop
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
+import org.quiettv.launcher.prefs.RECENT_SECTION
 import org.quiettv.launcher.prefs.Mode
 import org.quiettv.launcher.prefs.Preferences
 import org.quiettv.launcher.prefs.MAX_SECTION_LIMIT
@@ -81,6 +82,11 @@ private const val IMAGE = "wallpaper.png"
 private const val BASE_VERSION = 1
 private const val LIMITS_VERSION = 2
 private const val LINKS_VERSION = 3
+private const val RECENT_VERSION = 4
+
+private val Preferences.usesRecentSettings: Boolean
+    get() = showRecent || !rememberRecent || RECENT_SECTION in sections.order ||
+        RECENT_SECTION in sections.views || RECENT_SECTION in sections.thumbnails || RECENT_SECTION in sections.limits
 private const val MAX_JSON = 4 * 1024 * 1024
 
 /** Blocking in-memory ZIP. Only a deliberately empty password selects unencrypted output. */
@@ -406,6 +412,7 @@ private fun json(data: BackupData): ByteArray {
             w.beginObject()
             // Write the earliest schema able to express the user's current settings.
             val version = when {
+                p.usesRecentSettings -> RECENT_VERSION
                 p.favoriteLinks.isNotEmpty() || p.hidden.isNotEmpty() || p.hiddenApps.isNotEmpty() -> LINKS_VERSION
                 p.sections.limits.isNotEmpty() -> LIMITS_VERSION
                 else -> BASE_VERSION
@@ -413,7 +420,11 @@ private fun json(data: BackupData): ByteArray {
             w.name("version").value(version.toLong())
             w.name("preferences").beginObject()
             strings("favorites", p.favorites)
-            if (version == LINKS_VERSION) {
+            if (version >= RECENT_VERSION) {
+                w.name("showRecent").value(p.showRecent)
+                w.name("rememberRecent").value(p.rememberRecent)
+            }
+            if (version >= LINKS_VERSION) {
                 w.name("links").beginObject()
                 links("favoriteLinks", p.favoriteLinks)
                 links("hidden", p.hidden)
@@ -518,7 +529,7 @@ private class SettingsReader(private val r: JsonReader) {
             read(name)
         }
         r.endObject()
-        if (optional != null) expected.remove(optional)
+        if (optional != null) expected.removeAll(optional.split(' ').toSet())
         require(expected.isEmpty())
     }
 
@@ -549,6 +560,8 @@ private class SettingsReader(private val r: JsonReader) {
     }
 
     private var hasLinks = false
+    private var hasShowRecent = false
+    private var hasRememberRecent = false
 
     private fun link(): FavoriteLink {
         var kind = FavoriteKind.APP
@@ -588,10 +601,18 @@ private class SettingsReader(private val r: JsonReader) {
 
     private fun preferences(): Preferences {
         var p = Preferences()
-        fields("favorites hiddenVolumes types grid remote mode backdrop language scale customRgb shortcuts sections channels links",
-            optional = "links") {
+        fields("favorites hiddenVolumes types grid remote mode backdrop language scale customRgb shortcuts sections channels links showRecent rememberRecent",
+            optional = "links showRecent rememberRecent") {
             p = when (it) {
                 "favorites" -> p.copy(favorites = strings(FAVORITES, COMPONENT).toList())
+                "showRecent" -> {
+                    hasShowRecent = true
+                    p.copy(showRecent = bool())
+                }
+                "rememberRecent" -> {
+                    hasRememberRecent = true
+                    p.copy(rememberRecent = bool())
+                }
                 "links" -> links(p)
                 "hiddenVolumes" -> p.copy(hiddenVolumes = strings(DISKS, USB_KEY))
                 "types" -> p.copy(types = strings(4, 16).mapTo(linkedSetOf(), Kind::valueOf))
@@ -682,7 +703,7 @@ private class SettingsReader(private val r: JsonReader) {
                 when (it) {
                     "version" -> {
                         version = integer()
-                        if (version !in BASE_VERSION..LINKS_VERSION) fail(BackupError.UNSUPPORTED)
+                        if (version !in BASE_VERSION..RECENT_VERSION) fail(BackupError.UNSUPPORTED)
                     }
                     "preferences" -> p = preferences()
                     "channelNames" -> names = map(CHANNELS, SECTION_KEY) { text(1027) }
@@ -691,8 +712,10 @@ private class SettingsReader(private val r: JsonReader) {
                 }
             }
             require(r.peek() == JsonToken.END_DOCUMENT)
-            require(hasLimits == (version >= LIMITS_VERSION) && hasLinks == (version == LINKS_VERSION))
+            require(hasLimits == (version >= LIMITS_VERSION) && hasLinks == (version >= LINKS_VERSION))
+            require(hasShowRecent == (version >= RECENT_VERSION) && hasRememberRecent == (version >= RECENT_VERSION))
             val data = BackupData(requireNotNull(p), networks, playlists, image, names)
+            require(version >= RECENT_VERSION || !data.preferences.usesRecentSettings)
             validate(data)
             success = true
             return data
@@ -756,7 +779,7 @@ private fun validChannel(id: String): Boolean {
 }
 
 private fun validSection(id: String): Boolean = when {
-    id == FAVORITES_SECTION -> true
+    id == FAVORITES_SECTION || id == RECENT_SECTION -> true
     id.startsWith("usb:") -> validDisk(id)
     id.startsWith("smb:") || id.startsWith("iptv:") -> profileId.matches(id.substringAfter(':'))
     id.startsWith("channel:") -> validChannel(id)

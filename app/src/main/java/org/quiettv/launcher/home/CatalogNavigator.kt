@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.VolumeStatus
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
+import org.quiettv.launcher.prefs.RECENT_SECTION
 import kotlin.math.roundToInt
 
 /** Position belongs only to the current launcher session. */
@@ -25,12 +26,20 @@ internal class HomeCursor {
     var selectedVolume: String? = null
     var afterRemoval: List<String> = emptyList()
     var favorite: FavoritePosition? = null
+    var recent: FavoritePosition? = null
     var returnTo: FavoriteJump? = null
 }
 
 internal data class FavoritePosition(val id: String, val index: Int)
 internal data class FavoriteJump(
     val origin: FavoritePosition, val expanded: Boolean, val section: String, val depth: Int,
+    val source: ShortcutOrigin = ShortcutOrigin.FAVORITES, val menu: MenuReturn? = null,
+)
+
+/** Only navigation keys and open paths, never a snapshot of the catalogue or a persistent location. */
+internal data class MenuReturn(
+    val selection: String, val paths: Map<String, List<String>>, val full: String?,
+    val offsets: Map<String, Int>,
 )
 
 /** Keep the publisher key across refreshes and the former index if the program went away. */
@@ -111,6 +120,13 @@ internal class CatalogNavigator(
             sections.favorites.size <= (sections.settings.limits[FAVORITES_SECTION] ?: Int.MAX_VALUE)) {
             cursor.fullSection = null
         }
+        cursor.recent?.let { position ->
+            val key = sections.recentAt(position.id, position.index)
+            if (key !in sections.nav && sections.revealTarget(moreKey(RECENT_SECTION)) != null) {
+                cursor.fullSection = RECENT_SECTION
+                return build(cursor.paths, RECENT_SECTION)
+            }
+        }
         val favorite = cursor.favorite ?: return sections
         val key = sections.favoriteAt(favorite.id, favorite.index)
         // A reordering operation can move the selected card beyond the preview.
@@ -169,6 +185,7 @@ internal class CatalogNavigator(
         if (cursor.followStart && cursor.paths.isEmpty()) return sections.start
         if (active in sections.nav) return active
         cursor.favorite?.let { return sections.favoriteAt(it.id, it.index) }
+        cursor.recent?.let { return sections.recentAt(it.id, it.index) }
         cursor.afterRemoval.firstOrNull { it in sections.nav }?.let { return it }
         val pending = cursor.pending ?: cursor.selectedVolume?.let { PendingFocus(it, null) } ?: return sections.start
         rememberedProgram(sections, pending.volume)?.let { return it }
@@ -209,11 +226,15 @@ internal class CatalogNavigator(
         cursor.favorite = if (row is SectionRow.Favorites) row.items.getOrNull(cell.col)?.let {
             FavoritePosition(it.id, row.offset + cell.col)
         } else null
-        cursor.followStart = key == sections.start && cursor.paths.isEmpty() && row !is SectionRow.Cards &&
+        cursor.recent = if (row is SectionRow.Recent) row.items.getOrNull(cell.col)?.let {
+            FavoritePosition(it.item.id, row.offset + cell.col)
+        } else null
+        cursor.followStart = cursor.recent == null && key == sections.start && cursor.paths.isEmpty() && row !is SectionRow.Cards &&
             cursor.favorite == null && cursor.returnTo == null
         cursor.selectedVolume = when (row) {
             is SectionRow.Message -> row.id.takeIf { it.isNotEmpty() }
             is SectionRow.Files -> row.id
+            is SectionRow.Recent -> RECENT_SECTION
             is SectionRow.Cards -> {
                 cursor.channelSelection[row.id] = ProgramPosition(key, row.offset + cell.col)
                 row.id
@@ -298,13 +319,30 @@ internal class CatalogNavigator(
         present(0)
     }
 
-    fun back(exit: () -> Unit) {
+    fun back(onRecentMenu: (String) -> Unit = {}, exit: () -> Unit) {
         val target = structure.back(current.value)
         val jump = cursor.returnTo
         if (jump != null && (target !is BackTarget.Collapse || target.folder.depth < jump.depth)) {
             cursor.returnTo = null
-            val next = structure.favoriteAt(jump.origin.id, jump.origin.index)
-            focusFavoriteKey(next, jump.expanded, cursor.paths - jump.section, returning = true)
+            val saved = jump.menu
+            if (saved != null) {
+                rebuild(saved.paths, saved.full)
+                cursor.offsets = saved.offsets
+                val key = saved.selection.takeIf { it in layout.sections.nav } ?: layout.sections.start
+                set(key)
+                reveal(key, shortcut = true)
+                onRecentMenu(jump.origin.id)
+            } else if (jump.source == ShortcutOrigin.RECENT) {
+                val key = structure.recentAt(jump.origin.id, jump.origin.index)
+                val expanded = jump.expanded || key !in structure.nav
+                rebuild(cursor.paths - jump.section, RECENT_SECTION.takeIf { expanded })
+                val next = key.takeIf { it in layout.sections.nav } ?: layout.sections.start
+                set(next)
+                reveal(next, shortcut = true)
+            } else {
+                val next = structure.favoriteAt(jump.origin.id, jump.origin.index)
+                focusFavoriteKey(next, jump.expanded, cursor.paths - jump.section, returning = true)
+            }
             return
         }
         val full = cursor.fullSection
@@ -374,18 +412,27 @@ internal class CatalogNavigator(
     }
 
     /** A folder shortcut goes inside. "Show in folder" selects the original itself. */
-    fun jumpToFolder(volume: String, path: List<String>, favoriteId: String): Boolean {
+    fun jumpToFolder(
+        volume: String, path: List<String>, favoriteId: String, source: ShortcutOrigin = ShortcutOrigin.FAVORITES,
+    ): Boolean {
         val entry = path.lastOrNull() ?: return false
-        return jump(volume, path, entry, favoriteId, open = true)
+        return jump(volume, path, entry, favoriteId, open = true, source)
     }
 
-    fun jumpToEntry(volume: String, parents: List<String>, entry: String, favoriteId: String): Boolean =
-        jump(volume, parents, entry, favoriteId, open = false)
+    fun jumpToEntry(
+        volume: String, parents: List<String>, entry: String, favoriteId: String,
+        source: ShortcutOrigin = ShortcutOrigin.FAVORITES,
+    ): Boolean = jump(volume, parents, entry, favoriteId, open = false, source)
 
     private fun jump(
         volume: String, path: List<String>, entry: String, favoriteId: String, open: Boolean,
+        source: ShortcutOrigin,
     ): Boolean {
-        val index = structure.favorites.indexOfFirst { it.id == favoriteId }
+        val index = when (source) {
+            ShortcutOrigin.FAVORITES -> structure.favorites.indexOfFirst { it.id == favoriteId }
+            ShortcutOrigin.RECENT -> structure.recent.indexOfFirst { it.id == favoriteId }
+            ShortcutOrigin.MENU -> 0 // This item need not be visible on Home.
+        }
         if (index < 0) return false
         val channel = volume.startsWith("channel:")
         if (channel && (open || path.isNotEmpty())) return false
@@ -410,10 +457,13 @@ internal class CatalogNavigator(
                 geometry.childTarget(candidate, key, original.firstChildFileKey(), first ?: key, viewport)
         } else key
         if (destination !in candidate.sections.nav) return false
+        val menu = if (source == ShortcutOrigin.MENU)
+            MenuReturn(cursor.selected, cursor.paths, cursor.fullSection, cursor.offsets) else null
+        val originSection = if (source == ShortcutOrigin.RECENT) RECENT_SECTION else FAVORITES_SECTION
         cursor.returnTo = FavoriteJump(FavoritePosition(favoriteId, index),
-            cursor.fullSection == FAVORITES_SECTION, volume, path.size)
+            cursor.fullSection == originSection, volume, path.size, source, menu)
         rebuild(paths, full, candidate)
-        offset(FAVORITES_SECTION, 0)
+        if (menu == null) offset(originSection, 0)
         set(destination)
         reveal(destination, shortcut = true)
         // The resolver already refreshed the selected share path. Do not fetch it twice.

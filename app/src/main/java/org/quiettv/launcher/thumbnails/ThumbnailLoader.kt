@@ -12,6 +12,7 @@ import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.home.CatalogTile
 import org.quiettv.launcher.home.Item
 import org.quiettv.launcher.home.Program
+import org.quiettv.launcher.home.RecentTile
 
 /** UI thread owns both lists and the bounded cache. The worker never touches the canvas. */
 internal class ThumbnailLoader(context: Context, private val scope: CoroutineScope) {
@@ -22,34 +23,25 @@ internal class ThumbnailLoader(context: Context, private val scope: CoroutineSco
     private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
-    private var wanted: Map<String, String> = emptyMap()
+    private val window = ThumbnailWindow(cache::get)
     var revision by mutableIntStateOf(0)
         private set
 
-    fun peek(tile: CatalogTile): Bitmap? = wanted[tile.key]?.let { cache.get(it) }
+    fun peek(tile: CatalogTile, poster: Boolean): Bitmap? = window.peek(tile, poster)
 
     fun clear() {
         show(emptyList())
         misses.evictAll()
         cache.evictAll()
+        revision++
     }
 
     /** The caller supplies only visible cells from enabled sections in focus order. */
     fun show(visible: List<CatalogTile>, posters: Set<String> = emptySet()) {
-        val next = buildMap {
-            for (tile in visible) {
-                val key = requestKey(tile, tile.key in posters) ?: continue
-                put(tile.key, key)
-            }
-        }
-        val allowed = next.values.toSet()
-        for (key in jobs.keys.filterNot { it in allowed }) jobs.remove(key)?.cancel()
-        if (next != wanted) {
-            wanted = next
-            revision++
-        }
+        window.show(visible, posters)
+        for (key in jobs.keys.filterNot(window::allows)) jobs.remove(key)?.cancel()
         for (tile in visible) {
-            val key = next[tile.key] ?: continue
+            val key = window.activeKey(tile) ?: continue
             if (cache.get(key) != null || key in jobs) continue
             if (SystemClock.elapsedRealtime() < (misses.get(key) ?: 0L)) continue
             val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -70,7 +62,7 @@ internal class ThumbnailLoader(context: Context, private val scope: CoroutineSco
                         }
                     }
                     ensureActive()
-                    if (key !in wanted.values) return@launch
+                    if (!window.allows(key)) return@launch
                     if (bitmap == null) {
                         misses.put(key, SystemClock.elapsedRealtime() + 30_000L)
                     } else {
@@ -87,7 +79,39 @@ internal class ThumbnailLoader(context: Context, private val scope: CoroutineSco
     }
 }
 
+/** An overlay or a paused Activity revokes work, not the right to draw a cache hit.
+ * The active map is only a fast path for the exact tile and artwork variant.
+ * After a pause it holds no entries or directory references. Never perform I/O in peek. */
+internal class ThumbnailWindow<T : Any>(private val cached: (String) -> T?) {
+    private class Request(val tile: CatalogTile, val poster: Boolean, val key: String)
+    private var active: Map<String, Request> = emptyMap()
+    private var allowed: Set<String> = emptySet()
+
+    fun show(visible: List<CatalogTile>, posters: Set<String> = emptySet()) {
+        active = buildMap {
+            for (tile in visible) {
+                val poster = tile.key in posters
+                val key = requestKey(tile, poster) ?: continue
+                put(tile.key, Request(tile, poster, key))
+            }
+        }
+        allowed = active.values.mapTo(hashSetOf()) { it.key }
+    }
+
+    fun allows(key: String) = key in allowed
+
+    fun activeKey(tile: CatalogTile) = active[tile.key]?.takeIf { it.tile === tile }?.key
+
+    fun peek(tile: CatalogTile, poster: Boolean): T? {
+        val fast = active[tile.key]
+        val key = if (fast != null && fast.tile === tile && fast.poster == poster) fast.key
+            else requestKey(tile, poster) ?: return null
+        return cached(key)
+    }
+}
+
 internal fun requestKey(tile: CatalogTile, poster: Boolean): String? = when (tile) {
+    is RecentTile -> tile.artwork?.let { requestKey(it, poster) }
     is Program -> tile.card.imageKey.takeIf { it.isNotEmpty() }?.let { "app:$poster:$it" }
     is Item -> {
         val entry = tile.entry

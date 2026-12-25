@@ -22,6 +22,7 @@ import org.quiettv.launcher.data.notificationAccess
 import org.quiettv.launcher.iptv.*
 import org.quiettv.launcher.network.NetworkStore
 import org.quiettv.launcher.prefs.*
+import org.quiettv.launcher.recent.discardRecent
 
 /** A confirmed import consumes exactly the bytes inspected earlier. Never read a
  * provider again after review, including when a user swaps the document or drive. */
@@ -202,6 +203,7 @@ internal class BackupManager(
 
     private suspend fun discard(slot: String) {
         require(ProfileSlots.inactive(app) == slot)
+        discardRecent(app, slot)
         PreferenceStore(app, slot).discard()
         NetworkStore(app, slot).discard()
         IptvStore(app, slot = slot).discard()

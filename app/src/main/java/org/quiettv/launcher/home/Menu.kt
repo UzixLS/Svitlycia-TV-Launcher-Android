@@ -14,7 +14,9 @@ import org.quiettv.launcher.data.*
 import org.quiettv.launcher.prefs.*
 
 enum class Menu(val title: Int, val parent: Menu? = null) {
-    APPS(R.string.apps), SETTINGS(R.string.settings), FAVORITES(R.string.edit_favorites, SETTINGS),
+    QUICK(R.string.quick_menu),
+    APPS(R.string.apps, QUICK), RECENT(R.string.recent, QUICK), SETTINGS(R.string.launcher_settings, QUICK),
+    FAVORITES(R.string.edit_favorites, SETTINGS),
     THEME(R.string.theme, SETTINGS), SIZE(R.string.text_size, SETTINGS), BACKGROUND(R.string.background, SETTINGS),
     LANGUAGE(R.string.language, SETTINGS), MEDIA(R.string.media, SETTINGS), DRIVES(R.string.drives, MEDIA),
     SUBTITLE_FOLDERS(R.string.subtitle_folders, MEDIA),
@@ -101,6 +103,15 @@ fun MenuPanel(
             add(Choice(id.toString(), t(id), t(if (value) R.string.enabled else R.string.disabled), apply = change))
         }
         when (menu) {
+            Menu.QUICK -> {
+                link(Menu.APPS)
+                link(Menu.RECENT)
+                link(Menu.SETTINGS)
+                add(Choice("android", t(R.string.system_settings), next = true) {
+                    if (!openSystemSettings(owner)) fail()
+                })
+            }
+            Menu.RECENT -> Unit // Rendered separately so Back can restore a history entry by ID.
             Menu.SETTINGS -> {
                 link(Menu.FAVORITES)
                 link(Menu.SECTIONS)
@@ -116,9 +127,6 @@ fun MenuPanel(
                 link(Menu.SHORTCUTS)
                 link(Menu.SESSIONS)
                 link(Menu.BACKUP)
-                add(Choice("android", t(R.string.system_settings), next = true) {
-                    if (!openSystemSettings(owner)) fail()
-                })
                 link(Menu.ABOUT)
             }
             Menu.THEME -> Mode.entries.forEach { mode ->

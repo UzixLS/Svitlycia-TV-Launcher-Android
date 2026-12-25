@@ -26,6 +26,7 @@ internal class ThumbnailWorker(private val context: Context) {
     private val extraction = Semaphore(1)
 
     suspend fun load(tile: CatalogTile, poster: Boolean): Bitmap? = when (tile) {
+        is RecentTile -> tile.artwork?.let { load(it, poster) }
         is Program -> channels.read(tile.card, poster)?.let {
             currentCoroutineContext().ensureActive()
             decodeThumbnail(it)

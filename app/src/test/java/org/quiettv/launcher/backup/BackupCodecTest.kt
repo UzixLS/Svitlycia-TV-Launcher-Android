@@ -29,6 +29,7 @@ import org.quiettv.launcher.network.NetworkOptions
 import org.quiettv.launcher.prefs.Backdrop
 import org.quiettv.launcher.prefs.Mode
 import org.quiettv.launcher.prefs.Preferences
+import org.quiettv.launcher.prefs.RECENT_SECTION
 import org.quiettv.launcher.prefs.SectionSettings
 import org.quiettv.launcher.prefs.SectionView
 
@@ -250,6 +251,46 @@ class BackupCodecTest {
         }
     }
 
+    @Test fun recentSettingsTravelWithoutIntroducingAHistoryField() {
+        val settings = SectionSettings(
+            order = listOf(RECENT_SECTION, "favorites", disk),
+            views = mapOf(RECENT_SECTION to SectionView.COMPACT),
+            limits = mapOf(RECENT_SECTION to 7),
+            thumbnails = setOf(RECENT_SECTION),
+        )
+        val p = Preferences(showRecent = true, rememberRecent = false, sections = settings)
+        val raw = text(p).decodeToString()
+        assertTrue(raw.contains("\"version\": 4"))
+        assertTrue(raw.contains("\"showRecent\": true"))
+        assertTrue(raw.contains("\"rememberRecent\": false"))
+        for (secret in listOf(open, password)) {
+            BackupCodec.decode(BackupCodec.encode(BackupData(p), secret), secret).use { decoded ->
+                val mapped = mapProfile(decoded, emptyMap(), emptySet(), setOf(disk), 0)
+                assertEquals(p, mapped.preferences)
+            }
+        }
+        for (item in listOf(
+            Preferences(showRecent = true), Preferences(rememberRecent = false),
+            Preferences(sections = SectionSettings(order = settings.order)),
+            Preferences(sections = SectionSettings(views = settings.views)),
+            Preferences(sections = SectionSettings(thumbnails = settings.thumbnails)),
+            Preferences(sections = SectionSettings(limits = settings.limits)),
+        )) assertTrue(text(item).decodeToString().contains("\"version\": 4"))
+        val flags = "\"showRecent\": true,"
+        for (tampered in listOf(
+            raw.replaceFirst("\"version\": 4", "\"version\": 3"),
+            raw.replaceFirst(flags, ""),
+            raw.replaceFirst("\"rememberRecent\": false", "\"rememberRecent\": 0"),
+            raw.replaceFirst(flags, "$flags \"history\": [],"),
+            raw.replaceFirst(flags, "$flags $flags"),
+            raw.replaceFirst("\"version\": 4", "\"version\": 3").replaceFirst(flags, "")
+                .replaceFirst("\"rememberRecent\": false,", ""),
+        )) {
+            assertNotEquals(raw, tampered)
+            failure(BackupError.INVALID) { BackupCodec.decode(standard("settings.json" to tampered.toByteArray()), open) }
+        }
+    }
+
     @Test fun mixedLinksAndHiddenOriginalsUseVersionThreeWithoutPathsOrLaunchUris() {
         val film = Entry("Private folder/Movie.mkv", "Movie", Kind.VIDEO, size = 7)
         val drive = Volume(disk, "USB", VolumeStatus.READY, listOf(film))
@@ -309,7 +350,8 @@ class BackupCodecTest {
             require(before in source)
             return standard("settings.json" to source.replaceFirst(before, after).toByteArray())
         }
-        failure(BackupError.UNSUPPORTED) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 4"), open) }
+        failure(BackupError.UNSUPPORTED) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 5"), open) }
+        failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 4"), open) }
         failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 3"), open) }
         failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 2"), open) }
         for (broken in listOf(

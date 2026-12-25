@@ -35,6 +35,8 @@ data class Preferences(
     val favoriteLinks: Map<String, FavoriteLink> = emptyMap(),
     val hidden: Map<String, FavoriteLink> = emptyMap(),
     val hiddenApps: Map<String, String> = emptyMap(),
+    val showRecent: Boolean = false,
+    val rememberRecent: Boolean = true,
 ) {
     override fun toString() = "Preferences"
     val backgroundColor: Long?
@@ -125,6 +127,8 @@ class PreferenceStore(context: Context, private val slot: String? = null) {
         return Preferences(
             favorites = ordered,
             favoriteLinks = savedLinks.filterKeys { it in used },
+            showRecent = data.getBoolean("showRecent", false),
+            rememberRecent = data.getBoolean("rememberRecent", true),
             hidden = links("hiddenLinks"),
             hiddenApps = data.getStringSet("hiddenApps", emptySet()).orEmpty().mapNotNull { item ->
                 val id = item.substringBefore(':')
@@ -167,6 +171,8 @@ class PreferenceStore(context: Context, private val slot: String? = null) {
     private fun android.content.SharedPreferences.Editor.applyProfile(p: Preferences) {
         putString("favorites", JSONArray(p.favorites).toString())
         putStringSet("favoriteLinks", encode(p.favoriteLinks))
+        putBoolean("showRecent", p.showRecent)
+        putBoolean("rememberRecent", p.rememberRecent)
         putStringSet("hidden", p.hiddenVolumes)
         putStringSet("hiddenLinks", encode(p.hidden))
         putStringSet("hiddenApps", p.hiddenApps.mapTo(linkedSetOf()) { (id, name) -> "$id:$name" })

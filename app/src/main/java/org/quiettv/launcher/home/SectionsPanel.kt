@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import org.quiettv.launcher.R
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
+import org.quiettv.launcher.prefs.RECENT_SECTION
 import org.quiettv.launcher.prefs.MAX_SECTION_LIMIT
 import org.quiettv.launcher.prefs.SectionView
 
@@ -19,12 +20,13 @@ internal fun SectionsPanel(model: HomeModel) {
         .associateBy { it.id }
     // A selected channel remains configurable while the publisher has no programs.
     val channels = model.selectedChannels.associateBy { it.key }
-    val sections = sources.keys.toList() + channels.keys
+    val sections = sources.keys.toList() + channels.keys + RECENT_SECTION
     val ordered = p.sections.ordered(sections)
     var focused by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<String?>(null) }
 
     fun title(id: String): String {
+        if (id == RECENT_SECTION) return context.getString(R.string.recent)
         channels[id]?.let { return it.title }
         val volume = sources[id] ?: return context.getString(R.string.favorites)
         if (id.startsWith("iptv:")) return context.getString(R.string.iptv_section, volume.title)
@@ -46,17 +48,20 @@ internal fun SectionsPanel(model: HomeModel) {
     }
 
     val id = editing?.takeIf { it in ordered }
+    var clear by remember(id) { mutableStateOf(false) }
     var adjustLimit by remember(id) { mutableStateOf(false) }
     var returnToLimit by remember(id) { mutableStateOf(false) }
     LaunchedEffect(editing, ordered) { if (editing != null && id == null) editing = null }
     BackHandler(enabled = id != null) {
-        if (adjustLimit) adjustLimit = false else editing = null
+        if (clear) clear = false else if (adjustLimit) adjustLimit = false else editing = null
     }
     if (id == null) {
         val rows = ordered.mapIndexed { index, section ->
             val mode = p.sections.view(section, p.grid)
             Choice(
-                section, "${index + 1}. ${title(section)}", name(mode), next = true,
+                section, "${index + 1}. ${title(section)}",
+                if (section == RECENT_SECTION && !p.showRecent) context.getString(R.string.disabled) else name(mode),
+                next = true,
                 move = { delta -> move(section, delta) },
             ) {
                 focused = section
@@ -64,6 +69,16 @@ internal fun SectionsPanel(model: HomeModel) {
             }
         }
         Options(context.getString(R.string.sections), rows, context.getString(R.string.sections_help), focused)
+    } else if (clear) {
+        key("confirmClear") {
+            Options(context.getString(R.string.recent_confirm), listOf(
+                Choice("cancel", context.getString(R.string.action_cancel)) { clear = false },
+                Choice("erase", context.getString(R.string.recent_clear)) {
+                    model.clearRecent()
+                    clear = false
+                },
+            ), context.getString(R.string.recent_clear_hint), "cancel")
+        }
     } else if (adjustLimit) {
         val saved = p.sections.limits[id]
         var amount by remember(id) { mutableIntStateOf(saved ?: 6) }
@@ -89,6 +104,15 @@ internal fun SectionsPanel(model: HomeModel) {
     } else {
         val mode = p.sections.view(id, p.grid)
         val rows = buildList {
+            if (id == RECENT_SECTION) {
+                fun status(value: Boolean) = context.getString(if (value) R.string.enabled else R.string.disabled)
+                add(Choice("show", context.getString(R.string.recent_show), status(p.showRecent),
+                    symbol = Icons.Rounded.Home) { model.update(p.copy(showRecent = !p.showRecent)) })
+                add(Choice("track", context.getString(R.string.recent_track), status(p.rememberRecent),
+                    symbol = Icons.Rounded.History) { model.update(p.copy(rememberRecent = !p.rememberRecent)) })
+                if (model.recent.isNotEmpty()) add(Choice("clear", context.getString(R.string.recent_clear),
+                    next = true, symbol = Icons.Rounded.DeleteOutline) { clear = true })
+            }
             SectionView.entries.forEach { view ->
                 val symbol = when (view) {
                     SectionView.LIST -> Icons.AutoMirrored.Rounded.ViewList
@@ -123,10 +147,13 @@ internal fun SectionsPanel(model: HomeModel) {
                 symbol = Icons.Rounded.KeyboardArrowDown) { move(id, 1); editing = null })
         }
         val hint = when {
+            id == RECENT_SECTION -> context.getString(R.string.recent_privacy)
             id.startsWith("iptv:") -> context.getString(R.string.iptv_logo_hint)
             id in channels -> context.getString(R.string.channel_thumbnails_hint)
             else -> ""
         }
-        Options(title(id), rows, hint, if (returnToLimit) "limit" else mode.name)
+        key(id) {
+            Options(title(id), rows, hint, if (returnToLimit) "limit" else if (id == RECENT_SECTION) "show" else mode.name)
+        }
     }
 }
