@@ -126,7 +126,7 @@ internal class CatalogNavigator(
         val sections = layout.sections
         val key = resolveSelection(sections)
         val cell = sections.nav.locate(key)
-        val origin = if (cell == null) 0 else layout.centeredOrigin(cell.row, viewport)
+        val origin = if (cell == null) 0 else layout.centeredOrigin(cell.row, viewport, cursor.returnTo?.section)
         cursor.offsets = buildMap {
             for ((id, row) in sections.strips) {
                 val selected = if (row === sections.row(key)) cell else
@@ -272,11 +272,13 @@ internal class CatalogNavigator(
         layout = prepared ?: CatalogLayout(build(paths, full), geometry)
     }
 
-    private fun present(origin: Int, anchor: String? = null, animate: Boolean = true) {
+    private fun present(
+        origin: Int, anchor: String? = null, animate: Boolean = true, shortcutDirection: Int = 0,
+    ) {
         if (layout == frame.layout && origin == frame.origin && viewport == frame.viewport &&
             cursor.offsets == frame.offsets) return
         frame = CatalogFrame(layout, origin, viewport, frame.takeIf { animate }, anchor,
-            cursor.offsets, selected = cursor.selected, fromSelected = beforeMove)
+            cursor.offsets, selected = cursor.selected, fromSelected = beforeMove, shortcutDirection = shortcutDirection)
         cursor.lastFrame = frame
     }
 
@@ -302,7 +304,7 @@ internal class CatalogNavigator(
         if (jump != null && (target !is BackTarget.Collapse || target.folder.depth < jump.depth)) {
             cursor.returnTo = null
             val next = structure.favoriteAt(jump.origin.id, jump.origin.index)
-            focusFavoriteKey(next, jump.expanded, cursor.paths - jump.section)
+            focusFavoriteKey(next, jump.expanded, cursor.paths - jump.section, returning = true)
             return
         }
         val full = cursor.fullSection
@@ -357,7 +359,9 @@ internal class CatalogNavigator(
         return focusFavoriteKey(favoriteKey(id), cursor.fullSection == FAVORITES_SECTION, paths)
     }
 
-    private fun focusFavoriteKey(key: String, expanded: Boolean, paths: Map<String, List<String>>): Boolean {
+    private fun focusFavoriteKey(
+        key: String, expanded: Boolean, paths: Map<String, List<String>>, returning: Boolean = false,
+    ): Boolean {
         val favorites = layout.sections
         val limit = favorites.settings.limits[FAVORITES_SECTION]
         val beyond = limit != null && favorites.favorites.size > limit &&
@@ -365,7 +369,7 @@ internal class CatalogNavigator(
         rebuild(paths, FAVORITES_SECTION.takeIf { beyond })
         if (key !in layout.sections.nav) return false
         set(key)
-        reveal(key)
+        reveal(key, shortcut = returning)
         return true
     }
 
@@ -411,7 +415,7 @@ internal class CatalogNavigator(
         rebuild(paths, full, candidate)
         offset(FAVORITES_SECTION, 0)
         set(destination)
-        reveal(destination)
+        reveal(destination, shortcut = true)
         // The resolver already refreshed the selected share path. Do not fetch it twice.
         if (open && original != null && volume.isNetworkSection() && original.entry.status == VolumeStatus.SCANNING) {
             folderChanged(original.entry, true)
@@ -528,11 +532,30 @@ internal class CatalogNavigator(
         reveal(key, restoring = true)
     }
 
-    private fun reveal(key: String, restoring: Boolean = false, anchor: String? = null) {
+    private fun reveal(
+        key: String, restoring: Boolean = false, anchor: String? = null, shortcut: Boolean = false,
+    ) {
         val cell = layout.sections.nav.locate(key) ?: return
         val row = layout.sections.rows[cell.row]
         if (row.strip != null) offset(row.strip, row.centeredOffset(cell.col))
+        val origin = layout.centeredOrigin(cell.row, viewport, cursor.returnTo?.section)
+        if (shortcut) {
+            // Do not fly over intervening sections. Compare rows within one
+            // snapshot: opening a path may also collapse a limited favorites row.
+            val old = frame.layout
+            val from = beforeMove
+            val source = from?.let(old::locate)
+            val target = old.locate(key)
+            val currentSource = from?.let(layout::locate)
+            val direction = when {
+                source != null && target != null -> target.row.compareTo(source.row)
+                currentSource != null -> cell.row.compareTo(currentSource.row)
+                else -> origin.compareTo(frame.origin)
+            }
+            present(origin, animate = false, shortcutDirection = direction)
+            return
+        }
         val changed = if (frame.layout !== layout) key else null
-        present(layout.centeredOrigin(cell.row, viewport), anchor ?: changed, animate = !restoring)
+        present(origin, anchor ?: changed, animate = !restoring)
     }
 }

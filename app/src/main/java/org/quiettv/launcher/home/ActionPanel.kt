@@ -16,26 +16,10 @@ import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.player.PlaybackHistory
 import org.quiettv.launcher.prefs.Preferences
 
-internal enum class FavoriteAction { OPEN, LOCATE, RESTART }
-
-internal class FavoriteRequest(val id: String, val action: FavoriteAction)
-
-internal class FavoriteJumpRequest(
-    val volume: String, val entry: String, val parents: List<String>, val id: String, val folder: Boolean,
-)
-
 internal fun Volume.visibleSiblings(parents: List<String>): List<Entry> {
     var files = entries
     for (id in parents) files = files.firstOrNull { it.id == id }?.children ?: return emptyList()
     return files
-}
-
-@Composable
-internal fun LoadingFavorite(cancel: () -> Unit) {
-    val context = LocalContext.current
-    Options(context.getString(R.string.action_resolving), listOf(
-        Choice("cancel", context.getString(R.string.action_cancel), apply = cancel),
-    ), "", "cancel")
 }
 
 private enum class ActionPage { MENU, INFO, MOVE, HIDE }

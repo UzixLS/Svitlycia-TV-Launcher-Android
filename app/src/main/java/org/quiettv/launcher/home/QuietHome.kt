@@ -16,6 +16,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import org.quiettv.launcher.favorites.*
@@ -40,13 +41,15 @@ fun QuietHome(
     var initial by remember { mutableStateOf<String?>(null) }
     var direct by remember { mutableStateOf(false) }
     val cursor = remember { HomeCursor() }
-    val hold = rememberHoldOk()
+    var lookupState by remember { mutableStateOf(FavoriteLookup.State()) }
+    val lookup = remember { FavoriteLookup { lookupState = it } }
+    val hold = rememberHoldOk { lookup.cancel() }
     var actions by remember { mutableStateOf<ItemActions?>(null) }
-    var pending by remember { mutableStateOf<FavoriteRequest?>(null) }
+    val pending = lookupState.pending
+    val jump = lookupState.jump
     var keep by remember { mutableStateOf<Pair<String, Set<String>>?>(null) }
     var fromFavorite by remember { mutableStateOf(false) }
-    var preparing by remember { mutableStateOf(false) }
-    val browsing = player == null && menu == null && actions == null && !preparing
+    val browsing = player == null && menu == null && actions == null
     var liveSelection by remember { mutableStateOf<Pair<String, String>?>(null) }
     fun toast(id: Int) = Toast.makeText(owner, context.getString(id), Toast.LENGTH_SHORT).show()
 
@@ -101,22 +104,27 @@ fun QuietHome(
             model.player = file.queue().copy(fromBeginning = restart)
         }
         fun playShortcut(id: String, action: FavoriteAction = FavoriteAction.OPEN) {
-            pending = FavoriteRequest(id, action)
+            lookup.start(FavoriteRequest(id, action))
         }
-        var jump by remember { mutableStateOf<FavoriteJumpRequest?>(null) }
+        // Feedback and the lookup are independent. Never wait for the hint to appear or finish.
         LaunchedEffect(pending) {
             val request = pending ?: return@LaunchedEffect
+            if (model.prefs.favoriteLinks[request.id]?.source?.isNetworkSection() == true) {
+                delay(450)
+                lookup.slow(request)
+            }
+        }
+        LaunchedEffect(pending) {
+            val request = pending ?: return@LaunchedEffect
+            if (!lookup.active(request)) return@LaunchedEffect
+            val remote = model.prefs.favoriteLinks[request.id]?.source?.isNetworkSection() == true
             try {
-                // A suspended network lookup is cancellable with Back. Never create a player
-                // until the current link can be resolved again from the published tree.
-                if (model.prefs.favoriteLinks[request.id]?.source?.isNetworkSection() == true) {
-                    preparing = true
-                    if (!model.revealFavorite(request.id)) {
-                        toast(R.string.action_unavailable)
-                        return@LaunchedEffect
-                    }
+                if (remote && !model.revealFavorite(request.id)) {
+                    if (lookup.consume(request)) toast(R.string.action_network_failed)
+                    return@LaunchedEffect
                 }
-                if (pending !== request) return@LaunchedEffect
+                // A cancelled or superseded read must not change focus, show errors or start media.
+                if (!lookup.active(request)) return@LaunchedEffect
                 val prefs = model.prefs
                 val fresh = model.volumes !== snapshot || feeds !== model.selectedChannels || p !== prefs
                 val all = if (fresh) Catalog.visible(model.volumes, prefs.hiddenVolumes, prefs.types) else originals
@@ -134,7 +142,7 @@ fun QuietHome(
                         // A hidden folder may be entered via its shortcut for this visit only.
                         keep = if (folder && prefs.hidden.isNotEmpty())
                             volume to (target.parents + entry.id).toSet() else null
-                        jump = FavoriteJumpRequest(volume, entry.id, target.parents, target.id, folder)
+                        lookup.defer(request, FavoriteJumpRequest(volume, entry.id, target.parents, target.id, folder))
                     }
                     entry.kind == Kind.OTHER -> toast(R.string.other_detail)
                     else -> {
@@ -150,23 +158,20 @@ fun QuietHome(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                toast(R.string.action_unavailable)
+                if (lookup.consume(request)) toast(if (remote) R.string.action_network_failed else R.string.action_unavailable)
             } finally {
-                if (pending === request) {
-                    preparing = false
-                    pending = null
-                }
+                lookup.consume(request)
             }
         }
         LaunchedEffect(jump, navigator) {
             val next = jump ?: return@LaunchedEffect
+            if (!lookup.consume(next)) return@LaunchedEffect
             val opened = if (next.folder) navigator.jumpToFolder(next.volume, next.parents + next.entry, next.id)
                 else navigator.jumpToEntry(next.volume, next.parents, next.entry, next.id)
             if (!opened) {
                 keep = null
                 toast(R.string.action_locate_failed)
             }
-            jump = null
         }
         LaunchedEffect(keep, jump, navigator) {
             val shown = keep ?: return@LaunchedEffect
@@ -176,6 +181,7 @@ fun QuietHome(
             keep = null
         }
         fun activate(key: String) {
+            if (lookup.state.activeId?.let(::favoriteKey) != key) lookup.cancel()
             if (navigator.expandSection(key)) return
             navigator.choose(key)
             when {
@@ -220,11 +226,7 @@ fun QuietHome(
 
         fun back() {
             hold.cancel()
-            if (pending != null) {
-                pending = null
-                preparing = false
-                return
-            }
+            if (lookup.cancel()) return
             val panel = menu
             if (panel != null) {
                 initial = panel.name
@@ -238,9 +240,7 @@ fun QuietHome(
                 hold.cancel()
                 menu = null
                 actions = null
-                pending = null
-                preparing = false
-                jump = null
+                lookup.cancel()
                 keep = null
                 navigator.top()
             }
@@ -248,8 +248,10 @@ fun QuietHome(
         LaunchedEffect(browsing) { if (browsing) menuFocus.requestFocus() }
         val onConfirm by rememberUpdatedState<(String, Boolean) -> Unit> { key, held ->
             if (browsing && navigator.current.value == key) {
-                if (held) actions = navigator.structure.actions(key, model.prefs, drives, channels)
-                else activate(key)
+                if (held) {
+                    lookup.cancel()
+                    actions = navigator.structure.actions(key, model.prefs, drives, channels)
+                } else activate(key)
             }
         }
 
@@ -269,6 +271,7 @@ fun QuietHome(
             val shortcut = p.shortcuts[code]
             if (shortcut != null && supportedShortcut(code) && event.hasNoModifiers()) {
                 if (event.action == Key.ACTION_DOWN && event.repeatCount == 0 && !event.isCanceled) {
+                    lookup.cancel()
                     if (!openApp(owner, shortcut)) toast(R.string.unavailable)
                 }
                 return true
@@ -281,17 +284,23 @@ fun QuietHome(
                     val file = navigator.structure.file(current)
                     val supports = navigator.structure.favorite(current) != null ||
                         navigator.structure.program(current) != null || file != null && !file.close && file.status == null
-                    if (supports) hold.begin(event, { onConfirm(current, false) }, { onConfirm(current, true) })
+                    if (supports) hold.begin(event, { onConfirm(current, false) }, { onConfirm(current, true) },
+                        feedbackId = navigator.structure.favorite(current)?.id)
                     else activate(current)
                 }
                 Key.KEYCODE_DPAD_RIGHT, Key.KEYCODE_DPAD_LEFT, Key.KEYCODE_DPAD_DOWN, Key.KEYCODE_DPAD_UP -> {
+                    lookup.cancel()
                     navigator.arrow(dx, dy, event.repeatCount, event.eventTime, event.downTime)
                 }
                 Key.KEYCODE_PAGE_UP, Key.KEYCODE_PAGE_DOWN, Key.KEYCODE_CHANNEL_UP, Key.KEYCODE_CHANNEL_DOWN -> {
+                    lookup.cancel()
                     val sign = if (code == Key.KEYCODE_CHANNEL_UP || code == Key.KEYCODE_PAGE_UP) -1 else 1
                     navigator.move(0, sign * navigator.pageSize)
                 }
-                Key.KEYCODE_MENU -> if (event.repeatCount == 0) show(Menu.SETTINGS)
+                Key.KEYCODE_MENU -> if (event.repeatCount == 0) {
+                    lookup.cancel()
+                    show(Menu.SETTINGS)
+                }
                 else -> return false
             }
             return true
@@ -309,11 +318,10 @@ fun QuietHome(
                     .focusable(enabled = browsing),
             ) {
                 val selected = navigator.current
-                Header(highlight(SectionRow.Header, selected), pick)
+                Header(highlight(SectionRow.Header, selected), pick, loading = lookupState.loadingId != null)
                 CatalogViewport(navigator, access, pick, Modifier.fillMaxWidth().weight(1f),
-                    model.thumbnails, browsing)
+                    model.thumbnails, browsing, pressedId = lookupState.activeId ?: hold.pressedId)
             }
-            if (preparing) LoadingFavorite { pending = null; preparing = false }
             if (actions == null) menu?.let { panel ->
                 MenuPanel(model, panel, wallpaper, initial, { target, focus ->
                     menu = target

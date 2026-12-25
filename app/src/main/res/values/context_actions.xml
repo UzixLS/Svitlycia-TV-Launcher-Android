@@ -21,7 +21,8 @@
     <string name="action_hint">Hold OK to open the item menu.</string>
     <string name="favorite_unavailable">Unavailable</string>
     <string name="action_unavailable">Item unavailable. Check the source.</string>
-    <string name="action_resolving">Opening network folder…</string>
+    <string name="action_resolving">Loading… · Back to cancel</string>
+    <string name="action_network_failed">Network folder unavailable. Press OK to try again.</string>
     <string name="action_failed">Could not change the list</string>
     <string name="action_application">App</string>
     <string name="action_card">App card</string>

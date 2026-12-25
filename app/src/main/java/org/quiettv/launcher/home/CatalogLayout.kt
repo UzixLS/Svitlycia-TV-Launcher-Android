@@ -50,7 +50,7 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
     internal fun locate(key: String) = sections.nav.locate(key) ?: headings[key]?.let { Cell(it, 0) }
     val contentHeight get() = edges.last()
 
-    fun centeredOrigin(row: Int, viewport: Int): Int {
+    fun centeredOrigin(row: Int, viewport: Int, shortcutSection: String? = null): Int {
         if (row == 0) return 0
         val section = sections.rows[row]
         val inset = if (section is SectionRow.Favorites) {
@@ -61,7 +61,14 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
         val target = top(row) + (height(row) + inset) / 2 - center
         val maxScroll = (contentHeight + geometry.margin - viewport).coerceAtLeast(0)
         // Keep the entire cell visible even when the viewport is unusually small.
-        val lower = (edges[row + 1] - viewport).coerceAtLeast(0)
+        // While visiting a shortcut, keep the preceding section's tail (especially
+        // a detached "Show more" button) above the viewport if there is room.
+        // Ordinary scrolling, the bottom bound and the selected cell keep priority.
+        val sectionStart = if (shortcutSection != null && section.sectionId == shortcutSection) {
+            val heading = headings["drive:$shortcutSection"] ?: headings["heading:$shortcutSection"]
+            heading?.let(::top) ?: 0
+        } else 0
+        val lower = (edges[row + 1] - viewport).coerceAtLeast(sectionStart)
         return target.coerceIn(lower, maxOf(lower, top(row))).coerceIn(0, maxScroll)
     }
 
@@ -112,16 +119,19 @@ internal class CatalogFrame(
     previous: CatalogFrame? = null, val anchor: String? = null,
     val offsets: Map<String, Int> = emptyMap(),
     val selected: String? = null, fromSelected: String? = null,
+    shortcutDirection: Int = 0,
 ) {
+    val shortcutTransition = previous == null && shortcutDirection != 0
     // Measure from the input event, not the next recomposition. Repeated keys
     // may replace a window before its LaunchedEffect gets a second frame.
     val startedAtNanos = System.nanoTime()
     val duration = when {
+        shortcutTransition -> 110
         anchor != null -> 260
         previous != null && previous.fraction < 1f -> 88
         else -> 122
     }
-    var fraction by mutableFloatStateOf(if (previous == null) 1f else 0f)
+    var fraction by mutableFloatStateOf(if (previous == null && !shortcutTransition) 1f else 0f)
     val cells: List<Travel>
     val chrome: List<Travel>
     val files: List<Travel>
@@ -129,7 +139,13 @@ internal class CatalogFrame(
     init {
         val visible = layout.visible(origin, viewport, offsets)
         cells = if (previous == null) {
-            visible.map { Travel(it, it.column, it.y, it.column, it.y) }
+            // A shortcut changes the whole window. Only destination cells
+            // participate, moving together by the same small distance.
+            val shift = 7f * layout.geometry.density * shortcutDirection.coerceIn(-1, 1)
+            // The one-row overscan is for continuous scrolling only. Sliding it in
+            // here would briefly expose text from the previous section at the edge.
+            val window = if (shortcutTransition) visible.filter { it.y < viewport && it.y + it.height > 0 } else visible
+            window.map { Travel(it, it.column, it.y + shift, it.column, it.y) }
         } else {
             val t = previous.fraction
             // Exclude the opposite representation when a user changes a view setting.

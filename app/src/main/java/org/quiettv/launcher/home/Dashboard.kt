@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.quiettv.launcher.R
@@ -29,7 +30,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun Header(active: String, onPick: (String) -> Unit) {
+fun Header(active: String, onPick: (String) -> Unit, loading: Boolean = false) {
     val p = palette
     Row(Modifier.fillMaxWidth().height(146.dp), verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(58.dp)) {
@@ -44,7 +45,18 @@ fun Header(active: String, onPick: (String) -> Unit) {
             }, p.accent)
         }
         Spacer(Modifier.width(14.dp))
-        Label(stringResource(R.string.app_name), 42, Modifier.weight(1f), strong = true)
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Label(stringResource(R.string.app_name), 42, strong = true)
+            if (loading) {
+                val fade = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(Unit) { fade.animateTo(1f, androidx.compose.animation.core.tween(180)) }
+                Label(stringResource(R.string.action_resolving), 27,
+                    Modifier.weight(1f).padding(horizontal = 24.dp)
+                        .graphicsLayer { alpha = fade.value }
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = p.accent, lines = 2)
+            }
+        }
         Tool(Icons.Outlined.GridView, stringResource(R.string.apps), active == ALL) { onPick(ALL) }
         Spacer(Modifier.width(18.dp))
         Tool(Icons.Outlined.NotificationsNone, stringResource(R.string.notifications), active == NOTIFY) { onPick(NOTIFY) }
@@ -78,7 +90,7 @@ private fun Clock() {
 fun DashboardRow(
     row: SectionRow, active: String, access: Access,
     onPick: (String) -> Unit, indicator: String = "", detail: String = "",
-    sections: Sections? = null,
+    sections: Sections? = null, pressedId: String? = null,
 ) {
     val p = palette
     when (row) {
@@ -118,7 +130,7 @@ fun DashboardRow(
             ) {
                 row.keys.forEachIndexed { index, key ->
                     FavoriteCard(row, index, active == key, onPick,
-                        Modifier.weight(1f).graphicsLayer { alpha = sections?.opacity(key, active) ?: 1f })
+                        Modifier.weight(1f).graphicsLayer { alpha = sections?.opacity(key, active) ?: 1f }, pressedId)
                 }
             }
         }
@@ -246,10 +258,15 @@ private fun FavoriteSymbol(item: FavoriteItem, size: Int, focused: Boolean) {
 @Composable
 internal fun FavoriteCard(
     row: SectionRow.Favorites, index: Int, selected: Boolean,
-    onPick: (String) -> Unit, modifier: Modifier,
+    onPick: (String) -> Unit, modifier: Modifier, pressedId: String? = null,
 ) {
     val p = palette
     val item = row.items.getOrNull(index)
+    // A transform inside the original hit area leaves the grid and adjacent labels in place.
+    val face = if (pressedId != null && item?.id == pressedId) modifier.graphicsLayer {
+        scaleX = .975f
+        scaleY = .975f
+    } else modifier
     val list = row.view == SectionView.LIST
     val compact = row.view == SectionView.COMPACT && row.items.isNotEmpty()
     val scale = LocalDensity.current.fontScale
@@ -271,7 +288,7 @@ internal fun FavoriteCard(
     val secondary = if (selected) p.focusText else p.secondary
     if (compact && item != null) {
         Column(
-            modifier.height(size.dp).target(selected, { onPick(key) }, 24, p.card, p.line, accessible)
+            face.height(size.dp).target(selected, { onPick(key) }, 24, p.card, p.line, accessible)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -291,7 +308,7 @@ internal fun FavoriteCard(
         else -> Color(0xFFF3E7CE)
     }
     Row(
-        modifier.height(size.dp)
+        face.height(size.dp)
             .target(selected, { onPick(key) }, if (list) 20 else 32, fill, p.line, accessible)
             .drawBehind {
                 if (!list) for (i in 0..4) {

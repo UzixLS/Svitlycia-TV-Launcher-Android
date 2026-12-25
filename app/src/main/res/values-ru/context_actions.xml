@@ -21,7 +21,8 @@
     <string name="action_hint">Удерживайте OK, чтобы открыть меню элемента.</string>
     <string name="favorite_unavailable">Недоступно</string>
     <string name="action_unavailable">Элемент недоступен. Проверьте источник.</string>
-    <string name="action_resolving">Открываем сетевую папку…</string>
+    <string name="action_resolving">Загрузка… · Назад — отменить</string>
+    <string name="action_network_failed">Сетевая папка недоступна. Нажмите ОК, чтобы повторить.</string>
     <string name="action_failed">Не удалось изменить список</string>
     <string name="action_application">Приложение</string>
     <string name="action_card">Карточка приложения</string>

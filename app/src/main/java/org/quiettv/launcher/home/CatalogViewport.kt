@@ -64,7 +64,7 @@ private fun android.graphics.Canvas.excludeFront(
 @Composable
 internal fun CatalogViewport(
     navigator: CatalogNavigator, access: Access, onPick: (String) -> Unit, modifier: Modifier,
-    thumbnails: ThumbnailLoader, visible: Boolean,
+    thumbnails: ThumbnailLoader, visible: Boolean, pressedId: String? = null,
 ) {
     val context = LocalContext.current
     val p = palette
@@ -112,7 +112,7 @@ internal fun CatalogViewport(
         if (frame.fraction < 1f) {
             // Directory enumeration and building the navigation index can
             // consume more than a frame. Never charge that time to the reveal.
-            val began = if (frame.anchor != null) withFrameNanos { it } else frame.startedAtNanos
+            val began = if (frame.anchor != null || frame.shortcutTransition) withFrameNanos { it } else frame.startedAtNanos
             while (frame.fraction < 1f) {
                 withFrameNanos { now ->
                     val t = ((now - began) / (frame.duration * 1_000_000f)).coerceIn(0f, 1f)
@@ -252,7 +252,7 @@ internal fun CatalogViewport(
                     } else if (row is SectionRow.Favorites && card >= 0) {
                         FavoriteCard(row, card, selection.value == motion.cell.key, onPick,
                             Modifier.fillMaxWidth().padding(horizontal = 10.dp)
-                                .graphicsLayer { alpha = frame.layout.sections.opacity(motion.cell.key, selection.value) })
+                                .graphicsLayer { alpha = frame.layout.sections.opacity(motion.cell.key, selection.value) }, pressedId)
                     } else {
                         val id = if (row is SectionRow.Heading) row.id else row.strip
                         val strip = id?.let { frame.layout.sections.strips[it] }
@@ -285,7 +285,7 @@ internal fun CatalogViewport(
                             else -> ""
                         }
                         DashboardRow(row, highlight(row, selection), access, onPick, indicator, detail,
-                            frame.layout.sections)
+                            frame.layout.sections, pressedId)
                     }
                 }
             }
