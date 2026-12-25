@@ -3,7 +3,9 @@ package org.quiettv.launcher.home
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +20,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -33,18 +36,44 @@ class Choice(
     val app: TvApp? = null,
     val next: Boolean = false,
     val move: ((Int) -> Unit)? = null,
+    val adjust: ((Int, Int) -> Unit)? = null,
+    val swatch: Long? = null,
+    val symbol: ImageVector? = null,
     val apply: () -> Unit,
 )
 
+/** A large read-only snapshot can create visible rows lazily, using their indices as stable keys. */
+internal class IndexedChoices(
+    override val size: Int,
+    private val choice: (Int, String) -> Choice,
+) : AbstractList<Choice>() {
+    override fun get(index: Int): Choice = choice(index, index.toString())
+
+    fun position(id: String): Int? = id.toIntOrNull()?.takeIf { it in indices }
+}
+
 @Composable
-fun Options(title: String, options: List<Choice>, help: String, initial: String?) {
-    val ids = options.map { it.id }
-    val start = initial?.takeIf { it in ids }
-        ?: options.singleOrNull { it.tick == true }?.takeIf { it.app == null && it.move == null }?.id
-        ?: ids.firstOrNull()
+fun Options(
+    title: String, options: List<Choice>, help: String, initial: String?,
+    preview: (@Composable () -> Unit)? = null,
+) {
+    val indexed = options as? IndexedChoices
+    val positions: Map<String, Int> = remember(options) {
+        if (indexed != null) emptyMap() else buildMap {
+            options.forEachIndexed { index, item -> put(item.id, index) }
+        }
+    }
+    fun position(id: String): Int? = indexed?.position(id) ?: positions[id]
+    val start = remember(positions, options.size, initial) {
+        initial?.takeIf { position(it) != null }
+            ?: if (indexed != null) indexed.firstOrNull()?.id else {
+                options.singleOrNull { it.tick == true }?.takeIf { it.app == null && it.move == null }?.id
+                    ?: options.firstOrNull()?.id
+            }
+    }
     var selected by remember { mutableStateOf(start) }
-    val current = selected?.takeIf { it in ids } ?: start
-    val index = ids.indexOf(current).coerceAtLeast(0)
+    val current = selected?.takeIf { position(it) != null } ?: start
+    val index = current?.let(::position) ?: 0
     val requester = remember { FocusRequester() }
     val list = rememberLazyListState(index)
     val density = LocalDensity.current
@@ -54,7 +83,7 @@ fun Options(title: String, options: List<Choice>, help: String, initial: String?
     val page = (viewport / pixels).coerceAtLeast(1)
 
     LaunchedEffect(Unit) { requester.requestFocus() }
-    LaunchedEffect(ids, current, page, viewport) {
+    LaunchedEffect(positions, current, page, viewport) {
         if (current == null) return@LaunchedEffect
         if (selected != current) selected = current
         if (viewport == 0) return@LaunchedEffect
@@ -69,18 +98,20 @@ fun Options(title: String, options: List<Choice>, help: String, initial: String?
 
     fun handle(key: KeyEvent): Boolean {
         val down = key.action == KeyEvent.ACTION_DOWN
-        val at = ids.indexOf(selected).takeIf { it >= 0 } ?: index
+        val at = selected?.let(::position) ?: index
         val item = options.getOrNull(at)
         fun step(amount: Int) {
-            if (down && ids.isNotEmpty()) selected = ids[(at + amount).coerceIn(ids.indices)]
+            if (down && options.isNotEmpty()) selected = options[(at + amount).coerceIn(options.indices)].id
         }
         when (key.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> step(-1)
             KeyEvent.KEYCODE_DPAD_DOWN -> step(1)
             KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> step(-page)
             KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> step(page)
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (down) item?.move?.invoke(-1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) item?.move?.invoke(1)
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) {
+                val direction = if (key.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                item?.adjust?.invoke(direction, key.repeatCount) ?: item?.move?.invoke(direction)
+            }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BUTTON_A -> if (down && key.repeatCount == 0) item?.apply?.invoke()
             else -> return false
@@ -95,6 +126,9 @@ fun Options(title: String, options: List<Choice>, help: String, initial: String?
                 while (true) awaitPointerEvent().changes.forEach { it.consume() }
             }
         })
+        if (preview != null) {
+            Box(Modifier.align(Alignment.CenterStart).width(680.dp).fillMaxHeight()) { preview() }
+        }
         Column(
             Modifier.width(1240.dp).height(1080.dp).background(palette.panel)
                 .focusRequester(requester).onPreviewKeyEvent { handle(it.nativeKeyEvent) }
@@ -122,6 +156,15 @@ fun Options(title: String, options: List<Choice>, help: String, initial: String?
                     ) {
                         if (item.app != null) {
                             Image(item.app.icon.asImageBitmap(), null, Modifier.size(66.dp))
+                            Spacer(Modifier.width(24.dp))
+                        }
+                        item.swatch?.let {
+                            Box(Modifier.size(48.dp).background(Color(it), CircleShape)
+                                .border(2.dp, tint.copy(alpha = .65f), CircleShape))
+                            Spacer(Modifier.width(24.dp))
+                        }
+                        item.symbol?.let {
+                            Glyph(it, 48, if (active) tint else palette.accent)
                             Spacer(Modifier.width(24.dp))
                         }
                         Label(item.title, 34, Modifier.weight(1f), color = tint, strong = active)

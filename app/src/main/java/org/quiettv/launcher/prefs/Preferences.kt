@@ -5,9 +5,13 @@ import androidx.core.content.edit
 import org.json.JSONArray
 import org.quiettv.launcher.data.Kind
 
+private const val DEFAULT_RGB = 0x346CB0
+
+internal fun opaqueRgb(rgb: Int): Long = 0xFF000000L or (rgb.toLong() and 0xFFFFFFL)
+
 enum class Mode { SYSTEM, LIGHT, DARK }
 enum class Backdrop(val rgb: Long?) {
-    DEFAULT(null), BLUE(0xFF0D2841), GREEN(0xFF0D342E), GRAPHITE(0xFF24262A), SAND(0xFFE9DCC6), PHOTO(null)
+    DEFAULT(null), BLUE(0xFF0D2841), GREEN(0xFF0D342E), GRAPHITE(0xFF24262A), SAND(0xFFE9DCC6), PHOTO(null), CUSTOM(null)
 }
 
 data class Preferences(
@@ -21,7 +25,12 @@ data class Preferences(
     val language: String = "",
     val scale: Int = 0,
     val photoToken: Long = 0,
+    val customRgb: Int = DEFAULT_RGB,
+    val shortcuts: Map<Int, String> = emptyMap(),
 ) {
+    val backgroundColor: Long?
+        get() = if (backdrop == Backdrop.CUSTOM) opaqueRgb(customRgb) else backdrop.rgb
+
     val fontScale get() = listOf(1f, 1.15f, 1.30f)[scale.coerceIn(0, 2)]
 
     fun reorder(id: String, delta: Int): Preferences {
@@ -40,6 +49,12 @@ data class Preferences(
 class PreferenceStore(context: Context) {
     private val data = context.getSharedPreferences("preferences", Context.MODE_PRIVATE)
 
+    fun shortcutMap(): Map<Int, String> = data.getStringSet("shortcuts", emptySet()).orEmpty().mapNotNull { item ->
+            val code = item.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
+            val component = item.substringAfter(':', "")
+            if (component.isBlank()) null else code to component
+        }.toMap()
+
     fun read() = Preferences(
         favorites = runCatching {
             val a = JSONArray(data.getString("favorites", "[]"))
@@ -56,6 +71,8 @@ class PreferenceStore(context: Context) {
         language = data.getString("language", "").orEmpty(),
         scale = data.getInt("scale", 0).coerceIn(0, 2),
         photoToken = data.getLong("photoToken", 0),
+        shortcuts = shortcutMap(),
+        customRgb = data.getInt("customRgb", DEFAULT_RGB) and 0xFFFFFF,
     )
 
     fun save(p: Preferences) {
@@ -70,6 +87,8 @@ class PreferenceStore(context: Context) {
             putString("language", p.language)
             putInt("scale", p.scale)
             putLong("photoToken", p.photoToken)
+            putStringSet("shortcuts", p.shortcuts.mapTo(mutableSetOf()) { (code, app) -> "$code:$app" })
+            putInt("customRgb", p.customRgb and 0xFFFFFF)
         }
     }
 }

@@ -1,0 +1,15 @@
+<resources>
+    <string name="shortcuts">Quick launch buttons</string>
+    <string name="shortcut_add">Assign a button</string>
+    <string name="shortcut_help">Shortcuts work on the home screen. Choose an assignment to change or remove it.</string>
+    <string name="shortcut_capture">Press a shortcut button</string>
+    <string name="shortcut_capture_help">Press a dedicated app button. Navigation, volume and system buttons cannot be assigned. Some remotes reserve app buttons for the system.</string>
+    <string name="shortcut_cancel">Cancel</string>
+    <string name="shortcut_pick">Choose an app to open with this button.</string>
+    <string name="shortcut_missing">App unavailable</string>
+    <string name="shortcut_remove">Remove assignment</string>
+    <string name="shortcut_button">Button %1$d · code %2$d</string>
+    <string name="shortcut_video">Video %1$d · code %2$d</string>
+    <string name="shortcut_featured">Featured %1$d · code %2$d</string>
+    <string name="shortcut_demo">Demo %1$d · code %2$d</string>
+</resources>

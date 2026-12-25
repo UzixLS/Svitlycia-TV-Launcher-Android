@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import androidx.core.net.toUri
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
@@ -53,7 +54,7 @@ class UsbSource(context: Context) : CatalogSource {
             send(initial)
             if (disks.isEmpty() || !access) return@collectLatest
 
-            indexEvents().collect { immediate ->
+            indexEvents(disks.mapNotNull { it.indexName }.toSet()).collect { immediate ->
                 // Coalesce scanner batches without starving updates on large drives.
                 if (!immediate) delay(450)
                 val result = disks.map { disk -> readVolume(disk, showOther) }
@@ -120,10 +121,17 @@ class UsbSource(context: Context) : CatalogSource {
         addDataScheme("file")
     }
 
-    private fun indexEvents(): Flow<Boolean> = callbackFlow {
+    private fun indexEvents(names: Set<String>): Flow<Boolean> = callbackFlow {
         val observer = object : ContentObserver(null) {
             override fun onChange(selfChange: Boolean) {
                 trySend(false)
+            }
+
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                // Ignore internal storage artwork and downloads. Legacy providers publish
+                // changes against a combined external collection or send no URI at all.
+                val source = uri?.pathSegments?.firstOrNull()
+                if (source == null || source == "external" || source in names) trySend(false)
             }
         }
         val registered = try {

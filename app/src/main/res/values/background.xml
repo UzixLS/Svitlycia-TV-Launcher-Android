@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_custom">Custom color</string>
+    <string name="background_red">Red</string>
+    <string name="background_green">Green</string>
+    <string name="background_blue">Blue</string>
+    <string name="background_done">Done</string>
+    <string name="background_cancel">Cancel</string>
+    <string name="background_rgb_help">↑ ↓  Choose a channel.  ← →  Adjust the value.\nHold an arrow to change it faster.</string>
+    <string name="background_preview">Preview</string>
+    <string name="background_contrast">The background is adjusted for text contrast. The swatch shows your original color.</string>
+    <string name="background_reset">Use theme background</string>
+    <string name="background_system">System file picker</string>
+    <string name="background_saving">Saving background…</string>
+    <string name="background_save_failed">Could not save this background</string>
+    <string name="background_albums">Picture folders</string>
+    <string name="background_root">Drive root</string>
+    <string name="background_allow">Allow access to photos</string>
+    <string name="background_access_help">To browse folders, allow access to photos. You can also use the system picker for a single file.</string>
+    <string name="background_empty">No pictures available. Check the drive or photo access.</string>
+    <string name="background_error">Could not read the folder. Check the drive or photo access.</string>
+    <string name="background_loading">Loading pictures…</string>
+    <string name="background_retry">Try again</string>
+    <string name="background_browse_hint">OK opens a preview. Use P+ and P− to change pages.</string>
+    <string name="background_apply">Apply</string>
+</resources>

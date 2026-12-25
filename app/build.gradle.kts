@@ -22,9 +22,17 @@ android {
         applicationId = "org.quiettv.launcher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         buildConfigField("boolean", "SILENT_DEVICE_TEST", "false")
+    }
+
+    // Same local signing identity as debug upgrades, without the runtime debugger overhead.
+    // Release signing is a separate decision for distributors.
+    buildTypes.create("local") {
+        initWith(buildTypes.getByName("release"))
+        signingConfig = signingConfigs.getByName("debug")
+        matchingFallbacks += "release"
     }
 
     // Never let an incoming intent alter playback volume or history in an ordinary build.

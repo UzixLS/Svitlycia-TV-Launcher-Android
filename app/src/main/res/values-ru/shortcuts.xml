@@ -1,0 +1,15 @@
+<resources>
+    <string name="shortcuts">Кнопки быстрого запуска</string>
+    <string name="shortcut_add">Назначить кнопку</string>
+    <string name="shortcut_help">Кнопки работают на главном экране. Выберите назначение в списке, чтобы изменить или убрать его.</string>
+    <string name="shortcut_capture">Нажмите кнопку на пульте</string>
+    <string name="shortcut_capture_help">Нажмите отдельную кнопку запуска приложения. Стрелки, громкость и системные кнопки изменить нельзя. Некоторые кнопки пульта может перехватывать система.</string>
+    <string name="shortcut_cancel">Отмена</string>
+    <string name="shortcut_pick">Выберите приложение, которое будет открываться этой кнопкой.</string>
+    <string name="shortcut_missing">Приложение недоступно</string>
+    <string name="shortcut_remove">Убрать назначение</string>
+    <string name="shortcut_button">Кнопка %1$d · код %2$d</string>
+    <string name="shortcut_video">Видео %1$d · код %2$d</string>
+    <string name="shortcut_featured">Быстрый запуск %1$d · код %2$d</string>
+    <string name="shortcut_demo">Демо %1$d · код %2$d</string>
+</resources>

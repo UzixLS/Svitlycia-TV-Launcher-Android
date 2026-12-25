@@ -27,13 +27,22 @@ class Wallpaper(context: Context) {
     private val app = context.applicationContext
     private val cache get() = AtomicFile(File(app.noBackupFilesDir, "wallpaper.png"))
 
-    suspend fun set(uri: Uri): Boolean = access(false) {
+    suspend fun set(uri: Uri): Boolean {
+        val image = preview(uri) ?: return false
+        return try {
+            savePreview(image)
+        } finally {
+            image.recycle()
+        }
+    }
+
+    /** Preview is in memory only. Neither browsing nor cancellation touches the saved copy. */
+    internal suspend fun preview(uri: Uri): Bitmap? = access(null) {
         if (uri.scheme != "content" ||
             (uri.authority != MediaStore.AUTHORITY && !DocumentsContract.isDocumentUri(app, uri))
-        ) return@access false
+        ) return@access null
 
-        val image = if (Build.VERSION.SDK_INT >= 28) {
-            // ImageDecoder applies the EXIF transformation before reporting the target size.
+        if (Build.VERSION.SDK_INT >= 28) {
             val source = ImageDecoder.createSource(app.contentResolver, uri)
             ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 val (width, height) = wallpaperSize(info.size.width, info.size.height)
@@ -43,30 +52,34 @@ class Wallpaper(context: Context) {
         } else {
             decodeLegacy(uri)
         }
+    }
+
+    /** Commit exactly what the user saw, even if the original disappeared or was replaced. */
+    internal suspend fun savePreview(image: Bitmap): Boolean = access(false) {
+        currentCoroutineContext().ensureActive()
+        require(image.width <= 1920 && image.height <= 1080)
+        val file = cache
+        val out = file.startWrite()
         try {
+            check(image.compress(Bitmap.CompressFormat.PNG, 100, out))
             currentCoroutineContext().ensureActive()
-            require(image.width <= 1920 && image.height <= 1080)
-            val file = cache
-            val out = file.startWrite()
-            try {
-                check(image.compress(Bitmap.CompressFormat.PNG, 100, out))
-                currentCoroutineContext().ensureActive()
-                file.finishWrite(out)
-            } catch (failure: Throwable) {
-                file.failWrite(out)
-                throw failure
-            }
-            true
-        } finally {
-            image.recycle()
+            file.finishWrite(out)
+        } catch (failure: Throwable) {
+            file.failWrite(out)
+            throw failure
         }
+        true
     }
 
     suspend fun read(): Bitmap? = access(null) {
         cache.openRead().use { BitmapFactory.decodeStream(it) }
     }
 
-    suspend fun remove() = access(Unit) { cache.delete() }
+    suspend fun remove(): Boolean = access(false) {
+        val file = cache
+        file.delete()
+        !file.baseFile.exists()
+    }
 
     private fun decodeLegacy(uri: Uri): Bitmap {
         fun stream() = app.contentResolver.openInputStream(uri) ?: throw IOException("Missing image")

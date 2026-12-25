@@ -41,4 +41,5 @@ data class NowPlaying(
     val previous: (() -> Unit)?,
     val toggle: (() -> Unit)?,
     val next: (() -> Unit)?,
+    val source: android.media.session.MediaSession.Token? = null,
 )

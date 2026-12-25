@@ -1,0 +1,6 @@
+<resources>
+    <string name="global_shortcuts">В других приложениях</string>
+    <string name="shortcut_service">Кнопки QuietTV</string>
+    <string name="global_explanation">Включить можно в разделе «Специальные возможности» → «Кнопки QuietTV». Android передаёт службе события клавиш. Служба запускает приложения только назначенными кнопками. Она не читает экран и не сохраняет нажатия. На главном экране служба не нужна.</string>
+    <string name="global_open">Открыть специальные возможности</string>
+</resources>

@@ -2,10 +2,8 @@ package org.quiettv.launcher.home
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.outlined.*
@@ -17,7 +15,6 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -74,7 +71,7 @@ private fun Clock() {
 
 @Composable
 fun DashboardRow(
-    row: SectionRow, active: String, grid: Boolean, access: Access,
+    row: SectionRow, active: String, access: Access,
     columns: Int, onPick: (String) -> Unit,
 ) {
     val p = palette
@@ -89,7 +86,9 @@ fun DashboardRow(
             Spacer(Modifier.width(24.dp))
             Label(stringResource(R.string.now_playing), 30, color = p.secondary)
             Label("   •   ", 30, color = p.secondary)
-            val summary = listOf(row.session.title, row.session.artist).filter { it.isNotBlank() }.distinct().joinToString(" — ")
+            val summary = remember(row.session.title, row.session.artist) {
+                listOf(row.session.title, row.session.artist).filter { it.isNotBlank() }.distinct().joinToString(" — ")
+            }
             Label(summary, 35, Modifier.weight(1f), p.text, strong = true)
             row.keys.forEach { key ->
                 val (symbol, text) = when (key) {
@@ -130,9 +129,12 @@ fun DashboardRow(
                             }.padding(horizontal = 38.dp),
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (app == null) Glyph(Icons.Rounded.Add, 73, tint)
-                        else Image(app.icon.asImageBitmap(), null,
-                            Modifier.size(if (p.light) 100.dp else 116.dp), contentScale = ContentScale.Fit)
+                        if (app == null) {
+                            Glyph(Icons.Rounded.Add, 73, tint)
+                        } else {
+                            val icon = remember(app.icon) { app.icon.asImageBitmap() }
+                            Image(icon, null, Modifier.size(if (p.light) 100.dp else 116.dp), contentScale = ContentScale.Fit)
+                        }
                         Spacer(Modifier.width(30.dp))
                         Label(app?.title ?: stringResource(R.string.add_favorites),
                             if (n < 3) 56 else 43, Modifier.weight(1f, fill = false), tint, strong = true)
@@ -144,15 +146,12 @@ fun DashboardRow(
             Modifier.fillMaxWidth().height(115.dp).padding(top = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(Icons.Outlined.Usb, 52, p.accent)
-            Spacer(Modifier.width(16.dp))
-            Label(row.volume.title, 42, Modifier.weight(1f), strong = true)
-            Row(Modifier.background(p.line, RoundedCornerShape(22.dp)).padding(4.dp)) {
-                val left = row.keys[0]
-                val right = row.keys[1]
-                Tool(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.list), active == left, selected = !grid, size = 58) { onPick(left) }
-                Tool(Icons.Rounded.GridView, stringResource(R.string.tiles), active == right, selected = grid, size = 58) { onPick(right) }
-            }
+            Label(
+                stringResource(R.string.drive_title, row.volume.title),
+                42,
+                Modifier.fillMaxWidth(),
+                strong = true,
+            )
         }
         is SectionRow.Message -> {
             val key = row.keys.first()

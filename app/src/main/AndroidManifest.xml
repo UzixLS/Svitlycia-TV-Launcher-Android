@@ -48,6 +48,16 @@
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
             android:configChanges="uiMode|screenSize|keyboard|keyboardHidden|navigation|orientation"/>
+        <service
+            android:name=".ShortcutService"
+            android:label="@string/shortcut_service"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/shortcut_service"/>
+        </service>
         <service android:name=".data.SessionListener"
             android:label="@string/session_label"
             android:exported="true"

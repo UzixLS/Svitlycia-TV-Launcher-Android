@@ -71,9 +71,12 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
     fun resume() {
         val old = access
         access = mediaAccess(app)
+        val hadListener = listenerAllowed
         listenerAllowed = notificationAccess(app)
         if (old != access || access == Access.PARTIAL) reload()
-        watchPlayback()
+        if (listenerAllowed != hadListener || prefs.remote && listenerAllowed && remoteJob?.isActive != true) {
+            watchPlayback()
+        }
     }
 
     fun update(next: Preferences) {

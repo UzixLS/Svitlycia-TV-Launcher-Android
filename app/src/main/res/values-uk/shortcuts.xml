@@ -1,0 +1,15 @@
+<resources>
+    <string name="shortcuts">Кнопки швидкого запуску</string>
+    <string name="shortcut_add">Призначити кнопку</string>
+    <string name="shortcut_help">Кнопки працюють на головному екрані. Виберіть призначення у списку, щоб змінити або прибрати його.</string>
+    <string name="shortcut_capture">Натисніть кнопку на пульті</string>
+    <string name="shortcut_capture_help">Натисніть окрему кнопку запуску застосунку. Стрілки, гучність і системні кнопки змінити не можна. Деякі кнопки пульта може перехоплювати система.</string>
+    <string name="shortcut_cancel">Скасувати</string>
+    <string name="shortcut_pick">Виберіть застосунок, який відкриватиметься цією кнопкою.</string>
+    <string name="shortcut_missing">Застосунок недоступний</string>
+    <string name="shortcut_remove">Прибрати призначення</string>
+    <string name="shortcut_button">Кнопка %1$d · код %2$d</string>
+    <string name="shortcut_video">Відео %1$d · код %2$d</string>
+    <string name="shortcut_featured">Швидкий запуск %1$d · код %2$d</string>
+    <string name="shortcut_demo">Демо %1$d · код %2$d</string>
+</resources>

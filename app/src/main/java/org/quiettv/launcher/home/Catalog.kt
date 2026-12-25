@@ -19,6 +19,10 @@ data class Item(
     val depth get() = parents.size
     val isFolder get() = entry.kind == Kind.FOLDER
 
+    /** A file below a long run of folders may be off-screen. The caller chooses a visible fallback. */
+    fun firstChildFileKey(): String? = entry.children.firstOrNull { it.kind != Kind.FOLDER }
+        ?.let { keyOf(volume, it.id) }
+
     /** The player cannot traverse into subfolders or another source. */
     fun queue(): Playback {
         val files = when (entry.kind) {
@@ -45,7 +49,7 @@ data class Item(
 }
 
 object Catalog {
-    fun items(volume: Volume, open: List<String>): List<Item> = buildList {
+    fun items(volume: Volume, open: List<String>): List<Item> = buildList(volume.entries.size) {
         fun addChildren(children: List<Entry>, parents: List<String>) {
             for (file in children) {
                 val expanded = file.kind == Kind.FOLDER && file.id == open.getOrNull(parents.size)
@@ -61,11 +65,24 @@ object Catalog {
         addChildren(volume.entries, emptyList())
     }
 
-    private fun filter(files: List<Entry>, types: Set<Kind>): List<Entry> = files.mapNotNull {
-        if (it.kind == Kind.FOLDER) {
-            val children = filter(it.children, types)
-            if (children.isEmpty()) null else it.copy(children = children)
-        } else it.takeIf { f -> f.kind in types }
+    /** Reuse unchanged branches rather than cloning an entire library on a filter change. */
+    private fun filter(files: List<Entry>, types: Set<Kind>): List<Entry> {
+        var changed: ArrayList<Entry>? = null
+        files.forEachIndexed { i, file ->
+            val visible = if (file.kind == Kind.FOLDER) {
+                val children = filter(file.children, types)
+                when {
+                    children.isEmpty() -> null
+                    children === file.children -> file
+                    else -> file.copy(children = children)
+                }
+            } else file.takeIf { it.kind in types }
+            if (visible !== file && changed == null) {
+                changed = ArrayList<Entry>(files.size).apply { addAll(files.subList(0, i)) }
+            }
+            if (visible != null) changed?.add(visible)
+        }
+        return changed ?: files
     }
 
     /** Do not infer partition ownership from a display name or a guessed device path. */
@@ -73,7 +90,11 @@ object Catalog {
         val selected = raw.filter { it.id !in hidden }.map { volume ->
             if (volume.status != VolumeStatus.READY) volume else {
                 val entries = filter(volume.entries, types)
-                volume.copy(entries = entries, status = if (entries.isEmpty()) VolumeStatus.EMPTY else VolumeStatus.READY)
+                when {
+                    entries.isEmpty() -> volume.copy(entries = entries, status = VolumeStatus.EMPTY)
+                    entries === volume.entries -> volume
+                    else -> volume.copy(entries = entries)
+                }
             }
         }
         return selected.filter { it.status != VolumeStatus.EMPTY }.ifEmpty { selected.take(1) }
@@ -84,7 +105,7 @@ object Catalog {
 data class Cell(val row: Int, val col: Int)
 
 class Navigation(val keys: List<List<String>>) {
-    private val positions = buildMap<String, Cell> {
+    private val positions = buildMap<String, Cell>(keys.sumOf { it.size }) {
         this@Navigation.keys.forEachIndexed { y, row -> row.forEachIndexed { x, key -> put(key, Cell(y, x)) } }
     }
     fun locate(key: String) = positions[key]
@@ -92,12 +113,23 @@ class Navigation(val keys: List<List<String>>) {
 
     fun move(key: String, dx: Int, dy: Int, wrapRows: Boolean = false, preferredColumn: Int? = null): String {
         val at = positions[key] ?: return key
-        var y = (at.row + dy).coerceIn(keys.indices)
-        var x = if (dy != 0) preferredColumn ?: at.col else at.col + dx
-        if (dy == 0 && wrapRows) {
-            if (x < 0 && y > 0) { y--; x = keys[y].lastIndex }
-            if (x > keys[y].lastIndex && y < keys.lastIndex) { y++; x = 0 }
+        if (dy != 0) {
+            // Keep physical row numbers for LazyColumn anchoring. Only skip inert rows at the destination.
+            val step = if (dy > 0) 1 else -1
+            var y = (at.row + dy).coerceIn(keys.indices)
+            while (y in keys.indices && keys[y].isEmpty()) y += step
+            if (y !in keys.indices || y == at.row) return key
+            val enteringDrive = step > 0 && keys[y - 1].isEmpty()
+            val x = if (enteringDrive) 0 else preferredColumn ?: at.col
+            return keys[y][x.coerceIn(keys[y].indices)]
         }
-        return keys[y][x.coerceIn(keys[y].indices)]
+        val row = keys[at.row]
+        val x = at.col + dx
+        if (wrapRows) {
+            // A passive drive heading is a horizontal boundary. Use Up/Down to switch drives.
+            if (x < 0) return keys.getOrNull(at.row - 1)?.lastOrNull() ?: key
+            if (x > row.lastIndex) return keys.getOrNull(at.row + 1)?.firstOrNull() ?: key
+        }
+        return row[x.coerceIn(row.indices)]
     }
 }

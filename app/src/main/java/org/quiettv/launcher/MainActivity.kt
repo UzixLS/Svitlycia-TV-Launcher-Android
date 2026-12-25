@@ -26,8 +26,7 @@ class MainActivity : ComponentActivity() {
     private val model by viewModels<HomeModel>()
     private var launchIntent by mutableStateOf(Intent())
     private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        model.resume()
-        model.reload()
+        // onResume observes the resulting grant once, including partial image selection.
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        ShortcutService.quietTvFocused = hasFocus
         if (hasFocus) immersive()
     }
 

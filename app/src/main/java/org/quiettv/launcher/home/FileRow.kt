@@ -7,25 +7,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.Kind
 
 @Composable
 private fun duration(ms: Long): String {
-    val seconds = ms / 1_000
-    return when {
-        seconds >= 3600 -> stringResource(R.string.hours_minutes, seconds / 3600, seconds / 60 % 60)
-        seconds >= 60 -> stringResource(R.string.minutes, seconds / 60)
-        seconds > 0 -> stringResource(R.string.seconds, seconds)
-        else -> ""
+    if (ms < 1_000L) return ""
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(ms, context, locale) {
+        val seconds = ms / 1_000
+        when {
+            seconds >= 3600 -> context.getString(R.string.hours_minutes, seconds / 3600, seconds / 60 % 60)
+            seconds >= 60 -> context.getString(R.string.minutes, seconds / 60)
+            else -> context.getString(R.string.seconds, seconds)
+        }
     }
 }
 
@@ -45,8 +51,10 @@ private fun FileIcon(file: Item, tint: Color, selected: Boolean, size: Int) {
 
 @Composable
 fun FileRow(row: SectionRow.Files, columns: Int, active: String, onPick: (String) -> Unit) {
-    if (columns == 1) ListEntry(row.items[0], row.first, row.last, active, onPick)
-    else Row(Modifier.fillMaxWidth()) {
+    if (columns == 1) {
+        val file = row.items[0]
+        ListEntry(file, row.first, row.last, file.key == active, onPick)
+    } else Row(Modifier.fillMaxWidth()) {
         repeat(columns) { col ->
             val file = row.items.getOrNull(col)
             if (file == null) Spacer(Modifier.weight(1f))
@@ -58,9 +66,8 @@ fun FileRow(row: SectionRow.Files, columns: Int, active: String, onPick: (String
 }
 
 @Composable
-private fun ListEntry(file: Item, first: Boolean, last: Boolean, active: String, onPick: (String) -> Unit) {
+private fun ListEntry(file: Item, first: Boolean, last: Boolean, selected: Boolean, onPick: (String) -> Unit) {
     val p = palette
-    val selected = file.key == active
     val fg = if (selected) p.focusText else p.text
     val height = 74f * LocalDensity.current.fontScale
     val nested = file.depth != 0
@@ -74,7 +81,10 @@ private fun ListEntry(file: Item, first: Boolean, last: Boolean, active: String,
             .background(if (nested) p.nested else Color.Transparent)
             .drawBehind {
                 if (nested) drawLine(p.accent, Offset(8.dp.toPx(), 0f), Offset(8.dp.toPx(), size.height), 4.dp.toPx())
-                if (!last) drawLine(p.line, Offset(90.dp.toPx(), size.height - 1f), Offset(size.width - 22f, size.height - 1f), 1.6f)
+                if (!last) {
+                    val y = size.height - 1.dp.toPx()
+                    drawLine(p.line, Offset(90.dp.toPx(), y), Offset(size.width - 22.dp.toPx(), y), 1.6.dp.toPx())
+                }
             }
             .padding(start = if (nested) 22.dp else 2.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
     ) {

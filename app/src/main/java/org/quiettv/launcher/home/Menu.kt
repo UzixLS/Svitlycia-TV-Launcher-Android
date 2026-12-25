@@ -1,16 +1,12 @@
 package org.quiettv.launcher.home
 
-import android.app.Activity
 import android.content.Intent
 import androidx.core.net.toUri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.launch
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.prefs.*
@@ -19,6 +15,8 @@ enum class Menu(val title: Int, val parent: Menu? = null) {
     APPS(R.string.apps), SETTINGS(R.string.settings), FAVORITES(R.string.edit_favorites, SETTINGS),
     THEME(R.string.theme, SETTINGS), SIZE(R.string.text_size, SETTINGS), BACKGROUND(R.string.background, SETTINGS),
     LANGUAGE(R.string.language, SETTINGS), MEDIA(R.string.media, SETTINGS), DRIVES(R.string.drives, MEDIA),
+    SHORTCUTS(R.string.shortcuts, SETTINGS),
+    GLOBAL_SHORTCUTS(R.string.global_shortcuts, SHORTCUTS),
     LAYOUT(R.string.layout, MEDIA), SESSIONS(R.string.remote_players, SETTINGS), ABOUT(R.string.about, SETTINGS),
 }
 
@@ -30,7 +28,7 @@ fun MenuPanel(
 ) {
     val context = LocalContext.current
     val owner = LocalActivity.current ?: return
-    val scope = rememberCoroutineScope()
+
     val p = model.prefs
     fun t(id: Int) = context.getString(id)
     fun fail(id: Int = R.string.unavailable) = Toast.makeText(owner, t(id), Toast.LENGTH_SHORT).show()
@@ -38,18 +36,22 @@ fun MenuPanel(
         model.update(value)
         onMenu(menu.parent, menu.name)
     }
-    val photo = rememberLauncherForActivityResult(StartActivityForResult()) { result ->
-        when (result.resultCode) {
-            Activity.RESULT_OK -> choose(
-                model.prefs.copy(backdrop = Backdrop.PHOTO, photoToken = System.currentTimeMillis())
-            )
-            Activity.RESULT_CANCELED -> Unit
-            else -> fail(R.string.bg_fail)
+    if (menu == Menu.SHORTCUTS) {
+        ShortcutPanel(model, { onMenu(Menu.GLOBAL_SHORTCUTS, null) }) {
+            onMenu(Menu.SETTINGS, Menu.SHORTCUTS.name)
         }
+        return
+    }
+    if (menu == Menu.GLOBAL_SHORTCUTS) {
+        GlobalShortcutPanel { onMenu(Menu.SHORTCUTS, null) }
+        return
+    }
+    if (menu == Menu.BACKGROUND) {
+        BackgroundPanel(model, wallpaper, initial) { onMenu(Menu.SETTINGS, Menu.BACKGROUND.name) }
+        return
     }
     val modes = listOf(R.string.theme_auto, R.string.theme_light, R.string.theme_dark)
     val fonts = listOf(R.string.text_normal, R.string.text_large, R.string.text_xlarge)
-    val backgrounds = listOf(R.string.default_bg, R.string.bg_blue, R.string.bg_green, R.string.bg_gray, R.string.bg_warm, R.string.bg_image)
     val languages = linkedMapOf("" to t(R.string.language_auto), "ru" to "Русский", "uk" to "Українська", "en" to "English")
     val access = when (model.access) {
         Access.NONE -> R.string.no_access
@@ -68,9 +70,10 @@ fun MenuPanel(
                 link(Menu.FAVORITES)
                 link(Menu.MEDIA)
                 link(Menu.THEME, t(modes[p.mode.ordinal]))
-                link(Menu.BACKGROUND, t(if (p.backdrop == Backdrop.PHOTO) R.string.bg_photo else backgrounds[p.backdrop.ordinal]))
+                link(Menu.BACKGROUND, t(p.backdrop.labelResource()))
                 link(Menu.SIZE, t(fonts[p.scale]))
                 link(Menu.LANGUAGE, languages[p.language].orEmpty())
+                link(Menu.SHORTCUTS)
                 link(Menu.SESSIONS)
                 add(Choice("android", t(R.string.system_settings), next = true) {
                     if (!openSystemSettings(owner)) fail()
@@ -88,18 +91,7 @@ fun MenuPanel(
             Menu.LANGUAGE -> languages.forEach { (code, name) ->
                 add(Choice("lang$code", name, tick = p.language == code) { choose(p.copy(language = code)) })
             }
-            Menu.BACKGROUND -> Backdrop.entries.forEach { bg ->
-                add(Choice(bg.name, t(backgrounds[bg.ordinal]), tick = p.backdrop == bg) {
-                    if (bg == Backdrop.PHOTO) {
-                        runCatching {
-                            photo.launch(Intent(owner, WallpaperImportActivity::class.java))
-                        }.onFailure { fail() }
-                    } else {
-                        if (p.backdrop == Backdrop.PHOTO) scope.launch { wallpaper.remove() }
-                        choose(p.copy(backdrop = bg, photoToken = 0))
-                    }
-                })
-            }
+            Menu.GLOBAL_SHORTCUTS, Menu.SHORTCUTS, Menu.BACKGROUND -> Unit // Handled by the dedicated editor above.
             Menu.MEDIA -> {
                 link(Menu.LAYOUT, t(if (p.grid) R.string.tiles else R.string.list))
                 link(Menu.DRIVES)

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -37,6 +38,11 @@ class RemoteSessions(context: Context) {
                 }
             }
         }
+    }.distinctUntilChanged { a, b ->
+        // Position updates in the same session do not change the controls on screen.
+        a != null && b != null && a.source == b.source && a.title == b.title && a.artist == b.artist &&
+            a.playing == b.playing && (a.previous == null) == (b.previous == null) &&
+            (a.toggle == null) == (b.toggle == null) && (a.next == null) == (b.next == null)
     }.flowOn(Dispatchers.Main.immediate)
 
     private fun controllers(manager: MediaSessionManager): Flow<List<MediaController>> = callbackFlow {
@@ -102,6 +108,7 @@ class RemoteSessions(context: Context) {
             }
         }
         return NowPlaying(
+            source = sessionToken,
             title = title,
             artist = description?.subtitle?.toString().orEmpty(),
             playing = playing,
