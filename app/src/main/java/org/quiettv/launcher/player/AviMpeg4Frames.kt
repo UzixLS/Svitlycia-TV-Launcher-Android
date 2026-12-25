@@ -1,0 +1,179 @@
+package org.quiettv.launcher.player
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaFormat
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import java.nio.ByteBuffer
+
+/** Decide after Media3 has selected and initialized a codec, including decoder fallback. */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(context) {
+    override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
+        val factory = super.getCodecAdapterFactory()
+        return MediaCodecAdapter.Factory { config ->
+            val codec = factory.createAdapter(config)
+            val info = config.codecInfo
+            if (AviMpeg4Frames.applies(config.format, info.hardwareAccelerated && !info.softwareOnly) &&
+                config.crypto == null && !info.secure &&
+                !config.mediaFormat.containsKey(MediaFormat.KEY_AUDIO_SESSION_ID)
+            ) AviPictureAdapter(codec) else codec
+        }
+    }
+}
+
+/**
+ * Leave the elementary stream, input timestamps and Media3 sample queues untouched.
+ * On the playback thread, inspect the buffer already supplied to the renderer,
+ * then forget it before ownership returns to MediaCodec.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+private class AviPictureAdapter(private val codec: MediaCodecAdapter) : MediaCodecAdapter by codec {
+    private val frames = AviMpeg4Frames()
+    private val inputs = mutableMapOf<Int, ByteBuffer>()
+
+    override fun getInputBuffer(index: Int): ByteBuffer? {
+        val buffer = codec.getInputBuffer(index)
+        if (buffer != null) inputs[index] = buffer else inputs.remove(index)
+        return buffer
+    }
+
+    override fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) {
+        val buffer = inputs.remove(index)
+        if (size > 0 && flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+            frames.queue(buffer, offset, size, presentationTimeUs)
+        }
+        codec.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
+    }
+
+    override fun dequeueOutputBufferIndex(bufferInfo: MediaCodec.BufferInfo): Int {
+        val index = codec.dequeueOutputBufferIndex(bufferInfo)
+        if (index >= 0 && bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+            val end = bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+            // A surface-backed decoder may report a zero size for an actual picture.
+            if (!end || bufferInfo.size > 0) {
+                bufferInfo.presentationTimeUs = frames.output(bufferInfo.presentationTimeUs)
+            }
+            if (end) frames.reset()
+        }
+        return index
+    }
+
+    override fun flush() {
+        inputs.clear()
+        frames.reset()
+        codec.flush()
+    }
+
+    override fun release() {
+        inputs.clear()
+        frames.reset()
+        codec.release()
+    }
+
+    override fun registerOnBufferAvailableListener(listener: MediaCodecAdapter.OnBufferAvailableListener) =
+        codec.registerOnBufferAvailableListener(listener)
+}
+
+/**
+ * AVI gives decoder-order timestamps. Some hardware displays B pictures before
+ * their reference but returns each picture's original input timestamp. In that
+ * case 0,2,3,1 must become 0,1,2,3. Other decoders already return 0,1,2,3.
+ *
+ * Only rotate a contiguous run of explicitly identified single B-VOPs when the
+ * output actually overtakes a reference. Never interpolate a clock or blindly
+ * consume one timestamp for every output: a decoder can drop a frame on seek.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal class AviMpeg4Frames {
+    private class Picture(val pts: Long, val type: Int)
+    private val pending = ArrayDeque<Picture>()
+    private var reference = NONE
+    private var packed = false
+
+    fun reset() {
+        pending.clear()
+        reference = NONE
+        // A seek does not turn a packed stream into an unpacked stream.
+    }
+
+    fun queue(buffer: ByteBuffer?, offset: Int, size: Int, pts: Long) {
+        if (packed) return
+        val type = pictureType(buffer, offset, size)
+        if (type == PACKED) {
+            packed = true
+            reset()
+            return
+        }
+        if (pending.size >= MAX_PENDING || (pending.isNotEmpty() && pts <= pending.last().pts)) {
+            reset()
+        }
+        if (pts >= 0) pending.addLast(Picture(pts, type))
+    }
+
+    fun output(pts: Long): Long {
+        val first = pending.firstOrNull() ?: return pts
+        if (pts == first.pts) {
+            pending.removeFirst()
+            reference = NONE
+            return pts
+        }
+        if (reference != NONE && pts == reference) {
+            // The delayed reference completes the permutation.
+            pending.removeFirst()
+            reference = NONE
+            return first.pts
+        }
+        if (pending.size > 1 && pending[1].pts == pts && pending[1].type == B &&
+            (first.type == I || first.type == P || reference != NONE)
+        ) {
+            if (reference == NONE) reference = first.pts
+            pending.removeFirst()
+            return first.pts
+        }
+
+        // A dropped input, unrecognized packet, or a codec's own timestamp.
+        // Match again from the next intact picture, without carrying an offset.
+        while (pending.isNotEmpty() && pending.first().pts <= pts) pending.removeFirst()
+        reference = NONE
+        return pts
+    }
+
+    private fun pictureType(buffer: ByteBuffer?, offset: Int, size: Int): Int {
+        if (buffer == null || size !in 8..MAX_PICTURE || offset < 0 || offset > buffer.limit() - size) {
+            return UNKNOWN
+        }
+        val end = offset + size
+        var word = -1
+        var start = -1
+        for (i in offset until end) {
+            word = (word shl 8) or (buffer.get(i).toInt() and 255)
+            if (word == VOP) {
+                if (start >= 0) return PACKED
+                start = i + 1
+            }
+        }
+        // Ignore missing headers and short N-VOP placeholders.
+        if (start < 0 || end - start < 4) return UNKNOWN
+        return (buffer.get(start).toInt() and 255) ushr 6
+    }
+
+    companion object {
+        private const val VOP = 0x000001b6
+        private const val I = 0
+        private const val P = 1
+        private const val B = 2
+        private const val UNKNOWN = -1
+        private const val PACKED = -2
+        private const val NONE = Long.MIN_VALUE
+        private const val MAX_PENDING = 64
+        private const val MAX_PICTURE = 4 * 1024 * 1024
+
+        fun applies(format: Format, hardware: Boolean) = hardware &&
+            format.containerMimeType == MimeTypes.VIDEO_AVI && format.sampleMimeType == MimeTypes.VIDEO_MP4V
+    }
+}

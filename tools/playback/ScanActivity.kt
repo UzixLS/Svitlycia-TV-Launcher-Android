@@ -224,6 +224,74 @@ class ScanActivity : ComponentActivity() {
         if (!ended && !s.failed && player.playbackState == Player.STATE_READY) {
             val selected = active()
             sample("start",0,selected)
+            if (intent.hasExtra("fpsAt")) {
+                require(video && player.isCurrentMediaItemSeekable)
+                val target = intent.getLongExtra("fpsAt", 0)
+                val track = intent.getIntExtra("sound", selected)
+                val span = intent.getLongExtra("period", 12_000).coerceIn(2_500, 45_000)
+                require(target in 0..(dur - span - 4_000))
+                if (track < 0) {
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+                    delay(450)
+                } else if (track != selected) {
+                    require(track in audio.indices)
+                    sample("track", player.currentPosition, track, true)
+                }
+                sample("seek", target, track)
+                if (intent.getBooleanExtra("pause", false)) {
+                    delay(450)
+                    player.pause()
+                    delay(150)
+                    val held = player.currentPosition
+                    delay(500)
+                    row.put("pausedProgressMs", player.currentPosition - held)
+                    player.play()
+                }
+                delay(1_200)
+                require(player.isPlaying && active() == track)
+                val counters = checkNotNull(player.videoDecoderCounters)
+                fun snapshot(): List<Int> {
+                    counters.ensureUpdated()
+                    return listOf(
+                        counters.queuedInputBufferCount, counters.renderedOutputBufferCount,
+                        counters.droppedBufferCount, counters.skippedOutputBufferCount,
+                    )
+                }
+                val stamps = mutableListOf<Pair<Long, Long>>()
+                // Media3 invokes this listener on the playback thread.
+                player.setVideoFrameMetadataListener { ptsUs, releaseNs, _, _ ->
+                    synchronized(stamps) { stamps.add(ptsUs to releaseNs) }
+                }
+                val before = snapshot()
+                val position = player.currentPosition
+                val pcm = sink.pcmBlocks.get()
+                val firstPcm = sink.pcmTimeUs.get()
+                report("measure target=$target period=$span track=" + active())
+                val begin = now
+                delay(span)
+                val elapsed = now - begin
+                val after = snapshot()
+                val pairs = synchronized(stamps) { stamps.toList() }
+                val reversed = pairs.zipWithNext().count { (a, b) -> b.first < a.first }
+                val played = player.currentPosition - position
+                if (track >= 0) row.put("pcmProgressUs", sink.pcmTimeUs.get() - firstPcm)
+                row.put("reversedPts", reversed).put("speed", player.playbackParameters.speed)
+                row.put("fpsAt", target).put("track", active()).put("sampleMs", elapsed)
+                    .put("positionMs", position).put("playedMs", played)
+                    .put("pcm", sink.pcmBlocks.get() - pcm).put("codecs", JSONArray(stats.codecs))
+                    .put("counts", JSONArray(after.indices.map { after[it] - before[it] }))
+                    .put("ptsUs", JSONArray(pairs.map { it.first }))
+                    .put("releaseNs", JSONArray(pairs.map { it.second }))
+                when {
+                    s.failed || ended || !player.isPlaying -> row.put("error", "Sampling interrupted")
+                    active() != track || (track >= 0 && sink.pcmBlocks.get() == pcm) ->
+                        row.put("error", "Missing selected audio")
+                    pairs.size < 2 -> row.put("error", "No continuous video")
+                    reversed > 0 -> row.put("error", "Non-monotonic presentation timestamps")
+                }
+                return
+            }
             // Measure actual startup before waiting for optional duration inspection.
             val initialElapsed = now - start
             row.put("startupMs", initialElapsed)

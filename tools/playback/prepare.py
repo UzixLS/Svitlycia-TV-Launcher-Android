@@ -35,7 +35,9 @@ main=target/'app/src/main'
     </application>
 </manifest>""")
 player=main/'java/org/quiettv/launcher/player'
-extended = "DefaultRenderersFactory(app)" in (player/"Playback.kt").read_text(encoding="utf-8")
+playback = (player / "Playback.kt").read_text(encoding="utf-8")
+factory = "QuietRenderers" if "QuietRenderers(app)" in playback else "DefaultRenderersFactory"
+extended = f"{factory}(app)" in playback
 for f in (root/'tools/playback').glob('*.kt'):
     if not extended and f.name == 'ControlsProbeActivity.kt':
         continue
@@ -52,7 +54,9 @@ if extended:
     patch(screen, "var showSpinner by remember", "BindControlProbe(session, input, showControls)\n    var showSpinner by remember")
     patch(screen, "SoundConfirmed(it, Modifier.align", "ProbeSoundConfirmed(it, Modifier.align")
     patch(screen, "TrackMenu(session.choices,", "ProbeTrackMenu(session.choices,")
-    patch(s, "DefaultRenderersFactory(app)", "probeRenderers")
+    patch(s, f"{factory}(app)", "probeRenderers")
+    if factory == "QuietRenderers":
+        patch(player / "ProbeAudio.kt", ": DefaultRenderersFactory(context)", ": QuietRenderers(context)")
 else:
     patch(s, "ExoPlayer.Builder(app)", "ExoPlayer.Builder(app, probeRenderers)")
 patch(s, "if (muted && type == C.TRACK_TYPE_AUDIO) continue", "")

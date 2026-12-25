@@ -80,7 +80,7 @@ internal class Playback(
         if (closed) return
         try {
             if (engine == null) {
-                val renderers = DefaultRenderersFactory(app)
+                val renderers = QuietRenderers(app)
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 engine = ExoPlayer.Builder(app, renderers).build().apply {
                     volume = if (muted) 0f else 1f
