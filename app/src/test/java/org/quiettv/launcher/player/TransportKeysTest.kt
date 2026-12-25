@@ -3,15 +3,18 @@ package org.quiettv.launcher.player
 import android.view.KeyEvent.*
 import org.junit.Assert.*
 import org.junit.Test
+import org.quiettv.launcher.iptv.*
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
 
 /** Exercise the same button dispatcher used by the TV. No Android instrumentation or sleeps. */
 class TransportKeysTest {
-    private class Deck(kind: Kind) : PlaybackTarget {
+    private class Deck(kind: Kind, id: String = "id", channel: Boolean = false) : PlaybackTarget {
         override var index = 3
         override var playing = true
-        override val current = Entry("id", "sample", kind)
+        override val current = Entry(id, "sample", kind, live = if (channel) {
+            LiveChannel(IptvChannel("sample", "TV", "", null, "https://example.org", false), IptvClient())
+        } else null)
         val calls = mutableListOf<String>()
         var press: Press? = null
         val keys = TransportKeys(this, { calls += "exit" }) { press = it }
@@ -144,5 +147,33 @@ class TransportKeysTest {
         assertFalse(d.keys.tick(held, 1000))
         assertFalse(d.down(KEYCODE_VOLUME_UP))
         assertEquals(listOf("pause", "play", "skip 1", "skip -1", "seek -10000", "exit"), d.calls)
+    }
+
+    @Test fun liveKeysSwitchExactlyOnceAndNeverStartSeeking() {
+        val d = Deck(Kind.VIDEO, "iptv:test/one", channel = true)
+        val next = listOf(KEYCODE_CHANNEL_UP, KEYCODE_PAGE_UP, KEYCODE_DPAD_UP, KEYCODE_DPAD_RIGHT, KEYCODE_MEDIA_NEXT)
+        val previous = listOf(KEYCODE_CHANNEL_DOWN, KEYCODE_PAGE_DOWN, KEYCODE_DPAD_DOWN, KEYCODE_DPAD_LEFT, KEYCODE_MEDIA_PREVIOUS)
+        for (code in next + previous + listOf(KEYCODE_MEDIA_REWIND, KEYCODE_MEDIA_FAST_FORWARD)) {
+            assertTrue(d.down(code))
+            assertTrue(d.down(code, repeat = 1))
+            d.up(code, 700)
+            assertNull(d.press)
+        }
+        assertEquals(List(next.size) { "skip 1" } + List(previous.size) { "skip -1" }, d.calls)
+        assertFalse(d.down(KEYCODE_VOLUME_UP))
+        assertFalse(d.down(KEYCODE_BACK)) // Dispatched by the screen's BackHandler.
+        assertFalse(Deck(Kind.VIDEO).down(KEYCODE_CHANNEL_UP))
+        assertFalse(Deck(Kind.VIDEO, "smb:test/iptv:video").live)
+        assertFalse(Deck(Kind.VIDEO, "iptv:video").live)
+    }
+
+    @Test fun liveQueueWrapsInsideTheCurrentGroupAndNeverMovesAnOnlyChannel() {
+        assertEquals(0, channelIndex(4, 5, 1))
+        assertEquals(4, channelIndex(0, 5, -1))
+        assertEquals(3, channelIndex(2, 5, 1))
+        assertEquals(1, channelIndex(2, 5, -1))
+        assertEquals(0, channelIndex(0, 1, 1))
+        assertEquals(0, channelIndex(0, 1, -1))
+        assertEquals(0, channelIndex(0, 0, 1))
     }
 }

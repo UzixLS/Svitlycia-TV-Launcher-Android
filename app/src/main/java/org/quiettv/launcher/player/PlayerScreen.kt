@@ -36,7 +36,10 @@ import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
 
 @Composable
-fun PlayerScreen(queue: List<Entry>, startIndex: Int, muted: Boolean, onExit: () -> Unit) {
+fun PlayerScreen(
+    queue: List<Entry>, startIndex: Int, muted: Boolean,
+    onLiveChannel: (String) -> Unit = {}, onExit: () -> Unit,
+) {
     val initial = queue.getOrNull(startIndex)
     if (initial == null) {
         LaunchedEffect(Unit) { onExit() }
@@ -44,10 +47,13 @@ fun PlayerScreen(queue: List<Entry>, startIndex: Int, muted: Boolean, onExit: ()
     }
 
     val latestExit by rememberUpdatedState(onExit)
+    val latestChannel by rememberUpdatedState(onLiveChannel)
     val context = LocalContext.current
     val playback = remember(queue, startIndex, muted) {
         if (initial.kind == Kind.PHOTO) null
-        else Playback(context, queue, startIndex, muted) { latestExit() }
+        else Playback(context, queue, startIndex, muted) { latestExit() }.also { session ->
+            session.onLiveChannel = { id -> latestChannel(id) }
+        }
     }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, playback) {
@@ -119,7 +125,7 @@ private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
             showSpinner = true
         }
     }
-    LaunchedEffect(input.lastInteraction, session.playing, session.loading, input.menuIndex, session.showTrackShortcut) {
+    LaunchedEffect(input.lastInteraction, session.index, session.playing, session.loading, input.menuIndex, session.showTrackShortcut) {
         showControls = true
         if (session.playing && !session.loading && input.menuIndex == null) {
             delay(3_500)
@@ -143,6 +149,7 @@ private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         when {
+            session.failed && session.live -> LiveFailure(session, input)
             session.failed -> PlaybackError(session.current.title)
             video -> VideoViewer(session, input, showControls)
             else -> AudioViewer(session, input)

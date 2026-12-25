@@ -8,6 +8,7 @@ import org.quiettv.launcher.data.Volume
 import org.quiettv.launcher.data.VolumeStatus
 
 internal fun String.isNetworkSection() = startsWith("smb:")
+internal fun String.isPlaylist() = startsWith("iptv:")
 
 data class Playback(val volume: String, val items: List<Entry>, val startIndex: Int)
 
@@ -46,7 +47,7 @@ data class Item(
 
     /** The player cannot traverse into subfolders or another source. */
     fun queue(): Playback {
-        val files = when (entry.kind) {
+        val files = if (volume.isPlaylist()) siblings.filter { it.kind == Kind.VIDEO } else when (entry.kind) {
             Kind.AUDIO, Kind.PHOTO -> siblings.filter { it.kind == entry.kind }
             else -> listOf(entry)
         }
@@ -117,8 +118,8 @@ object Catalog {
 
     /** Do not infer partition ownership from a display name or a guessed device path. */
     fun visible(raw: List<Volume>, hidden: Set<String>, types: Set<Kind>): List<Volume> {
-        val selected = raw.filter { it.id !in hidden || it.id.isNetworkSection() }.map { volume ->
-            if (volume.status != VolumeStatus.READY) volume else {
+        val selected = raw.filter { it.id !in hidden || it.id.isNetworkSection() || it.id.isPlaylist() }.map { volume ->
+            if (volume.status != VolumeStatus.READY || volume.id.isPlaylist()) volume else {
                 val entries = filter(volume.entries, types, volume.id.isNetworkSection())
                 when {
                     entries.isEmpty() -> volume.copy(entries = entries, status = VolumeStatus.EMPTY)
@@ -128,9 +129,9 @@ object Catalog {
             }
         }
         // An online network share cannot stand in for a connected but empty USB drive.
-        val local = selected.filterNot { it.id.isNetworkSection() }
+        val local = selected.filterNot { it.id.isNetworkSection() || it.id.isPlaylist() }
         val fallback = local.firstOrNull()?.takeIf { local.all { it.status == VolumeStatus.EMPTY } }
-        return selected.filter { it.status != VolumeStatus.EMPTY || it.id.isNetworkSection() || it === fallback }
+        return selected.filter { it.status != VolumeStatus.EMPTY || it.id.isNetworkSection() || it.id.isPlaylist() || it === fallback }
     }
 }
 

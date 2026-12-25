@@ -71,6 +71,13 @@ internal class PlaybackInput(private val session: Playback, private val exit: ()
             return handled
         }
         if (event.action != KeyEvent.ACTION_DOWN) return false
+        // Keep D-pad control of the track selector. Dedicated channel keys may dismiss it.
+        if (session.live && channelStep(code) != 0 && (menuIndex == null ||
+                code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_CHANNEL_DOWN)) {
+            menuIndex = null
+            touch()
+            return transport.down(code, event.downTime, event.deviceId, event.repeatCount)
+        }
         val menu = menuIndex
         if (menu != null) {
             when {
@@ -82,6 +89,12 @@ internal class PlaybackInput(private val session: Playback, private val exit: ()
                 code == KeyEvent.KEYCODE_CAPTIONS -> if (event.repeatCount == 0) openTracks(C.TRACK_TYPE_TEXT)
                 code == KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> if (event.repeatCount == 0) openTracks(C.TRACK_TYPE_AUDIO)
                 else -> return false
+            }
+            return true
+        }
+        if (session.live && isConfirm(code) && session.playing && !session.failed) {
+            if (event.repeatCount == 0) {
+                if (session.showTrackShortcut) openTracks() else touch()
             }
             return true
         }

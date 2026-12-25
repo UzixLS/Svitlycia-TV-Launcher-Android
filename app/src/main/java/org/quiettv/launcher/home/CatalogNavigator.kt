@@ -265,6 +265,13 @@ internal class CatalogNavigator(
         if (opening && node.volume.isNetworkSection()) folderChanged(node.entry, true)
     }
 
+    fun selectLiveChannel(volume: String, entry: String) {
+        val key = Item.keyOf(volume, entry)
+        if (!volume.isPlaylist() || key !in structure.nav) return
+        set(key, resetColumn = true)
+        reveal(key)
+    }
+
     fun choose(key: String) {
         if (key in structure.nav) set(key)
     }

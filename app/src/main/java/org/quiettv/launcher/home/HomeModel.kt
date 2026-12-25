@@ -14,6 +14,7 @@ import org.quiettv.launcher.channels.AppChannel
 import org.quiettv.launcher.channels.ChannelCard
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.network.NetworkCatalog
+import org.quiettv.launcher.iptv.PlaylistJobs
 import org.quiettv.launcher.prefs.PreferenceStore
 import org.quiettv.launcher.prefs.Preferences
 import org.quiettv.launcher.thumbnails.ThumbnailLoader
@@ -39,7 +40,8 @@ fun mediaAccess(context: Context): Access {
 class HomeModel(private val app: Application) : AndroidViewModel(app) {
     private val store = PreferenceStore(app)
     internal val network = NetworkCatalog(app, viewModelScope)
-    private val sources: List<CatalogSource> = listOf(UsbSource(app), network)
+    internal val iptv = PlaylistJobs.service(app)
+    private val sources: List<CatalogSource> = listOf(UsbSource(app), network, iptv)
     private val sessions = RemoteSessions(app)
     private var scan: Job? = null
     private var remoteJob: Job? = null
@@ -63,7 +65,13 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var homeRequest by mutableIntStateOf(0)
         private set
-    var player by mutableStateOf<Playback?>(null)
+    private var active by mutableStateOf<Playback?>(null)
+    var player: Playback?
+        get() = active
+        set(value) {
+            iptv.playing(value?.items?.firstOrNull()?.live != null)
+            active = value
+        }
 
     init {
         viewModelScope.launch {
@@ -73,6 +81,11 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         watchPlayback()
     }
 
+    override fun onCleared() {
+        iptv.playing(false)
+        iptv.foreground(false)
+    }
+
     fun home() {
         player = null
         homeRequest++
@@ -80,10 +93,12 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
 
     fun pause() {
         thumbnails.show(emptyList())
+        iptv.foreground(false)
         feeds.foreground(false)
     }
 
     fun resume() {
+        iptv.foreground(true)
         feeds.foreground(true)
         val old = access
         access = mediaAccess(app)

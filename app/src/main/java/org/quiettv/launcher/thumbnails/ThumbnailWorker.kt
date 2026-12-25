@@ -30,7 +30,12 @@ internal class ThumbnailWorker(private val context: Context) {
             currentCoroutineContext().ensureActive()
             decodeThumbnail(it)
         }
-        is Item -> {
+        is Item -> if (tile.entry.live != null) {
+            tile.entry.live.program.logo?.let { HttpsImages.read(it) }?.let {
+                currentCoroutineContext().ensureActive()
+                decodeThumbnail(it)
+            }
+        } else {
             val job = currentCoroutineContext().job
             val action = { fromFile(tile.entry, job) }
             if (tile.entry.kind == Kind.PHOTO) runInterruptible(block = action)

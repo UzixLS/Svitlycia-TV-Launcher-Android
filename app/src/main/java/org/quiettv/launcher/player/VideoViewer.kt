@@ -40,6 +40,10 @@ internal fun VideoViewer(session: Playback, input: PlaybackInput, show: Boolean)
         )
         Box(Modifier.fillMaxSize().clickable { input.touch() })
         if (!show) return@Box
+        if (session.live) {
+            LiveControls(session, input, Modifier.align(Alignment.BottomCenter))
+            return@Box
+        }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(248.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC04111F), Color(0xF5030C16))))

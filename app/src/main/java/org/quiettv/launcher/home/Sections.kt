@@ -151,7 +151,7 @@ class Sections(
                 continue
             }
             val drive = drives.getValue(id)
-            if (!id.isNetworkSection()) {
+            if (!id.isNetworkSection() && !id.isPlaylist()) {
                 if (needsPermission) {
                     add(SectionRow.Message(VolumeStatus.NO_ACCESS, ""))
                     needsPermission = false

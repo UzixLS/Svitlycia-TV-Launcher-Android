@@ -92,7 +92,7 @@ internal fun requestKey(tile: CatalogTile, poster: Boolean): String? = when (til
     is Item -> {
         val entry = tile.entry
         if (tile.close || tile.status != null || entry.kind == Kind.FOLDER || entry.kind == Kind.OTHER ||
-            entry.uri == null) null
+            (entry.uri == null && entry.live?.program?.logo == null)) null
         else "file:${entry.kind}:${entry.modified}:${entry.size}:${tile.key}"
     }
 }

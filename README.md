@@ -1,6 +1,6 @@
 # QuietTV
 
-QuietTV is a remote-first Android TV home screen and an ordinary TV app. It lists videos, photos and audio on connected removable storage and optional read-only SMB shares. The file browser and player are built in. App channels are optional. Local and network files play without a separate player.
+QuietTV is a remote-first Android TV home screen and an ordinary TV app. It lists videos, photos and audio on connected removable storage and optional read-only SMB shares. The file browser and player are built in. Optional sections include Android TV app channels and [IPTV playlists](docs/IPTV.md). Local and network files play without a separate player.
 
 [Памятка для пульта на русском](docs/remote.ru.md)
 

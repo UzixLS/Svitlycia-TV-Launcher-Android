@@ -14,7 +14,7 @@ import org.quiettv.launcher.prefs.SectionView
 internal fun SectionsPanel(model: HomeModel) {
     val context = LocalContext.current
     val p = model.prefs
-    val sources = model.volumes.filter { it.id !in p.hiddenVolumes || it.id.isNetworkSection() }
+    val sources = model.volumes.filter { it.id !in p.hiddenVolumes || it.id.isNetworkSection() || it.id.startsWith("iptv:") }
         .associateBy { it.id }
     // A selected channel remains configurable while the publisher has no programs.
     val channels = model.selectedChannels.associateBy { it.key }
@@ -26,6 +26,7 @@ internal fun SectionsPanel(model: HomeModel) {
     fun title(id: String): String {
         channels[id]?.let { return it.title }
         val volume = sources[id] ?: return context.getString(R.string.favorites)
+        if (id.startsWith("iptv:")) return context.getString(R.string.iptv_section, volume.title)
         return context.getString(if (id.isNetworkSection()) R.string.network_section_title
             else R.string.drive_title, volume.title)
     }
@@ -88,7 +89,11 @@ internal fun SectionsPanel(model: HomeModel) {
             if (id != ordered.last()) add(Choice("down", context.getString(R.string.section_move_down),
                 symbol = Icons.Rounded.KeyboardArrowDown) { move(id, 1); editing = null })
         }
-        val hint = if (id in channels) context.getString(R.string.channel_thumbnails_hint) else ""
+        val hint = when {
+            id.startsWith("iptv:") -> context.getString(R.string.iptv_logo_hint)
+            id in channels -> context.getString(R.string.channel_thumbnails_hint)
+            else -> ""
+        }
         Options(title(id), rows, hint, mode.name)
     }
 }

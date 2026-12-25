@@ -4,10 +4,13 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Handler
+import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -17,6 +20,13 @@ import java.nio.ByteBuffer
 /** Decide after Media3 has selected and initialized a codec, including decoder fallback. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(context) {
+    val vp6Retry = Vp6Retry()
+
+    init {
+        // Try the platform's other eligible codecs before allowing an extension renderer.
+        setEnableDecoderFallback(true)
+    }
+
     override fun buildVideoRenderers(
         context: Context,
         extensionRendererMode: Int,
@@ -28,7 +38,7 @@ internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(c
         out: ArrayList<Renderer>,
     ) {
         super.buildVideoRenderers(
-            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+            context, extensionRendererMode, vp6Retry.selector(mediaCodecSelector), enableDecoderFallback,
             eventHandler, eventListener, allowedVideoJoiningTimeMs, out,
         )
         if (extensionRendererMode != EXTENSION_RENDERER_MODE_OFF) {
@@ -46,6 +56,43 @@ internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(c
                 !config.mediaFormat.containsKey(MediaFormat.KEY_AUDIO_SESSION_ID)
             ) AviPictureAdapter(codec) else codec
         }
+    }
+}
+
+/**
+ * One attempt per explicit open. Only the selector reads the decision from a separate
+ * (playback) thread. No system-wide codec list or preference is ever modified.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal class Vp6Retry {
+    @Volatile private var enabled = false
+    private var presented = false
+
+    fun reset() {
+        enabled = false
+        presented = false
+    }
+
+    fun rendered() { presented = true }
+
+    fun selector(platform: MediaCodecSelector) = MediaCodecSelector { mime, secure, tunnel ->
+        // MappingTrackSelector queries this before consulting MediaCodecUtil's cached list.
+        if (enabled && mime == FLV_VP6_MIME && !secure) emptyList()
+        else platform.getDecoderInfos(mime, secure, tunnel)
+    }
+
+    fun request(
+        type: Int, code: Int, renderer: String?, format: Format?, frames: Int,
+        available: () -> Boolean,
+    ): Boolean {
+        if (enabled || presented || frames > 0 || type != ExoPlaybackException.TYPE_RENDERER ||
+            code != PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            renderer != "MediaCodecVideoRenderer" || format == null || format.sampleMimeType != FLV_VP6_MIME ||
+            format.cryptoType != C.CRYPTO_TYPE_NONE || format.drmInitData != null ||
+            format.width > 2048 || format.height > 2048 ||
+            format.initializationData.singleOrNull()?.size != 1 || !available()) return false
+        enabled = true
+        return true
     }
 }
 

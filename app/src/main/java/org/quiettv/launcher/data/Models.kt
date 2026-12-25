@@ -20,6 +20,7 @@ data class Entry(
     val externalText: List<Entry> = emptyList(),
     val offsetMs: Long = 0,
     val status: VolumeStatus = VolumeStatus.READY,
+    val live: org.quiettv.launcher.iptv.LiveChannel? = null,
 )
 
 enum class VolumeStatus { READY, SCANNING, EMPTY, NO_ACCESS, ERROR }

@@ -15,7 +15,9 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
@@ -30,10 +32,13 @@ internal class Playback(
     private val onEnd: () -> Unit,
 ) : Player.Listener, PlaybackTarget {
     // Test playback must never restore, overwrite or clear a viewer's saved position.
-    private val history = if (muted) null else PlaybackHistory.local(context)
+    private val history = if (muted || queue[startIndex].isLiveChannel()) null else PlaybackHistory.local(context)
+    var onLiveChannel: (String) -> Unit = {}
     private val locale = context.resources.configuration.locales[0]
     private val sources = MovieSources(context.applicationContext)
     private val excluded = mutableSetOf<String>()
+    private var videoSource: MediaSource? = null
+    private var vp6Retry: Vp6Retry? = null
     private var initialAudio = true
     private var restored = false
     private var pendingSound: TrackChoice? = null
@@ -81,6 +86,7 @@ internal class Playback(
         try {
             if (engine == null) {
                 val renderers = QuietRenderers(app)
+                    .also { vp6Retry = it.vp6Retry }
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 engine = ExoPlayer.Builder(app, renderers).build().apply {
                     volume = if (muted) 0f else 1f
@@ -104,9 +110,13 @@ internal class Playback(
         prepared = false
         completed = false
         player.stop()
+        videoSource = null
+        vp6Retry?.reset()
+        val changed = index != target
         index = target
+        if (changed && live) onLiveChannel(current.id)
         position = 0L
-        duration = current.durationMs.coerceAtLeast(0)
+        duration = if (live) 0L else current.durationMs.coerceAtLeast(0)
         loading = true
         failed = false
         restored = false
@@ -121,14 +131,17 @@ internal class Playback(
         choices = emptyList()
         prepared = false
         loading = true
-        if (current.uri == null) return fail()
+        if (!live && current.uri == null) return fail()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverrides()
             // Disabling the track also covers receivers that bypass PCM volume controls.
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, muted)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
-        player.setMediaSource(sources.create(current, excluded), startMs)
+        val source = sources.create(current, excluded)
+        videoSource = source.takeIf { !live && current.kind == Kind.VIDEO }
+        // The default position is the live edge for HLS. Passing zero can start at the DVR window's beginning.
+        if (live) player.setMediaSource(source) else player.setMediaSource(source, startMs)
         player.playWhenReady = autoplay
         playing = autoplay
         player.prepare()
@@ -145,7 +158,7 @@ internal class Playback(
                 updateTime()
                 if (!prepared) {
                     prepared = true
-                    if (!restored && duration > 0) {
+                    if (!live && !restored && duration > 0) {
                         restored = true
                         val resume = history?.restore(current, player.duration.takeIf { it > 0 } ?: duration) ?: 0L
                         if (resume > 0 && player.isCurrentMediaItemSeekable) {
@@ -155,7 +168,7 @@ internal class Playback(
                     }
                 }
             }
-            Player.STATE_ENDED -> finishItem()
+            Player.STATE_ENDED -> if (live) fail() else finishItem()
         }
     }
 
@@ -173,9 +186,48 @@ internal class Playback(
         if (!playWhenReady) save()
     }
 
+    override fun onRenderedFirstFrame() {
+        vp6Retry?.rendered()
+    }
+
+    /** Re-select the renderer on the same player and source without clearing track overrides. */
+    private fun retryVp6(player: ExoPlayer, error: ExoPlaybackException): Boolean {
+        val source = videoSource ?: return false
+        val policy = vp6Retry ?: return false
+        val counters = player.videoDecoderCounters
+        counters?.ensureUpdated()
+        if (!policy.request(error.type, error.errorCode, error.rendererName, error.rendererFormat,
+                counters?.renderedOutputBufferCount ?: 0) { Vp6Native.available }) return false
+        val resume = player.currentPosition.takeIf { it >= 0L } ?: position
+        val autoplay = player.playWhenReady
+        prepared = false
+        loading = true
+        // Do not call prepare inside Media3's error dispatch: the original event still
+        // transitions to IDLE. A closed viewer or manually reopened item cancels this task.
+        android.os.Handler(player.applicationLooper).post {
+            if (!closed && engine === player && videoSource === source && player.playerError === error) {
+                try {
+                    loading = true
+                    player.setMediaSource(source, resume)
+                    player.playWhenReady = autoplay
+                    player.prepare()
+                } catch (_: RuntimeException) {
+                    fail()
+                }
+            }
+        }
+        return true
+    }
+
     override fun onPlayerError(error: PlaybackException) {
         val player = engine ?: return
         if (closed) return
+        if (live) return fail()
+        if (error is ExoPlaybackException && error.type == ExoPlaybackException.TYPE_RENDERER &&
+            error.rendererFormat?.sampleMimeType == FLV_VP6_MIME) {
+            if (!retryVp6(player, error)) fail()
+            return
+        }
         if (sources.sidecars.isNotEmpty()) {
             // A failed optional load must not strand the primary movie. Every attempt
             // removes at least one source, so a broken movie can never retry forever.
@@ -212,18 +264,23 @@ internal class Playback(
     }
 
     override fun toggle() {
-        if (failed) return start()
+        if (failed || live && !playing) return start()
         val player = engine ?: return
         if (player.playWhenReady) player.pause() else player.play()
     }
 
     override fun skip(direction: Int) {
-        if (current.kind == Kind.AUDIO) open(index + direction)
+        if (live) {
+            val next = channelIndex(index, count, direction)
+            if (next != index && queue[next].isLiveChannel()) {
+                try { open(next) } catch (_: RuntimeException) { fail() }
+            }
+        } else if (current.kind == Kind.AUDIO) open(index + direction)
     }
 
     override fun seek(step: Long) {
         val player = engine ?: return
-        if (closed || failed || !prepared || duration <= 0 || !player.isCurrentMediaItemSeekable) return
+        if (live || closed || failed || !prepared || duration <= 0 || !player.isCurrentMediaItemSeekable) return
         position = seekPosition(player.currentPosition, step, duration)
         player.seekTo(position)
     }
@@ -231,8 +288,8 @@ internal class Playback(
     fun updateTime() {
         val player = engine ?: return
         if (closed || failed) return
-        position = player.currentPosition.coerceAtLeast(0)
-        if (player.duration > 0) {
+        if (!live) position = player.currentPosition.coerceAtLeast(0)
+        if (!live && player.duration > 0) {
             val ends = sources.length?.ends
             duration = if (ends == null) player.duration else selectedDuration(
                 player.duration, ends, player.currentTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO },
@@ -253,7 +310,7 @@ internal class Playback(
     fun tick() {
         updateTime()
         val player = engine ?: return
-        if (prepared && !failed && position >= duration && duration > 0 && duration < player.duration) {
+        if (!live && prepared && !failed && position >= duration && duration > 0 && duration < player.duration) {
             finishItem()
         }
     }
@@ -269,7 +326,7 @@ internal class Playback(
     }
 
     private fun save() {
-        if (!prepared || closed) return
+        if (live || !prepared || closed) return
         updateTime()
         if (position >= duration) history?.clear(current)
         else history?.save(current, position, engine?.duration?.takeIf { it > 0 } ?: duration)
@@ -284,6 +341,8 @@ internal class Playback(
         engine?.removeAnalyticsListener(analytics)
         engine?.release()
         engine = null
+        videoSource = null
+        vp6Retry = null
     }
 
     override fun onTracksChanged(tracks: Tracks) {

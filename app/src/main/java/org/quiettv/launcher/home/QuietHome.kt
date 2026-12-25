@@ -37,6 +37,7 @@ fun QuietHome(
     var initial by remember { mutableStateOf<String?>(null) }
     var direct by remember { mutableStateOf(false) }
     val cursor = remember { HomeCursor() }
+    var liveSelection by remember { mutableStateOf<Pair<String, String>?>(null) }
     fun toast(id: Int) = Toast.makeText(owner, context.getString(id), Toast.LENGTH_SHORT).show()
 
     fun show(dest: Menu?) {
@@ -79,6 +80,10 @@ fun QuietHome(
             }
         }
         LaunchedEffect(navigator) { navigator.refresh() }
+        LaunchedEffect(liveSelection, navigator) {
+            liveSelection?.let { navigator.selectLiveChannel(it.first, it.second) }
+            liveSelection = null
+        }
         fun activate(key: String) {
             navigator.choose(key)
             when {
@@ -102,7 +107,11 @@ fun QuietHome(
                 }
                 key.startsWith("status:") -> {
                     val volume = key.removePrefix("status:")
-                    if (volume.isNetworkSection()) model.retryNetwork(volume) else model.reload()
+                    when {
+                        volume.isPlaylist() -> model.iptv.refresh(volume.removePrefix("iptv:"))
+                        volume.isNetworkSection() -> model.retryNetwork(volume)
+                        else -> model.reload()
+                    }
                 }
                 else -> navigator.structure.file(key)?.let { file ->
                     when {
@@ -198,7 +207,8 @@ fun QuietHome(
     }
 
     if (player != null) {
-        PlayerScreen(player.items, player.startIndex, testingMuted) { model.player = null }
+        PlayerScreen(player.items, player.startIndex, testingMuted,
+            onLiveChannel = { liveSelection = player.volume to it }) { model.player = null }
     }
 }
 

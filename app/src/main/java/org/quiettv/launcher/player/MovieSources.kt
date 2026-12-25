@@ -48,6 +48,10 @@ internal class MovieSources(private val context: Context) {
         failedSidecar = null
         sidecars = emptyList()
         length?.cancel()
+        file.live?.let { live ->
+            length = null
+            return live.client.source(live.program)
+        }
         val uri = requireNotNull(file.uri)
         val media = MediaItem.fromUri(uri)
         length = if (file.kind == Kind.VIDEO && file.externalAudio.isEmpty() && file.id.endsWith(".mkv", true)) {

@@ -124,7 +124,8 @@ fun DashboardRow(
             Label(
                 when (row) {
                     is SectionRow.ChannelHeading -> row.title
-                    is SectionRow.Drive -> stringResource(if (row.id.isNetworkSection()) R.string.network_section_title
+                    is SectionRow.Drive -> stringResource(if (row.id.isPlaylist()) R.string.iptv_section
+                        else if (row.id.isNetworkSection()) R.string.network_section_title
                         else R.string.drive_title, row.volume.title)
                 },
                 42,
@@ -138,7 +139,11 @@ fun DashboardRow(
         }
         is SectionRow.Message -> {
             val key = row.keys.first()
-            val id = if (row.id.isNetworkSection()) networkStatus(row.status) else when (row.status) {
+            val id = if (row.id.isPlaylist()) when (row.status) {
+                VolumeStatus.SCANNING -> R.string.iptv_refreshing
+                VolumeStatus.EMPTY -> R.string.iptv_no_channels
+                else -> R.string.iptv_unavailable
+            } else if (row.id.isNetworkSection()) networkStatus(row.status) else when (row.status) {
                 VolumeStatus.NO_ACCESS -> when (access) {
                     Access.PARTIAL -> R.string.media_partial
                     Access.NONE -> R.string.grant_access
