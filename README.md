@@ -17,7 +17,7 @@ The optional controls for other players require notification access granted in A
 
 ### Sections and local network folders
 
-**Settings → Sections** shows favorites, visible removable volumes, saved shares and enabled app channels. Select a row with Up/Down, move it up with Left or down with Right, and press OK to choose List, Tiles or Horizontal row. The menu also has explicit move actions. Each section keeps its own presentation. A previously ordered USB volume retains its slot when disconnected. Upgrades keep the old file layout as the default until you choose another view for each section. The toolbar and optional current player remain above the ordered sections.
+**Settings → Sections** shows favorites, visible removable volumes, saved shares and enabled app channels. Select a row with Up/Down, move it up with Left or down with Right, and press OK to choose List, Tiles, Horizontal row or Compact row. The menu also has explicit move actions. Each section keeps its own presentation. A previously ordered USB volume retains its slot when disconnected. Upgrades keep the old file layout as the default until you choose another view for each section. The toolbar and optional current player remain above the ordered sections.
 
 In a horizontal row, Left/Right moves through the row, holding speeds up, and Up/Down leaves the row immediately. Folders expand to the right in the same row. The first nested item closes the folder. Returning from playback keeps the selected item. Home or a fresh launch starts at the top.
 
@@ -31,7 +31,13 @@ The app reads the root of each configured network folder, then requests one dire
 
 **Settings → App channels** explains the Android TV listings permission. Press **Allow access to TV listings** to request it. Leaving the menu without pressing the button never requests access. When allowed, QuietTV lists available Android TV preview channels with the number of usable cards. Select individual channels with OK. Empty channels can be selected and ordered. They appear at home once the publisher supplies cards. All start disabled. Channels use horizontal rows by default. Change their view and position in **Settings → Sections**.
 
-Only published rows visible through Android's TV Provider are available. Apps supply the content and decide when to update it. An account's subscriptions and watch history are not automatically accessible. Some devices restrict listing access. The launcher observes changes only in the foreground while a channel is enabled or the picker is open. It stores channel choices locally without caching video titles, links, artwork or playback history for these cards. No preview stream is started. OK requests a specific video in its publishing app. Unsupported links are skipped. The publisher must still be installed and able to handle the link. Disable individual channels in the picker or revoke access in Android app permissions.
+Only published rows visible through Android's TV Provider are available. Apps supply the content and decide when to update it. An account's subscriptions and watch history are not automatically accessible. Some devices restrict listing access. The launcher observes changes only in the foreground while a channel is enabled or the picker is open. It stores channel choices locally without writing video titles, links, artwork or playback history for these cards to disk. QuietTV never autoplays preview video. OK requests a specific video in its publishing app. Unsupported links are skipped. The publisher must still be installed and able to handle the link. Disable individual channels in the picker or revoke access in Android app permissions.
+
+### Compact rows and thumbnails
+
+**Settings → Sections → select a section → Compact row** fits six cards on a TV screen. The current title also appears in the heading. Longer names can still be truncated. The other horizontal mode remains available. In the compact mode Left and Right scroll, Up and Down leave the row, OK opens an item and Back returns. Favorites keep their application icons.
+
+**Thumbnails** is an independent switch for each drive, share and app channel. It starts off. All four views support it. Selected sections load only visible items when the dashboard is active. Folder, status and unsupported entries keep their icons. Network media files are read through a size-limited SMB session. Artwork is kept in a 16 MiB memory cache without writing it to a drive or share. See [thumbnail transport, limits and sources](docs/THUMBNAILS.md).
 
 ### Backgrounds
 
@@ -120,6 +126,7 @@ The [isolated navigation probe](tools/probe/README.md) measures frame commits an
 - `data` owns the catalog-source contract, removable storage, MediaStore, Android app discovery, notification access, external playback sessions and private wallpaper storage.
 - `home` builds independently rendered section rows. The flattened catalog applies sorting, filtering, expansion and focus rules. Navigation uses stable content keys. CatalogLayout plans a bounded window, CatalogNavigator handles focus and anchoring, and CatalogViewport draws visible files through CatalogPainter. Accessible names and actions follow the same cells.
 - `player` owns foreground playback, photo decoding, track choices, the transport state machine and bookmark lifetime. Its input is a folder-local queue of entries.
+- `thumbnails` manages visible image requests, cancellation, in-memory caching and read-only previews.
 - `channels` validates TV Provider links and resolves the source application. The home screen owns the permission flow and foreground subscription.
 - `network` owns the encrypted connection profiles and asynchronous folder state. `smb` supplies the read-only transport, catalog and offset reader.
 - `prefs` owns user configuration. No app IDs, media names, storage identifiers or network addresses are built into the product.

@@ -64,11 +64,16 @@ class ChannelProvider(context: Context) {
                     }
                 }
                 signal.throwIfCanceled()
-                query(PreviewPrograms.CONTENT_URI, programs, signal) { cursor ->
+                val program: (Cursor) -> Unit = { cursor ->
                     rows.program(
                         cursor.getLong(0), cursor.getLong(1), cursor.text(2), cursor.text(3),
                         cursor.text(4), cursor.getLong(5),
+                        cursor.optionalText(6), cursor.optionalText(7),
                     )
+                }
+                if (!query(PreviewPrograms.CONTENT_URI, withArtwork, signal, program)) {
+                    // A vendor provider may reject the optional image columns. Keep text-only cards.
+                    query(PreviewPrograms.CONTENT_URI, programs, signal, program)
                 }
                 if (continuation.isActive) continuation.resume(rows.result())
             } catch (denied: SecurityException) {
@@ -81,9 +86,15 @@ class ChannelProvider(context: Context) {
 
     private fun Cursor.text(index: Int): String = getString(index).orEmpty()
 
-    private inline fun query(uri: Uri, columns: Array<String>, signal: CancellationSignal, row: (Cursor) -> Unit) {
+    private fun Cursor.optionalText(index: Int): String? =
+        if (index < columnCount && getType(index) == Cursor.FIELD_TYPE_STRING) getString(index) else null
+
+    private inline fun query(
+        uri: Uri, columns: Array<String>, signal: CancellationSignal, row: (Cursor) -> Unit,
+    ): Boolean {
         try {
-            resolver.query(uri, columns, null, null, null, signal)?.use { cursor ->
+            val result = resolver.query(uri, columns, null, null, null, signal) ?: return false
+            result.use { cursor ->
                 while (cursor.moveToNext()) {
                     signal.throwIfCanceled()
                     try {
@@ -95,11 +106,13 @@ class ChannelProvider(context: Context) {
                     }
                 }
             }
+            return true
         } catch (denied: SecurityException) {
             throw denied
         } catch (_: RuntimeException) {
             signal.throwIfCanceled()
             // Keep the channels, even when programs are temporarily unavailable.
+            return false
         }
     }
 
@@ -150,6 +163,9 @@ class ChannelProvider(context: Context) {
         val programs = arrayOf(
             BaseColumns._ID, PreviewPrograms.COLUMN_CHANNEL_ID, BaseTvColumns.COLUMN_PACKAGE_NAME,
             PreviewPrograms.COLUMN_TITLE, PreviewPrograms.COLUMN_INTENT_URI, PreviewPrograms.COLUMN_WEIGHT,
+        )
+        val withArtwork = programs + arrayOf(
+            PreviewPrograms.COLUMN_THUMBNAIL_URI, PreviewPrograms.COLUMN_POSTER_ART_URI,
         )
     }
 }

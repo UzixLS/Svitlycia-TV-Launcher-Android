@@ -1,6 +1,7 @@
 package org.quiettv.launcher.home
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -42,6 +43,7 @@ internal class CatalogPainter(
     private val focus = androidx.compose.ui.graphics.Paint()
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bitmapBounds = RectF()
+    private val pictureClip = Path()
     private val closeTitle = context.getString(R.string.close_folder)
     private val semibold = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false)
         else Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -50,6 +52,8 @@ internal class CatalogPainter(
     private val tileAlign = if (p.light) Paint.Align.CENTER else Paint.Align.LEFT
     private val tileName = Face(if (p.light) 32 else 34, semibold, tileAlign)
     private val tileTime = Face(if (p.light) 26 else 27, Typeface.DEFAULT, tileAlign)
+    private val coverName = Face(31, semibold, Paint.Align.CENTER)
+    private val coverTime = Face(26, Typeface.DEFAULT, Paint.Align.CENTER)
     private var opacity = 255
 
     private inner class Face(size: Int, face: Typeface, align: Paint.Align) {
@@ -64,13 +68,17 @@ internal class CatalogPainter(
 
     // Never use Item as a key or retain it here. It contains the directory and all siblings.
     private class Caption(
-        val raw: String, val seconds: Long, val width: Int, val tile: Boolean,
+        val raw: String, val seconds: Long, val width: Int, val name: Face, val threeLines: Boolean,
         val first: String, val second: String?, val third: String?, val time: String, val reserve: Float,
     )
 
     private val captions = LruCache<String, Caption>(384)
 
-    private fun caption(item: CatalogTile, available: Float, tile: Boolean): Caption {
+    private fun caption(
+        item: CatalogTile, available: Float, tile: Boolean,
+        name: Face = if (tile) tileName else listName,
+        threeLines: Boolean = item is Program,
+    ): Caption {
         val raw = when {
             item is Item && item.status != null -> context.getString(folderStatus(item, compact = tile))
             item is Item && item.close -> closeTitle
@@ -79,7 +87,7 @@ internal class CatalogPainter(
         val seconds = if (item is Item && item.status == null) item.entry.durationMs / 1000 else 0
         val width = available.toInt().coerceAtLeast(1)
         val old = captions.get(item.key)
-        if (old != null && old.width == width && old.tile == tile &&
+        if (old != null && old.width == width && old.name === name && old.threeLines == threeLines &&
             old.raw == raw && old.seconds == seconds) return old
 
         val time = when {
@@ -95,7 +103,7 @@ internal class CatalogPainter(
             else -> 0f
         }
         val limit = (width - reserve).toInt().coerceAtLeast(1)
-        val ink = if (tile) tileName.ink else listName.ink
+        val ink = name.ink
         val title = raw.replace('\n', ' ').replace('\r', ' ')
         var first = title
         var second: String? = null
@@ -104,10 +112,10 @@ internal class CatalogPainter(
             if (tile) {
                 // A channel title can use three lines. Files reserve the last line for duration.
                 val layout = StaticLayout.Builder.obtain(title, 0, title.length, ink, limit)
-                    .setIncludePad(false).setMaxLines(if (item is Program) 3 else 2).build()
+                    .setIncludePad(false).setMaxLines(if (threeLines) 3 else 2).build()
                 val cut = layout.getLineEnd(0)
                 first = title.take(cut).trimEnd()
-                if (item is Program && layout.lineCount > 2) {
+                if (threeLines && layout.lineCount > 2) {
                     val next = layout.getLineEnd(1)
                     second = title.substring(cut, next).trim()
                     third = TextUtils.ellipsize(title.drop(next).trimStart(), ink, limit.toFloat(),
@@ -123,14 +131,15 @@ internal class CatalogPainter(
                 first = TextUtils.ellipsize(title, ink, limit.toFloat(), TextUtils.TruncateAt.MIDDLE).toString()
             }
         }
-        return Caption(raw, seconds, width, tile, first, second, third, time, reserve).also {
+        return Caption(raw, seconds, width, name, threeLines, first, second, third, time, reserve).also {
             captions.put(item.key, it)
         }
     }
 
     fun paint(
         canvas: Canvas, item: CatalogTile, x: Float, y: Float, width: Float, height: Float,
-        columns: Int, first: Boolean, last: Boolean, selected: Boolean, alpha: Float,
+        row: SectionRow.Content, picture: Bitmap?, first: Boolean, last: Boolean,
+        selected: Boolean, alpha: Float,
     ) {
         if (width <= 0f || height <= 0f || alpha <= 0f) return
         val save = canvas.save()
@@ -138,8 +147,8 @@ internal class CatalogPainter(
             canvas.translate(x, y)
             if (!canvas.clipRect(0f, 0f, width, height)) return
             opacity = (alpha.coerceAtMost(1f) * 255).roundToInt()
-            if (columns == 1) canvas.list(item, width, height, first, last, selected)
-            else canvas.tile(item, width, height, selected)
+            if (row.columns == 1) canvas.list(item, width, height, first, last, selected, row.thumbnails, picture)
+            else canvas.tile(item, width, height, selected, row, picture)
         } finally {
             canvas.restoreToCount(save)
         }
@@ -170,7 +179,10 @@ internal class CatalogPainter(
         }
     }
 
-    private fun Canvas.list(item: CatalogTile, w: Float, h: Float, first: Boolean, last: Boolean, selected: Boolean) {
+    private fun Canvas.list(
+        item: CatalogTile, w: Float, h: Float, first: Boolean, last: Boolean, selected: Boolean,
+        thumbnails: Boolean, picture: Bitmap?,
+    ) {
         val depth = (item as? Item)?.depth ?: 0
         val nested = depth > 0
         val inset = (depth.coerceAtMost(6) * 38 + 8) * dp
@@ -191,8 +203,13 @@ internal class CatalogPainter(
         }
         if (!last) drawRect(inset + 90 * dp, h - 1.8f * dp, w - 30 * dp, h - .2f * dp, fill.tinted(p.line))
         if (selected) target(left, 2 * dp, right - left, h - 4 * dp, 16 * dp, true)
-        icon(item, left + 24 * dp, middle, 50 * dp, selected)
-        val start = left + 100 * dp
+        val start = if (thumbnails) {
+            artwork(item, picture, left + 76 * dp, middle, 108 * dp, h - 16 * dp, 50 * dp, selected)
+            left + 152 * dp
+        } else {
+            icon(item, left + 24 * dp, middle, 50 * dp, selected)
+            left + 100 * dp
+        }
         val end = right - 24 * dp
         val label = caption(item, end - 24 * dp - start, false)
         drawText(label.first, start, middle + listName.baseline, listName.ink.tinted(fg))
@@ -203,7 +220,9 @@ internal class CatalogPainter(
         }
     }
 
-    private fun Canvas.tile(item: CatalogTile, w: Float, h: Float, selected: Boolean) {
+    private fun Canvas.tile(
+        item: CatalogTile, w: Float, h: Float, selected: Boolean, row: SectionRow.Content, picture: Bitmap?,
+    ) {
         if (item is Item && item.depth != 0) {
             val band = if (item.depth % 2 == 1) p.nesting
                 else if (p.light) Color(0xFFD8B98D) else Color(0xFF6D69A6)
@@ -213,6 +232,10 @@ internal class CatalogPainter(
         target(9 * dp, 9 * dp, w - 18 * dp, h - 18 * dp, 24 * dp, selected,
             if (nested) p.nested else p.card, if (item is Item && item.expanded) p.accent else p.line)
 
+        if (row.compact || row.thumbnails) {
+            cover(item, row, picture, w, h, selected)
+            return
+        }
         val label = caption(item, w - (if (p.light) 42 else 145) * dp, true)
         val fg = if (selected) p.focusText else p.text
         val lines = when {
@@ -236,6 +259,51 @@ internal class CatalogPainter(
         if (label.time.isNotEmpty()) {
             val center = top + extra + lines * tileName.step + gap + tileTime.step / 2f
             drawText(label.time, start, center + tileTime.baseline, tileTime.ink.tinted(if (selected) fg else p.secondary))
+        }
+    }
+
+    private fun Canvas.cover(
+        item: CatalogTile, row: SectionRow.Content, picture: Bitmap?, w: Float, h: Float, selected: Boolean,
+    ) {
+        val center = w / 2f
+        val imageHeight = row.pictureHeight * dp
+        val imageBottom = 21 * dp + imageHeight
+        artwork(item, picture, center, imageBottom - imageHeight / 2, w - 42 * dp, imageHeight, 76 * dp, selected)
+        val label = caption(item, w - 44 * dp, true, coverName, item is Program && !row.compact)
+        val lines = if (label.third != null) 3 else if (label.second != null) 2 else 1
+        val duration = if (label.time.isEmpty()) 0f else coverTime.step
+        val textHeight = coverName.step * lines + duration
+        val top = (imageBottom + h - 9 * dp - textHeight) / 2f
+        val baseline = top + coverName.step / 2f + coverName.baseline
+        val ink = coverName.ink.tinted(if (selected) p.focusText else p.text)
+        drawText(label.first, center, baseline, ink)
+        if (label.second != null) drawText(label.second, center, baseline + coverName.step, ink)
+        if (label.third != null) drawText(label.third, center, baseline + coverName.step * 2, ink)
+        if (duration > 0) {
+            val y = top + textHeight - duration / 2f + coverTime.baseline
+            drawText(label.time, center, y, coverTime.ink.tinted(if (selected) p.focusText else p.secondary))
+        }
+    }
+
+    /** Fit the complete image in its slot. Never crop faces or distort narrow movie posters. */
+    private fun Canvas.artwork(
+        item: CatalogTile, image: Bitmap?, x: Float, y: Float, w: Float, h: Float, size: Float, selected: Boolean,
+    ) {
+        if (image == null || image.isRecycled || image.width <= 0 || image.height <= 0) {
+            icon(item, x - size / 2, y, size, selected)
+            return
+        }
+        val ratio = minOf(w / image.width, h / image.height)
+        if (ratio <= 0f) return
+        val dx = image.width * ratio / 2
+        val dy = image.height * ratio / 2
+        bitmapBounds.set(x - dx, y - dy, x + dx, y + dy)
+        bitmapPaint.alpha = opacity
+        withSave {
+            pictureClip.rewind()
+            pictureClip.addRoundRect(bitmapBounds, 10 * dp, 10 * dp, Path.Direction.CW)
+            clipPath(pictureClip)
+            drawBitmap(image, null, bitmapBounds, bitmapPaint)
         }
     }
 

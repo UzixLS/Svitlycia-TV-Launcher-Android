@@ -6,8 +6,12 @@
     <string name="network_unavailable">Network folder unavailable · OK to retry</string>
     <string name="network_retry">OK to reconnect</string>
     <string name="section_strip">Horizontal row</string>
+    <string name="section_compact">Compact row</string>
+    <string name="section_thumbnails">Thumbnails</string>
     <string name="sections_help">OK to change the view. Move a section up with ← or down with →.</string>
     <string name="section_move_up">Move up</string>
     <string name="section_move_down">Move down</string>
     <string name="network_empty_folder">Folder is empty</string>
+    <string name="with_preview">%1$s, with thumbnail</string>
+    <string name="channel_thumbnails_hint">When thumbnails are on, QuietTV can load covers from the image server used by this app.</string>
 </resources>

@@ -63,7 +63,7 @@ class ChannelSectionsTest {
         assertNull(sections.program(a)!!.source)
     }
 
-    @Test fun arrowTransitionsPreserveChannelSelectionInAllThreeViews() {
+    @Test fun arrowTransitionsPreserveChannelSelectionInAllViews() {
         for (view in SectionView.entries) {
             val prefs = SectionSettings(views = mapOf(first to view))
             val nav = navigator(listOf(feed(first, 8), feed(other, 8)), prefs)
@@ -71,7 +71,7 @@ class ChannelSectionsTest {
             assertEquals(when (view) {
                 SectionView.LIST -> 8
                 SectionView.TILES -> 3
-                SectionView.STRIP -> 1
+                SectionView.STRIP, SectionView.COMPACT -> 1
             }, rows.size)
             nav.move(0, 1)
             assertEquals(nav.structure.programKey(first, 0), nav.current.value)

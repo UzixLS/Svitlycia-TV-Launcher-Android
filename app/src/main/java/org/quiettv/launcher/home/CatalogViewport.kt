@@ -18,7 +18,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import org.quiettv.launcher.R
+import org.quiettv.launcher.prefs.SectionView
+import org.quiettv.launcher.thumbnails.ThumbnailLoader
 
 /**
  * File rows share a single display list. A held key only changes the selected key and, at
@@ -27,6 +32,7 @@ import org.quiettv.launcher.R
 @Composable
 internal fun CatalogViewport(
     navigator: CatalogNavigator, access: Access, onPick: (String) -> Unit, modifier: Modifier,
+    thumbnails: ThumbnailLoader, visible: Boolean,
 ) {
     val context = LocalContext.current
     val p = palette
@@ -37,6 +43,30 @@ internal fun CatalogViewport(
         CatalogPainter(context, p, geometry.density, geometry.font)
     }
     val selection = navigator.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, navigator, thumbnails, visible) {
+        if (!visible) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                // Sample at a window/priority change and when the animation settles.
+                // Neither a rendered frame nor a cache update queues more requests.
+                var previous: List<String>? = null
+                snapshotFlow {
+                    val current = navigator.frame
+                    Triple(current, selection.value, current.fraction >= 1f)
+                }.collect { (current, active) ->
+                    val (cards, posters) = current.visibleThumbnails(active)
+                    val keys = cards.map { it.key }
+                    if (keys != previous) {
+                        previous = keys
+                        thumbnails.show(cards, posters)
+                    }
+                }
+            } finally {
+                thumbnails.show(emptyList(), emptySet())
+            }
+        }
+    }
     val density = LocalDensity.current
     val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
     var spoken by remember(accessibility) { mutableStateOf(accessibility.isEnabled) }
@@ -72,6 +102,9 @@ internal fun CatalogViewport(
                 if (key != null) onPick(key)
             }
         }) {
+            // Observe memory-cache completion in the draw phase only.
+            @Suppress("UNUSED_EXPRESSION")
+            thumbnails.revision
             val active = selection.value
             val t = frame.fraction
             drawIntoCanvas { output ->
@@ -86,7 +119,10 @@ internal fun CatalogViewport(
                     val row = cell.row as SectionRow.Content
                     val columns = row.columns
                     val width = size.width / columns
-                    painter.paint(canvas, file, motion.x(t) * width, y, width, height, columns,
+                    val x = motion.x(t)
+                    if (x + 1 <= 0f || x >= columns) continue
+                    val picture = if (row.thumbnails) thumbnails.peek(file) else null
+                    painter.paint(canvas, file, x * width, y, width, height, row, picture,
                         row.first, row.last, !motion.leaving && file.key == active, opacity)
                 }
             }
@@ -109,6 +145,10 @@ internal fun CatalogViewport(
                             if (file.close) close else if (filename.startsWith("$raw.")) filename else raw
                         }
                 }
+                val label = if ((cell.row as? SectionRow.Content)?.thumbnails == true) {
+                    thumbnails.revision
+                    if (thumbnails.peek(file) != null) stringResource(R.string.with_preview, name) else name
+                } else name
                 Box(
                     Modifier.fillMaxWidth(1f / cell.row.columns)
                         .height(with(density) { cell.height.toDp() })
@@ -117,7 +157,7 @@ internal fun CatalogViewport(
                             translationY = motion.y(frame.fraction)
                         }
                         .semantics {
-                            contentDescription = name
+                            contentDescription = label
                             selected = cell.key == selection.value
                             role = Role.Button
                             onClick { onPick(cell.key); true }
@@ -159,7 +199,25 @@ internal fun CatalogViewport(
                             val range = if (place == null) "${start + 1}–$last" else (place + 1).toString()
                             "‹  $range / ${strip.keys.size}  ›"
                         }
-                        DashboardRow(row, highlight(row, selection), access, onPick, indicator)
+                        val detail = when {
+                            strip is SectionRow.Content && strip.compact ||
+                                strip is SectionRow.Favorites && strip.view == SectionView.COMPACT -> {
+                                val sections = frame.layout.sections
+                                val active = selection.value
+                                val col = if (sections.row(active) === strip) sections.nav.locate(active)?.col else null
+                                when {
+                                    col == null -> ""
+                                    strip is SectionRow.Favorites -> strip.apps[col].title
+                                    strip is SectionRow.Content -> {
+                                        val tile = strip.items[col]
+                                        if (tile is Item && (tile.close || tile.status != null)) "" else tile.title
+                                    }
+                                    else -> ""
+                                }
+                            }
+                            else -> ""
+                        }
+                        DashboardRow(row, highlight(row, selection), access, onPick, indicator, detail)
                     }
                 }
             }

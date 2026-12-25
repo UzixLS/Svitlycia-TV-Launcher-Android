@@ -7,6 +7,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import org.quiettv.launcher.R
+import org.quiettv.launcher.prefs.FAVORITES_SECTION
 import org.quiettv.launcher.prefs.SectionView
 
 @Composable
@@ -32,6 +33,7 @@ internal fun SectionsPanel(model: HomeModel) {
         SectionView.LIST -> R.string.list
         SectionView.TILES -> R.string.tiles
         SectionView.STRIP -> R.string.section_strip
+        SectionView.COMPACT -> R.string.section_compact
     })
     fun move(id: String, delta: Int) {
         val prefs = model.prefs
@@ -64,6 +66,7 @@ internal fun SectionsPanel(model: HomeModel) {
                     SectionView.LIST -> Icons.AutoMirrored.Rounded.ViewList
                     SectionView.TILES -> Icons.Rounded.GridView
                     SectionView.STRIP -> Icons.Rounded.ViewColumn
+                    SectionView.COMPACT -> Icons.Rounded.ViewModule
                 }
                 add(Choice(view.name, name(view), tick = mode == view, symbol = symbol) {
                     val prefs = model.prefs
@@ -71,11 +74,21 @@ internal fun SectionsPanel(model: HomeModel) {
                     editing = null
                 })
             }
+            if (id != FAVORITES_SECTION) {
+                val on = id in p.sections.thumbnails
+                add(Choice("thumbnails", context.getString(R.string.section_thumbnails),
+                    context.getString(if (on) R.string.enabled else R.string.disabled),
+                    symbol = Icons.Rounded.Photo) {
+                    val prefs = model.prefs
+                    model.update(prefs.copy(sections = prefs.sections.toggleThumbnails(id)))
+                })
+            }
             if (id != ordered.first()) add(Choice("up", context.getString(R.string.section_move_up),
                 symbol = Icons.Rounded.KeyboardArrowUp) { move(id, -1); editing = null })
             if (id != ordered.last()) add(Choice("down", context.getString(R.string.section_move_down),
                 symbol = Icons.Rounded.KeyboardArrowDown) { move(id, 1); editing = null })
         }
-        Options(title(id), rows, "", mode.name)
+        val hint = if (id in channels) context.getString(R.string.channel_thumbnails_hint) else ""
+        Options(title(id), rows, hint, mode.name)
     }
 }

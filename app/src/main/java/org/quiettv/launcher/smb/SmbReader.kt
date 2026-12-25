@@ -54,3 +54,13 @@ internal class SmbReader(
         if (closed.compareAndSet(false, true)) sanitized { connection.close() }
     }
 }
+
+/** Constrain thumbnail transport requests below read-ahead, even on backward seeks. */
+internal class SmbReadAllowance(private var remaining: Long) {
+    fun request(count: Int): Int {
+        if (remaining <= 0L || count <= 0) throw EOFException()
+        val accepted = minOf(count.toLong(), remaining).toInt()
+        remaining -= accepted
+        return accepted
+    }
+}

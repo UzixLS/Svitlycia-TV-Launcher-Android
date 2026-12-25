@@ -184,6 +184,7 @@ internal fun NetworkFoldersPanel(model: HomeModel, done: () -> Unit) {
         runTask {
             try {
                 network.save(options, secret, verify)
+                model.thumbnails.clear()
                 list(options.id)
             } catch (e: SmbException) {
                 currentCoroutineContext().ensureActive()
@@ -277,6 +278,7 @@ internal fun NetworkFoldersPanel(model: HomeModel, done: () -> Unit) {
             options += Choice("remove", t(R.string.net_remove)) {
                 runTask {
                     network.remove(draft.id)
+                    model.thumbnails.clear()
                     val prefs = model.prefs
                     model.update(prefs.copy(sections = prefs.sections.without("smb:" + draft.id)))
                     list("add")

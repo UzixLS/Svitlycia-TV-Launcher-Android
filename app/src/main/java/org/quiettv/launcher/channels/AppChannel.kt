@@ -13,7 +13,11 @@ data class ChannelCard(
     internal val sourcePackage: String = "",
     internal val dataUri: String = "",
     internal val activityName: String = "",
+    internal val thumbnailUri: String = "",
+    internal val posterArtUri: String = "",
 ) {
+    val imageKey: String = ChannelArtwork.cacheKey(sourcePackage, thumbnailUri, posterArtUri)
+
     override fun toString() = "ChannelCard"
 }
 
@@ -23,7 +27,10 @@ internal class ChannelRows(private val label: (String) -> String?) {
         val cards = mutableListOf<Program>()
     }
 
-    private class Program(val id: Long, val weight: Long, val title: String, val link: ChannelLink)
+    private class Program(
+        val id: Long, val weight: Long, val title: String, val link: ChannelLink,
+        val thumbnail: String, val poster: String,
+    )
     private val rows = linkedMapOf<Long, Row>()
     private val seen = hashSetOf<Long>()
     private val labels = mutableMapOf<String, String>()
@@ -41,20 +48,26 @@ internal class ChannelRows(private val label: (String) -> String?) {
         rows[id] = Row(owner, title, provider)
     }
 
-    fun program(id: Long, channelId: Long, owner: String, title: String, raw: String, weight: Long) {
+    fun program(
+        id: Long, channelId: Long, owner: String, title: String, raw: String, weight: Long,
+        thumbnail: String? = null, poster: String? = null,
+    ) {
         val row = rows[channelId] ?: return
         if (owner != row.owner || id <= 0L || id in seen) return
         val text = clean(title)
         if (text.isEmpty()) return
         val link = ChannelLink.parse(owner, raw) ?: return
         seen.add(id)
-        row.cards.add(Program(id, weight, text, link))
+        row.cards.add(Program(id, weight, text, link, ChannelArtwork.validated(owner, thumbnail),
+            ChannelArtwork.validated(owner, poster)))
     }
 
     fun result(): List<AppChannel> = rows.map { (id, row) ->
         val key = row.provider?.takeIf { providerCounts[it] == 1 } ?: "channel:" + row.owner + ":row:" + id
         val cards = row.cards.sortedWith(compareByDescending<Program> { it.weight }.thenBy { it.id }).map {
-            ChannelCard(key + ":card:" + it.id, it.title, row.owner, it.link.data, it.link.activity)
+            ChannelCard(
+                key + ":card:" + it.id, it.title, row.owner, it.link.data, it.link.activity, it.thumbnail, it.poster,
+            )
         }
         AppChannel(key, row.title, cards)
     }.sortedWith { a, b -> compareNames(a.title, b.title).takeIf { it != 0 } ?: a.key.compareTo(b.key) }

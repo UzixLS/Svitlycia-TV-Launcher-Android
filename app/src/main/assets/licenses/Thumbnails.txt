@@ -1,0 +1,43 @@
+OkHttp and Okio are distributed under the Apache License, version 2.0.
+See smb/Apache-2.0.txt for the license text.
+
+okhttp-android-5.4.0
+Copyright (C) 2010 The Android Open Source Project
+Copyright (C) 2011 The Android Open Source Project
+Copyright (C) 2012 Square, Inc.
+Copyright (C) 2012 The Android Open Source Project
+Copyright (C) 2013 Square, Inc.
+Copyright (C) 2014 Square, Inc.
+Copyright (C) 2015 Square, Inc.
+Copyright (C) 2016 Square, Inc.
+Copyright (C) 2017 Square, Inc.
+Copyright (C) 2018 Square, Inc.
+Copyright (C) 2019 Square, Inc.
+Copyright (C) 2020 Square, Inc.
+Copyright (C) 2021 Square, Inc.
+Copyright (C) 2022 Block, Inc.
+Copyright (C) 2022 Square, Inc.
+Copyright (C) 2023 Block, Inc.
+Copyright (C) 2023 Square, Inc.
+Copyright (C) 2024 Block, Inc.
+Copyright (C) 2024 Square, Inc.
+Copyright (C) 2025 Block, Inc.
+Copyright (C) 2025 Square, Inc.
+Copyright (c) 2022 Square, Inc.
+Copyright (c) 2025 Block, Inc.
+Copyright 2013 Twitter, Inc.
+
+okio-jvm-3.17.0
+Copyright (C) 2014 Square, Inc.
+Copyright (C) 2015 Square, Inc.
+Copyright (C) 2016 Square, Inc.
+Copyright (C) 2017 Square, Inc.
+Copyright (C) 2018 Square, Inc.
+Copyright (C) 2019 Square, Inc.
+Copyright (C) 2020 Square, Inc.
+Copyright (C) 2020 Square, Inc. and others.
+Copyright (C) 2021 Square, Inc.
+Copyright (C) 2023 Square, Inc.
+Copyright (C) 2024 Square, Inc.
+Copyright (C) 2025 Square, Inc.
+Copyright 2014 Square Inc.

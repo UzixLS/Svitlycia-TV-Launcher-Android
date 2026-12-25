@@ -74,7 +74,7 @@ private fun Clock() {
 @Composable
 fun DashboardRow(
     row: SectionRow, active: String, access: Access,
-    onPick: (String) -> Unit, indicator: String = "",
+    onPick: (String) -> Unit, indicator: String = "", detail: String = "",
 ) {
     val p = palette
     when (row) {
@@ -106,6 +106,7 @@ fun DashboardRow(
         is SectionRow.Favorites -> Column(Modifier.fillMaxWidth().padding(top = if (row.first) 22.dp else 12.dp)) {
             if (row.first) Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label(stringResource(R.string.favorites), 43, Modifier.weight(1f), strong = true)
+                if (detail.isNotEmpty()) Label(detail, 31, Modifier.weight(2.2f).padding(horizontal = 24.dp))
                 if (indicator.isNotEmpty()) Label(indicator, 29, color = p.secondary)
             }
             if (row.strip == null) Row(
@@ -130,6 +131,9 @@ fun DashboardRow(
                 Modifier.weight(1f),
                 strong = true,
             )
+            if (detail.isNotEmpty()) {
+                Label(detail, 30, Modifier.weight(2.2f).padding(horizontal = 24.dp), lines = 2)
+            }
             if (indicator.isNotEmpty()) Label(indicator, 29, color = p.secondary)
         }
         is SectionRow.Message -> {
@@ -167,6 +171,22 @@ internal fun FavoriteCard(
 ) {
     val p = palette
     val app = row.apps.getOrNull(index)
+    if (app != null && row.view == SectionView.COMPACT) {
+        val tint = if (selected) p.focusText else p.text
+        Column(
+            modifier.height(compactAppHeight(LocalDensity.current.fontScale).dp)
+                .target(selected, { onPick(row.keys[index]) }, 24, p.card, p.line, app.title)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val icon = remember(app.icon) { app.icon.asImageBitmap() }
+            Image(icon, null, Modifier.size(92.dp), contentScale = ContentScale.Fit)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Label(app.title, 31, color = tint, strong = true, lines = 2)
+            }
+        }
+        return
+    }
     val list = row.view == SectionView.LIST
     val size = when {
         list -> 98.dp * LocalDensity.current.fontScale

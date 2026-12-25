@@ -66,7 +66,7 @@ internal object SmbTransport {
 
     /** Blocking. The media loader owns this file and must close it even on cancellation. */
     @Throws(SmbException::class)
-    fun open(location: SmbLocation, path: String): SmbFile = sanitized {
+    fun open(location: SmbLocation, path: String, byteLimit: ((Long) -> Long)? = null): SmbFile = sanitized {
         if (path.isEmpty()) invalid()
         val target = location.remote(path)
         val link = Link(location.username.isEmpty())
@@ -80,8 +80,9 @@ internal object SmbTransport {
             if (file.path != target) invalid()
             val length = file.length
             if (length < 0L) throw SmbException(SmbError.IO)
+            val allowance = byteLimit?.let { SmbReadAllowance(it(length)) }
             val remote = SmbReader(length, link) { buffer, position, offset, count ->
-                file.read(buffer, position, offset, count)
+                file.read(buffer, position, offset, allowance?.request(count) ?: count)
             }
             opened = true
             remote

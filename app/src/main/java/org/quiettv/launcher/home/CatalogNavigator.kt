@@ -32,6 +32,12 @@ internal data class RowGeometry(val density: Float, val font: Float, val columns
     val height = heightFor(columns)
     fun heightFor(count: Int) = ((if (count == 1) 74 else if (light) 246 else 188) * density * font).roundToInt()
 
+    /** Leave the picture slot in place when a cache miss shows the generic icon. */
+    fun heightFor(row: SectionRow.Content): Int {
+        if (row.columns == 1 || !row.compact && !row.thumbnails) return heightFor(row.columns)
+        return ((row.pictureHeight + 48 + row.captionHeight * font) * density).roundToInt()
+    }
+
     fun below(folder: Boolean, count: Int = columns) = when {
         !folder -> 0
         count == 1 -> 2 * heightFor(count)
@@ -43,7 +49,7 @@ internal data class RowGeometry(val density: Float, val font: Float, val columns
         y: Int, viewport: Int,
     ): String {
         val origin = structure.nav.locate(folder) ?: return fallback
-        val rowHeight = heightFor(structure.rows[origin.row].columns)
+        val rowHeight = heightFor(structure.rows[origin.row] as? SectionRow.Content ?: return fallback)
         fun fits(key: String): Boolean {
             val row = structure.nav.locate(key)?.row ?: return false
             return y + (row - origin.row + 1) * rowHeight <= viewport
@@ -69,7 +75,7 @@ internal class CatalogNavigator(
     val current = derivedStateOf { resolveSelection(structure) }
     val pageSize get(): Int {
         val row = structure.row(current.value)
-        val height = if (row is SectionRow.Content) geometry.heightFor(row.columns) else geometry.height
+        val height = if (row is SectionRow.Content) geometry.heightFor(row) else geometry.height
         return (viewport / height - 1).coerceAtLeast(2)
     }
 
@@ -333,8 +339,14 @@ internal class CatalogNavigator(
             present(0, animate = !restoring)
             return
         }
-        val reserve = if (row.strip != null) 0 else geometry.below(opening, row.columns)
-        val upper = geometry.margin
+        val reserve = when {
+            row.strip != null || !opening -> 0
+            row.columns == 1 -> layout.height(cell.row) * 2
+            else -> layout.height(cell.row)
+        }
+        // Keep the selected compact title and its section name above the cards.
+        val upper = if (row is SectionRow.Content && row.compact) layout.height(cell.row - 1)
+            else geometry.margin
         val lower = (viewport - layout.height(cell.row) - reserve - geometry.margin).coerceAtLeast(upper)
         val top = layout.top(cell.row)
         val y = if (restoring) cursor.selectedY ?: (top - frame.origin) else top - frame.origin

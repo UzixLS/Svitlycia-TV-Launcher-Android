@@ -6,8 +6,12 @@
     <string name="network_unavailable">Мережева папка недоступна · OK — повторити</string>
     <string name="network_retry">OK — повторити</string>
     <string name="section_strip">Горизонтальна стрічка</string>
+    <string name="section_compact">Компактна стрічка</string>
+    <string name="section_thumbnails">Мініатюри</string>
     <string name="sections_help">OK — вибрати вигляд. Щоб підняти розділ, натисніть ←, щоб опустити — →.</string>
     <string name="section_move_up">Підняти вище</string>
     <string name="section_move_down">Опустити нижче</string>
     <string name="network_empty_folder">Папка порожня</string>
+    <string name="with_preview">%1$s, з мініатюрою</string>
+    <string name="channel_thumbnails_hint">Якщо ввімкнути мініатюри, QuietTV зможе завантажувати обкладинки із сервера зображень цього застосунку.</string>
 </resources>

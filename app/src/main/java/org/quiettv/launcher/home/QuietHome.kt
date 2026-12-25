@@ -185,7 +185,8 @@ fun QuietHome(
             ) {
                 val selected = navigator.current
                 Header(highlight(SectionRow.Header, selected), pick)
-                CatalogViewport(navigator, access, pick, Modifier.fillMaxWidth().weight(1f))
+                CatalogViewport(navigator, access, pick, Modifier.fillMaxWidth().weight(1f),
+                    model.thumbnails, menu == null && player == null)
             }
             menu?.let { panel ->
                 MenuPanel(model, panel, wallpaper, initial, { target, focus ->

@@ -3,6 +3,7 @@ package org.quiettv.launcher.home
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
+import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.prefs.SectionView
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -17,14 +18,19 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
         with(geometry) {
             for (i in 1 until sections.rows.size) {
                 val heightPx = when (val row = sections.rows[i]) {
-                    is SectionRow.Content -> heightFor(row.columns).also { tallest = maxOf(tallest, it) }
+                    is SectionRow.Content -> heightFor(row).also { tallest = maxOf(tallest, it) }
                     SectionRow.Header -> 0
                     is SectionRow.Heading -> (115 * density).roundToInt()
                     is SectionRow.Message -> ((62 + 44 * font) * density).roundToInt()
                     is SectionRow.Media -> (118 * density).roundToInt()
                     is SectionRow.Favorites -> {
                         val label = if (row.first) 42 + 51 * font else 12f
-                        val card = if (row.view == SectionView.LIST) 98 * font else if (light) 157f else 204f
+                        val card = when {
+                            row.view == SectionView.LIST -> 98 * font
+                            row.view == SectionView.COMPACT && row.apps.isNotEmpty() -> compactAppHeight(font)
+                            light -> 157f
+                            else -> 204f
+                        }
                         ((label + card) * density).roundToInt()
                     }
                 }
@@ -161,4 +167,36 @@ internal class CatalogFrame(
 
     fun shownY(key: String) = cells.firstOrNull { it.cell.key == key && !it.leaving }
         ?.y(fraction)?.roundToInt()
+}
+
+internal fun compactAppHeight(font: Float) = 116f + 80f * font
+
+/** No layout overscan, outgoing cells or not-yet-visible incoming cells reach the loader. */
+internal fun CatalogFrame.visibleThumbnails(active: String): Pair<List<CatalogTile>, Set<String>> {
+    val selected = layout.sections.row(active)
+    val visible = ArrayList<CatalogTile>()
+    val posters = mutableSetOf<String>()
+    var priority = 0
+    val t = fraction
+    for (motion in files) {
+        val cell = motion.cell
+        val row = cell.row as? SectionRow.Content ?: continue
+        if (!row.thumbnails || motion.leaving || motion.alpha(t) <= 0f) continue
+        if (cell.column < 0 || cell.column >= row.columns || cell.y >= viewport || cell.y + cell.height <= 0) continue
+        val x = motion.x(t)
+        val y = motion.y(t)
+        if (x + 1 <= 0 || x >= row.columns || y >= viewport || y + cell.height <= 0) continue
+        val tile = cell.tile ?: continue
+        when (tile) {
+            is Program -> if (row.compact) posters.add(tile.key)
+            is Item -> if (tile.status != null || tile.close || tile.entry.kind == Kind.FOLDER ||
+                tile.entry.kind == Kind.OTHER) continue
+        }
+        when {
+            cell.key == active -> { visible.add(0, tile); priority++ }
+            row === selected -> visible.add(priority++, tile)
+            else -> visible.add(tile)
+        }
+    }
+    return visible to posters
 }

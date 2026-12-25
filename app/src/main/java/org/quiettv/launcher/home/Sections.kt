@@ -9,6 +9,9 @@ import org.quiettv.launcher.prefs.FAVORITES_SECTION
 import org.quiettv.launcher.prefs.SectionSettings
 import org.quiettv.launcher.prefs.SectionView
 
+private const val COMPACT_SLOTS = 6
+private val SectionView.horizontal get() = this == SectionView.STRIP || this == SectionView.COMPACT
+
 /** Keys belong to content, never to its current row or grid column. */
 const val ALL = "apps"
 const val NOTIFY = "notifications"
@@ -36,8 +39,12 @@ sealed class SectionRow(
         val apps: List<TvApp>, val first: Boolean, val view: SectionView = SectionView.TILES,
     ) : SectionRow(
         if (apps.isEmpty()) listOf(PIN) else apps.map { "app:${it.id}" },
-        if (view == SectionView.STRIP) 3 else apps.size.coerceAtLeast(1),
-        FAVORITES_SECTION.takeIf { view == SectionView.STRIP && apps.isNotEmpty() },
+        when (view) {
+            SectionView.STRIP -> 3
+            SectionView.COMPACT -> COMPACT_SLOTS
+            else -> apps.size.coerceAtLeast(1)
+        },
+        FAVORITES_SECTION.takeIf { view.horizontal && apps.isNotEmpty() },
     ) {
         override val lazyKey get() = if (strip == null) super.lazyKey else "favorites-heading"
     }
@@ -56,19 +63,29 @@ sealed class SectionRow(
 
     sealed class Content(
         tiles: List<CatalogTile>, val first: Boolean, val last: Boolean, columns: Int, strip: String?,
+        val compact: Boolean, val thumbnails: Boolean,
     ) : SectionRow(if (tiles.size == 1) listOf(tiles[0].key) else tiles.map { it.key }, columns, strip) {
         abstract val items: List<CatalogTile>
+
+        // Full-HD design units. Picture and caption are independent of load state.
+        internal val pictureHeight get() = when {
+            !thumbnails -> 76
+            compact && this is Cards -> 288
+            compact -> 140
+            else -> 192
+        }
+        internal val captionHeight get() = if (compact && this is Cards) 80 else 120
     }
 
     class Files(
         override val items: List<Item>, first: Boolean, last: Boolean,
-        columns: Int, strip: String? = null,
-    ) : Content(items, first, last, columns, strip)
+        columns: Int, strip: String? = null, compact: Boolean = false, thumbnails: Boolean = false,
+    ) : Content(items, first, last, columns, strip, compact, thumbnails)
 
     class Cards(
         val id: String, override val items: List<Program>, val offset: Int, last: Boolean,
-        columns: Int, strip: String?,
-    ) : Content(items, offset == 0, last, columns, strip)
+        columns: Int, strip: String?, compact: Boolean = false, thumbnails: Boolean = false,
+    ) : Content(items, offset == 0, last, columns, strip, compact, thumbnails)
 }
 
 sealed interface BackTarget {
@@ -103,7 +120,7 @@ class Sections(
                 val count = when (view) {
                     SectionView.LIST -> 1
                     SectionView.TILES -> 3
-                    SectionView.STRIP -> apps.size.coerceAtLeast(1)
+                    SectionView.STRIP, SectionView.COMPACT -> apps.size.coerceAtLeast(1)
                 }
                 if (apps.isEmpty()) add(SectionRow.Favorites(emptyList(), true, view))
                 apps.chunked(count).forEachIndexed { index, group ->
@@ -111,6 +128,8 @@ class Sections(
                 }
                 continue
             }
+            val compact = view == SectionView.COMPACT
+            val thumbnails = id in settings.thumbnails
             val channel = feeds[id]
             if (channel != null) {
                 val items = channel.cards.distinctBy { it.key }.map { Program(id, it, sources[it.sourcePackage]) }
@@ -120,13 +139,14 @@ class Sections(
                     SectionView.LIST -> 1
                     SectionView.TILES -> columns.coerceIn(2, 4)
                     SectionView.STRIP -> 3
+                    SectionView.COMPACT -> COMPACT_SLOTS
                 }
-                val strip = view == SectionView.STRIP
+                val strip = view.horizontal
                 val size = if (strip) items.size else count
                 for (offset in items.indices step size) {
                     val end = minOf(items.size, offset + size)
                     add(SectionRow.Cards(id, items.subList(offset, end), offset, end == items.size,
-                        count, id.takeIf { strip }))
+                        count, id.takeIf { strip }, compact, thumbnails))
                 }
                 continue
             }
@@ -145,16 +165,17 @@ class Sections(
                 continue
             }
             val items = Catalog.items(drive, expanded[drive.id].orEmpty())
-            if (view == SectionView.STRIP) {
-                // Three slots let the selected folder, Close and the first child coexist.
-                add(SectionRow.Files(items, true, true, columns.coerceAtLeast(3), id))
+            if (view.horizontal) {
+                // At least three slots let the selected folder, Close and the first child coexist.
+                val slots = if (compact) COMPACT_SLOTS else columns.coerceAtLeast(3)
+                add(SectionRow.Files(items, true, true, slots, id, compact, thumbnails))
                 continue
             }
             val count = if (view == SectionView.LIST) 1 else columns.coerceAtLeast(2)
             for (offset in items.indices step count) {
                 val end = minOf(offset + count, items.size)
                 val group = if (count == 1) listOf(items[offset]) else items.subList(offset, end)
-                add(SectionRow.Files(group, offset == 0, end == items.size, count))
+                add(SectionRow.Files(group, offset == 0, end == items.size, count, thumbnails = thumbnails))
             }
         }
     }

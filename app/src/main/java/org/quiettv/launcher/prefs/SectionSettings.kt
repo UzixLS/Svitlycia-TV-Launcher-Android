@@ -1,6 +1,6 @@
 package org.quiettv.launcher.prefs
 
-enum class SectionView { LIST, TILES, STRIP }
+enum class SectionView { LIST, TILES, STRIP, COMPACT }
 
 const val FAVORITES_SECTION = "favorites"
 
@@ -8,6 +8,7 @@ const val FAVORITES_SECTION = "favorites"
 data class SectionSettings(
     val order: List<String> = emptyList(),
     val views: Map<String, SectionView> = emptyMap(),
+    val thumbnails: Set<String> = emptySet(),
 ) {
     fun ordered(volumes: List<String>): List<String> {
         val present = linkedSetOf(FAVORITES_SECTION).apply { addAll(volumes) }
@@ -39,7 +40,13 @@ data class SectionSettings(
 
     fun withView(id: String, view: SectionView) = copy(views = views + (id to view))
 
-    fun without(id: String) = copy(order = order - id, views = views - id)
+    fun toggleThumbnails(id: String): SectionSettings = when {
+        id == FAVORITES_SECTION -> this
+        id in thumbnails -> copy(thumbnails = thumbnails - id)
+        else -> copy(thumbnails = thumbnails + id)
+    }
+
+    fun without(id: String) = copy(order = order - id, views = views - id, thumbnails = thumbnails - id)
 
     internal fun encodeViews() = views.mapTo(mutableSetOf()) { (id, value) -> "${value.name}:$id" }
 

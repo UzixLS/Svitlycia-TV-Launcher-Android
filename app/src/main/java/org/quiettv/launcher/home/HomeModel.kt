@@ -16,6 +16,7 @@ import org.quiettv.launcher.data.*
 import org.quiettv.launcher.network.NetworkCatalog
 import org.quiettv.launcher.prefs.PreferenceStore
 import org.quiettv.launcher.prefs.Preferences
+import org.quiettv.launcher.thumbnails.ThumbnailLoader
 
 fun requiredMediaPermissions(): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(READ_MEDIA_AUDIO, READ_MEDIA_VIDEO, READ_MEDIA_IMAGES, READ_MEDIA_VISUAL_USER_SELECTED)
@@ -45,6 +46,7 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
 
     var prefs by mutableStateOf(store.read())
         private set
+    internal val thumbnails = ThumbnailLoader(app, viewModelScope)
     internal val feeds = AppFeeds(app, viewModelScope, prefs.channels)
     val selectedChannels: List<AppChannel> get() = feeds.selected
     fun playCard(card: ChannelCard): Boolean = feeds.open(card)
@@ -76,7 +78,10 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         homeRequest++
     }
 
-    fun pause() = feeds.foreground(false)
+    fun pause() {
+        thumbnails.show(emptyList())
+        feeds.foreground(false)
+    }
 
     fun resume() {
         feeds.foreground(true)
@@ -97,6 +102,9 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         prefs = next
         store.save(next)
         if (next.channels != before.channels) feeds.choose(next.channels)
+        if (next.sections.thumbnails != before.sections.thumbnails || next.channels != before.channels) {
+            thumbnails.clear()
+        }
         if ((Kind.OTHER in next.types) != (Kind.OTHER in before.types)) reload()
         if (next.remote != before.remote) watchPlayback()
     }

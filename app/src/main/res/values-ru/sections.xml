@@ -6,8 +6,12 @@
     <string name="network_unavailable">Сетевая папка недоступна · OK — повторить</string>
     <string name="network_retry">OK — повторить</string>
     <string name="section_strip">Горизонтальная лента</string>
+    <string name="section_compact">Компактная лента</string>
+    <string name="section_thumbnails">Миниатюры</string>
     <string name="sections_help">OK — выбрать вид. Чтобы поднять раздел, нажмите ←, чтобы опустить — →.</string>
     <string name="section_move_up">Поднять выше</string>
     <string name="section_move_down">Опустить ниже</string>
     <string name="network_empty_folder">Папка пуста</string>
+    <string name="with_preview">%1$s, с миниатюрой</string>
+    <string name="channel_thumbnails_hint">Если включить миниатюры, QuietTV сможет загружать обложки с сервера изображений этого приложения.</string>
 </resources>
