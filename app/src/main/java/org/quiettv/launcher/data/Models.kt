@@ -19,6 +19,7 @@ data class Entry(
     val externalAudio: List<Entry> = emptyList(),
     val externalText: List<Entry> = emptyList(),
     val offsetMs: Long = 0,
+    val status: VolumeStatus = VolumeStatus.READY,
 )
 
 enum class VolumeStatus { READY, SCANNING, EMPTY, NO_ACCESS, ERROR }

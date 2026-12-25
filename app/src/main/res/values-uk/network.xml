@@ -1,0 +1,33 @@
+<resources>
+    <string name="net_location">Адреса</string>
+    <string name="net_location_example">Приклад — nas/Відео або 192.168.1.5/Відео/Кіно</string>
+    <string name="net_name">Назва</string>
+    <string name="net_optional">Необов’язково</string>
+    <string name="net_user">Користувач</string>
+    <string name="net_user_example">Ім’я або ДОМЕН\\ім’я</string>
+    <string name="net_password">Пароль</string>
+    <string name="net_secret_hint">Введіть пароль цієї папки</string>
+    <string name="net_store_failure">Не вдалося зберегти налаштування</string>
+    <string name="net_invalid">Вкажіть сервер і папку, наприклад nas/Відео</string>
+    <string name="net_invalid_user">Перевірте ім’я користувача</string>
+    <string name="net_confirm">Перевірте адресу і введіть пароль ще раз</string>
+    <string name="net_auth">Перевірте логін, пароль і права доступу</string>
+    <string name="net_missing">Папку не знайдено. Перевірте адресу</string>
+    <string name="net_unreachable">Перевірте адресу та підключення до мережі</string>
+    <string name="net_edit">Змінити підключення</string>
+    <string name="net_add">Додати мережеву папку</string>
+    <string name="net_remove_title">Прибрати мережеву папку?</string>
+    <string name="net_wait">Зачекайте…</string>
+    <string name="net_locked">Не вдалося відкрити підключення</string>
+    <string name="net_failed">Не вдалося підключитися</string>
+    <string name="net_about">SMB 2 і 3. Лише читання в довіреній мережі</string>
+    <string name="net_keep_files">Усі файли залишаться на сервері</string>
+    <string name="net_secret_error">Додайте папку ще раз</string>
+    <string name="net_enter">Ввести</string>
+    <string name="net_guest">Увійти як гість</string>
+    <string name="net_saved">Збережено</string>
+    <string name="net_save">Перевірити та зберегти</string>
+    <string name="net_refresh">Оновити вміст</string>
+    <string name="net_remove">Прибрати з лаунчера</string>
+    <string name="net_offline">Зберегти без перевірки</string>
+</resources>

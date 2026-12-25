@@ -32,7 +32,6 @@
     <string name="bg_photo">Picture</string>
     <string name="bg_fail">Could not open this picture</string>
     <string name="media">Drives and files</string>
-    <string name="layout">File view</string>
     <string name="list">List</string>
     <string name="tiles">Tiles</string>
     <string name="show_video">Videos</string>

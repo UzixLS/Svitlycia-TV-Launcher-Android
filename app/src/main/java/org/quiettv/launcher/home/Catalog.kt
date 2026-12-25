@@ -5,6 +5,8 @@ import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.data.Volume
 import org.quiettv.launcher.data.VolumeStatus
 
+internal fun String.isNetworkSection() = startsWith("smb:")
+
 data class Playback(val volume: String, val items: List<Entry>, val startIndex: Int)
 
 data class Item(
@@ -14,10 +16,15 @@ data class Item(
     val siblings: List<Entry>,
     val close: Boolean = false,
     val expanded: Boolean = false,
+    val status: VolumeStatus? = null,
 ) {
-    val key = if (close) "close:$volume:${entry.id}" else keyOf(volume, entry.id)
+    val key = when {
+        status != null -> statusKey(volume, entry.id)
+        close -> "close:$volume:${entry.id}"
+        else -> keyOf(volume, entry.id)
+    }
     val depth get() = parents.size
-    val isFolder get() = entry.kind == Kind.FOLDER
+    val isFolder get() = status == null && entry.kind == Kind.FOLDER
 
     /** A file below a long run of folders may be off-screen. The caller chooses a visible fallback. */
     fun firstChildFileKey(): String? = entry.children.firstOrNull { it.kind != Kind.FOLDER }
@@ -39,11 +46,17 @@ data class Item(
             expanded -> parents
             else -> parents + entry.id
         }
-        val target = if (expanded || close) entry.id else entry.children.firstOrNull()?.id ?: entry.id
-        return next to keyOf(volume, target)
+        val target = when {
+            expanded || close -> keyOf(volume, entry.id)
+            volume.isNetworkSection() && (entry.status != VolumeStatus.READY || entry.children.isEmpty()) ->
+                statusKey(volume, entry.id)
+            else -> keyOf(volume, entry.children.firstOrNull()?.id ?: entry.id)
+        }
+        return next to target
     }
 
     companion object {
+        fun statusKey(volume: String, id: String) = "folder-status:$volume:$id"
         fun keyOf(volume: String, id: String) = "item:$volume:$id"
     }
 }
@@ -58,7 +71,10 @@ object Catalog {
                 if (expanded) {
                     val chain = parents + file.id
                     add(cell.copy(parents = chain, close = true))
-                    addChildren(file.children, chain)
+                    if (volume.id.isNetworkSection() && (file.status != VolumeStatus.READY || file.children.isEmpty())) {
+                        val status = if (file.status == VolumeStatus.READY) VolumeStatus.EMPTY else file.status
+                        add(cell.copy(parents = chain, status = status))
+                    } else addChildren(file.children, chain)
                 }
             }
         }
@@ -66,13 +82,13 @@ object Catalog {
     }
 
     /** Reuse unchanged branches rather than cloning an entire library on a filter change. */
-    private fun filter(files: List<Entry>, types: Set<Kind>): List<Entry> {
+    private fun filter(files: List<Entry>, types: Set<Kind>, network: Boolean): List<Entry> {
         var changed: ArrayList<Entry>? = null
         files.forEachIndexed { i, file ->
             val visible = if (file.kind == Kind.FOLDER) {
-                val children = filter(file.children, types)
+                val children = filter(file.children, types, network)
                 when {
-                    children.isEmpty() -> null
+                    children.isEmpty() && !network -> null
                     children === file.children -> file
                     else -> file.copy(children = children)
                 }
@@ -87,9 +103,9 @@ object Catalog {
 
     /** Do not infer partition ownership from a display name or a guessed device path. */
     fun visible(raw: List<Volume>, hidden: Set<String>, types: Set<Kind>): List<Volume> {
-        val selected = raw.filter { it.id !in hidden }.map { volume ->
+        val selected = raw.filter { it.id !in hidden || it.id.isNetworkSection() }.map { volume ->
             if (volume.status != VolumeStatus.READY) volume else {
-                val entries = filter(volume.entries, types)
+                val entries = filter(volume.entries, types, volume.id.isNetworkSection())
                 when {
                     entries.isEmpty() -> volume.copy(entries = entries, status = VolumeStatus.EMPTY)
                     entries === volume.entries -> volume
@@ -97,7 +113,10 @@ object Catalog {
                 }
             }
         }
-        return selected.filter { it.status != VolumeStatus.EMPTY }.ifEmpty { selected.take(1) }
+        // An online network share cannot stand in for a connected but empty USB drive.
+        val local = selected.filterNot { it.id.isNetworkSection() }
+        val fallback = local.firstOrNull()?.takeIf { local.all { it.status == VolumeStatus.EMPTY } }
+        return selected.filter { it.status != VolumeStatus.EMPTY || it.id.isNetworkSection() || it === fallback }
     }
 }
 

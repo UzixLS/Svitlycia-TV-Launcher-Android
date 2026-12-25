@@ -49,7 +49,10 @@ internal object OpenDmlIndex {
 
     private fun ByteBuffer.u32(at: Int): Long = getInt(at).toLong() and 0xffff_ffffL
 
-    fun parse(header: ByteArray, offset: Int, length: Int, channel: FileChannel): List<OpenDmlTrack>? {
+    fun parse(header: ByteArray, offset: Int, length: Int, channel: FileChannel): List<OpenDmlTrack>? =
+        parse(header, offset, length, channel.positioned())
+
+    fun parse(header: ByteArray, offset: Int, length: Int, channel: PositionedInput): List<OpenDmlTrack>? {
         if (offset !in 0..header.size || length !in 1..(header.size - offset)) return null
         return try {
             val data = ByteBuffer.wrap(header, offset, length).slice().order(ByteOrder.LITTLE_ENDIAN)
@@ -63,7 +66,7 @@ internal object OpenDmlIndex {
     private data class Span(val start: Long, val end: Long)
     private data class Leaf(val span: Span, val chunk: Int, val base: Long, val count: Int)
     private data class Probe(val at: Long, val chunk: Int, val size: Int)
-    private class Parser(private val channel: FileChannel) {
+    private class Parser(private val channel: PositionedInput) {
         private val size = channel.size()
         private val page = ByteBuffer.allocate(PAGE).order(ByteOrder.LITTLE_ENDIAN)
         private val cells = IntArray(PAGE / 4)

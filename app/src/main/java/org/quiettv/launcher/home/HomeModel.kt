@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.quiettv.launcher.data.*
+import org.quiettv.launcher.network.NetworkCatalog
 import org.quiettv.launcher.prefs.PreferenceStore
 import org.quiettv.launcher.prefs.Preferences
 
@@ -34,7 +35,8 @@ fun mediaAccess(context: Context): Access {
 
 class HomeModel(private val app: Application) : AndroidViewModel(app) {
     private val store = PreferenceStore(app)
-    private val sources: List<CatalogSource> = listOf(UsbSource(app))
+    internal val network = NetworkCatalog(app, viewModelScope)
+    private val sources: List<CatalogSource> = listOf(UsbSource(app), network)
     private val sessions = RemoteSessions(app)
     private var scan: Job? = null
     private var remoteJob: Job? = null
@@ -73,7 +75,9 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         access = mediaAccess(app)
         val hadListener = listenerAllowed
         listenerAllowed = notificationAccess(app)
-        if (old != access || access == Access.PARTIAL) reload()
+        // A USB permission refresh must not close folders or reopen connections on a share.
+        if (old != access || access == Access.PARTIAL) reload(refreshNetwork = false)
+        network.resume()
         if (listenerAllowed != hadListener || prefs.remote && listenerAllowed && remoteJob?.isActive != true) {
             watchPlayback()
         }
@@ -87,7 +91,12 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         if (next.remote != before.remote) watchPlayback()
     }
 
-    fun reload() {
+    fun retryNetwork(id: String) = network.retry(id)
+
+    fun expandNetwork(entry: Entry, open: Boolean) = network.expand(entry, open)
+
+    fun reload(refreshNetwork: Boolean = true) {
+        if (refreshNetwork) network.refresh(Kind.OTHER in prefs.types)
         scan?.cancel()
         scan = viewModelScope.launch {
             val streams = sources.map { it.volumes(Kind.OTHER in prefs.types) }

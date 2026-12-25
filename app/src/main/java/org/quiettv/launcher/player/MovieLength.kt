@@ -1,16 +1,15 @@
 package org.quiettv.launcher.player
 
-import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.SeekMap
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 
 internal data class TailCandidate(val declaredUs: Long, val position: Long)
 
@@ -37,7 +36,7 @@ internal fun selectedDuration(
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class MovieLength(
-    private val resolver: ContentResolver,
+    private val context: Context,
     private val uri: Uri,
     private val size: Long,
 ) {
@@ -59,18 +58,13 @@ internal class MovieLength(
         val hint = candidate ?: return
         if (job != null) return
         job = CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val file = resolver.openFileDescriptor(uri, "r") ?: return@launch
-                ParcelFileDescriptor.AutoCloseInputStream(file).use { stream ->
-                    if (stream.channel.size() != size) return@use
-                    val result = PacketEnds.inspect(stream.channel, hint.declaredUs, hint.position) { !isActive }
-                    if (isActive) ends = result
+            val result = runInterruptible {
+                inspectInput(context, uri) { channel ->
+                    if (channel.size() != size) return@inspectInput null
+                    PacketEnds.inspect(channel, hint.declaredUs, hint.position) { !isActive }
                 }
-            } catch (_: IOException) {
-                // A disconnected or slow drive cannot invalidate the normal playback timeline.
-            } catch (_: RuntimeException) {
-                // Unsupported descriptor or revoked read access.
             }
+            if (isActive) ends = result
         }
     }
 

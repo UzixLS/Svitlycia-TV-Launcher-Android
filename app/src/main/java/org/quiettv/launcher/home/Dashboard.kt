@@ -15,11 +15,13 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.VolumeStatus
+import org.quiettv.launcher.prefs.SectionView
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
@@ -72,7 +74,7 @@ private fun Clock() {
 @Composable
 fun DashboardRow(
     row: SectionRow, active: String, access: Access,
-    onPick: (String) -> Unit,
+    onPick: (String) -> Unit, indicator: String = "",
 ) {
     val p = palette
     when (row) {
@@ -102,43 +104,15 @@ fun DashboardRow(
             }
         }
         is SectionRow.Favorites -> Column(Modifier.fillMaxWidth().padding(top = if (row.first) 22.dp else 12.dp)) {
-            if (row.first) Label(
-                stringResource(R.string.favorites), 43,
-                Modifier.padding(bottom = 20.dp), strong = true,
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                val n = row.keys.size
+            if (row.first) Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(stringResource(R.string.favorites), 43, Modifier.weight(1f), strong = true)
+                if (indicator.isNotEmpty()) Label(indicator, 29, color = p.secondary)
+            }
+            if (row.strip == null) Row(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
                 row.keys.forEachIndexed { index, key ->
-                    val app = row.apps.getOrNull(index)
-                    val selected = key == active
-                    val fill = when {
-                        !p.light -> p.card
-                        index % 2 == 0 -> Color(0xFFE7EDE4)
-                        else -> Color(0xFFF3E7CE)
-                    }
-                    val tint = if (selected) p.focusText else p.text
-                    Row(
-                        Modifier.weight(1f).height(if (p.light) 157.dp else 204.dp)
-                            .target(selected, { onPick(key) }, 32, fill, p.line)
-                            .drawBehind {
-                                for (i in 0..4) {
-                                    val r = size.height * (.97f + i * .15f)
-                                    drawCircle(tint.copy(alpha = .085f), r, Offset(size.width + size.height * .61f, size.height * .85f),
-                                        style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
-                                }
-                            }.padding(horizontal = 38.dp),
-                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (app == null) {
-                            Glyph(Icons.Rounded.Add, 73, tint)
-                        } else {
-                            val icon = remember(app.icon) { app.icon.asImageBitmap() }
-                            Image(icon, null, Modifier.size(if (p.light) 100.dp else 116.dp), contentScale = ContentScale.Fit)
-                        }
-                        Spacer(Modifier.width(30.dp))
-                        Label(app?.title ?: stringResource(R.string.add_favorites),
-                            if (n < 3) 56 else 43, Modifier.weight(1f, fill = false), tint, strong = true)
-                    }
+                    FavoriteCard(row, index, active == key, onPick, Modifier.weight(1f))
                 }
             }
         }
@@ -147,15 +121,17 @@ fun DashboardRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Label(
-                stringResource(R.string.drive_title, row.volume.title),
+                stringResource(if (row.volume.id.isNetworkSection()) R.string.network_section_title
+                    else R.string.drive_title, row.volume.title),
                 42,
-                Modifier.fillMaxWidth(),
+                Modifier.weight(1f),
                 strong = true,
             )
+            if (indicator.isNotEmpty()) Label(indicator, 29, color = p.secondary)
         }
         is SectionRow.Message -> {
             val key = row.keys.first()
-            val id = when (row.status) {
+            val id = if (row.id.isNetworkSection()) networkStatus(row.status) else when (row.status) {
                 VolumeStatus.NO_ACCESS -> when (access) {
                     Access.PARTIAL -> R.string.media_partial
                     Access.NONE -> R.string.grant_access
@@ -169,9 +145,75 @@ fun DashboardRow(
                 .padding(horizontal = 36.dp, vertical = 23.dp), verticalAlignment = Alignment.CenterVertically) {
                 val tint = if (key == active) p.focusText else p.secondary
                 Label(stringResource(id), 36, Modifier.weight(1f), tint, strong = true)
-                Glyph(if (key == ACCESS) Icons.AutoMirrored.Rounded.KeyboardArrowRight else Icons.Rounded.Refresh, 42, tint)
+                val glyph = when {
+                    key == ACCESS -> Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                    row.status == VolumeStatus.SCANNING -> Icons.Rounded.HourglassEmpty
+                    else -> Icons.Rounded.Refresh
+                }
+                Glyph(glyph, 42, tint)
             }
         }
         is SectionRow.Files -> Unit // Rendered by CatalogViewport.
     }
 }
+
+@Composable
+internal fun FavoriteCard(
+    row: SectionRow.Favorites, index: Int, selected: Boolean,
+    onPick: (String) -> Unit, modifier: Modifier,
+) {
+    val p = palette
+    val app = row.apps.getOrNull(index)
+    val list = row.view == SectionView.LIST
+    val size = when {
+        list -> 98.dp * LocalDensity.current.fontScale
+        p.light -> 157.dp
+        else -> 204.dp
+    }
+    val fill = when {
+        list -> p.panel
+        !p.light -> p.card
+        index % 2 == 0 -> Color(0xFFE7EDE4)
+        else -> Color(0xFFF3E7CE)
+    }
+    val tint = if (selected) p.focusText else p.text
+    Row(
+        modifier.height(size)
+            .target(selected, { onPick(row.keys[index]) }, if (list) 20 else 32, fill, p.line)
+            .drawBehind {
+                if (!list) for (i in 0..4) {
+                    val r = this.size.height * (.97f + i * .15f)
+                    drawCircle(tint.copy(alpha = .085f), r, Offset(this.size.width + this.size.height * .61f, this.size.height * .85f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
+                }
+            }.padding(horizontal = if (list) 28.dp else 38.dp),
+        horizontalArrangement = if (list) Arrangement.Start else Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (app == null) {
+            Glyph(Icons.Rounded.Add, if (list) 56 else 73, tint)
+        } else {
+            val icon = remember(app.icon) { app.icon.asImageBitmap() }
+            val iconSize = if (list) 70.dp else if (p.light) 100.dp else 116.dp
+            Image(icon, null, Modifier.size(iconSize), contentScale = ContentScale.Fit)
+        }
+        Spacer(Modifier.width(30.dp))
+        val label = when {
+            list -> 38
+            row.keys.size < 3 && row.strip == null -> 56
+            else -> 43
+        }
+        Label(app?.title ?: stringResource(R.string.add_favorites),
+            label, Modifier.weight(1f, fill = false), tint, strong = true)
+    }
+}
+
+internal fun networkStatus(status: VolumeStatus, compact: Boolean = false): Int = when (status) {
+    VolumeStatus.SCANNING -> R.string.network_connecting
+    VolumeStatus.EMPTY -> R.string.drive_empty
+    else -> if (compact) R.string.network_retry else R.string.network_unavailable
+}
+
+internal fun folderStatus(item: Item, compact: Boolean = false): Int =
+    if (item.status == VolumeStatus.EMPTY && item.entry.status == VolumeStatus.EMPTY) R.string.network_empty_folder
+    else networkStatus(requireNotNull(item.status), compact)

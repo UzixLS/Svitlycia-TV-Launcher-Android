@@ -32,11 +32,26 @@ internal object PacketEnds {
         declaredUs: Long,
         from: Long,
         cancelled: () -> Boolean,
+    ): TrackEnds? = inspect(channel.positioned(), declaredUs, from, cancelled)
+
+    fun inspect(
+        channel: PositionedInput,
+        declaredUs: Long,
+        from: Long,
+        cancelled: () -> Boolean,
     ): TrackEnds? = inspectWith(channel, declaredUs, from, cancelled) { size -> TailExtractor(size) }
 
     /** Separate the file/EOF contract from the framework-dependent extractor for host tests. */
     internal fun inspectWith(
         channel: FileChannel,
+        declaredUs: Long,
+        from: Long,
+        cancelled: () -> Boolean,
+        create: (Long) -> Extractor,
+    ): TrackEnds? = inspectWith(channel.positioned(), declaredUs, from, cancelled, create)
+
+    private fun inspectWith(
+        channel: PositionedInput,
         declaredUs: Long,
         from: Long,
         cancelled: () -> Boolean,
@@ -125,7 +140,7 @@ internal object PacketEnds {
 
     /** Positional reads leave both the file cursor and the active player undisturbed. */
     private class Window(
-        private val channel: FileChannel,
+        private val channel: PositionedInput,
         private var position: Long,
         private val limit: Long,
         private val cancelled: () -> Boolean,

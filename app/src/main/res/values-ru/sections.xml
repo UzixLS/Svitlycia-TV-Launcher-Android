@@ -1,0 +1,13 @@
+<resources>
+    <string name="sections">Разделы</string>
+    <string name="network_folders">Сетевые папки</string>
+    <string name="network_section_title">Сеть · %1$s</string>
+    <string name="network_connecting">Подключение…</string>
+    <string name="network_unavailable">Сетевая папка недоступна · OK — повторить</string>
+    <string name="network_retry">OK — повторить</string>
+    <string name="section_strip">Горизонтальная лента</string>
+    <string name="sections_help">OK — выбрать вид. Чтобы поднять раздел, нажмите ←, чтобы опустить — →.</string>
+    <string name="section_move_up">Поднять выше</string>
+    <string name="section_move_down">Опустить ниже</string>
+    <string name="network_empty_folder">Папка пуста</string>
+</resources>

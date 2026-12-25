@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.Kind
+import org.quiettv.launcher.data.VolumeStatus
 import kotlin.math.roundToInt
 
 /** One instance per theme, locale and type scale. All drawing runs on the UI thread. */
@@ -67,8 +68,12 @@ internal class CatalogPainter(
     private val captions = LruCache<String, Caption>(384)
 
     private fun caption(item: Item, available: Float, tile: Boolean): Caption {
-        val raw = if (item.close) closeTitle else item.entry.title
-        val seconds = item.entry.durationMs / 1000
+        val raw = when {
+            item.status != null -> context.getString(folderStatus(item, compact = tile))
+            item.close -> closeTitle
+            else -> item.entry.title
+        }
+        val seconds = if (item.status == null) item.entry.durationMs / 1000 else 0
         val width = available.toInt().coerceAtLeast(1)
         val old = captions.get(item.key)
         if (old != null && old.width == width && old.tile == tile &&
@@ -218,6 +223,8 @@ internal class CatalogPainter(
 
     private fun Canvas.icon(item: Item, x: Float, center: Float, size: Float, selected: Boolean) {
         val symbol = when {
+            item.status == VolumeStatus.SCANNING -> Symbols.waiting
+            item.status != null -> Symbols.refresh
             item.close -> Symbols.close
             item.isFolder -> if (item.expanded) Symbols.open else Symbols.folder
             item.entry.kind == Kind.PHOTO -> Symbols.photo
@@ -245,7 +252,7 @@ internal class CatalogPainter(
         }
     }
 
-    /** These nine Material symbols are flat, filled paths with the same 24-unit viewport. */
+    /** These Material symbols are flat, filled paths with the same 24-unit viewport. */
     private object Symbols {
         private fun shape(vector: ImageVector) = Path().apply {
             for (node in vector.root) {
@@ -253,6 +260,8 @@ internal class CatalogPainter(
             }
         }
 
+        val waiting = shape(Icons.Rounded.HourglassEmpty)
+        val refresh = shape(Icons.Rounded.Refresh)
         val close = shape(Icons.Rounded.SubdirectoryArrowLeft)
         val folder = shape(Icons.Rounded.Folder)
         val open = shape(Icons.Rounded.FolderOpen)

@@ -1,6 +1,6 @@
 # QuietTV
 
-QuietTV is a remote-first Android TV home screen and an ordinary TV app. It lists videos, photos and audio on connected removable storage. The file browser and player are built in. There are no thumbnail crawlers, recommendations, external player dependencies or bundled media.
+QuietTV is a remote-first Android TV home screen and an ordinary TV app. It lists videos, photos and audio on connected removable storage and optional read-only SMB shares. The file browser and player are built in. There are no thumbnail crawlers, recommendations, external player dependencies or bundled media.
 
 [Памятка для пульта на русском](docs/remote.ru.md)
 
@@ -8,12 +8,24 @@ QuietTV is a remote-first Android TV home screen and an ordinary TV app. It list
 
 1. Open QuietTV from the TV app drawer. Grant the media categories you want to see. Access to the devices is read-only. QuietTV never formats, renames or deletes media.
 2. Select **Add to favorites**. OK toggles an app and Left/Right moves a favorite. The icons and names come from Android. These settings are local to the current Android user.
-3. Pick a file with the D-pad and OK. Drive headings are labels. Change between list and tiles under **Settings → Drives and files**. The top bar opens the app drawer, the TV notification panel when supported, and settings. The menu key is a shortcut to settings.
+3. Pick a file with the D-pad and OK. Drive headings are labels. Choose the position and layout of each section under **Settings → Sections**. The top bar opens the app drawer, the TV notification panel when supported, and settings. The menu key is a shortcut to settings.
 4. Optionally select QuietTV as your Home app in Android settings. Availability depends on firmware. Installing the APK does not select a default or disable the previous launcher. You can switch back in the same system settings.
 
-The settings cover system, light and dark themes, background colors or a picture, font size, Russian, Ukrainian and English, filters, visible drives, list or tile view, and external media controls. A chosen background is scaled and saved privately so it remains usable after the source drive is removed. A separate import activity finishes after reading the picture, releasing the system picker's temporary access to the original. Choosing a color or the default theme background removes the private copy.
+The settings cover system, light and dark themes, background colors or a picture, font size, Russian, Ukrainian and English, filters, visible drives, individual section views and external media controls. A chosen background is scaled and saved privately so it remains usable after the source drive is removed. A separate import activity finishes after reading the picture, releasing the system picker's temporary access to the original. Choosing a color or the default theme background removes the private copy.
 
 The optional controls for other players require notification access granted in Android settings. QuietTV observes media sessions and does not read or retain notification text.
+
+### Sections and local network folders
+
+**Settings → Sections** shows favorites, visible removable volumes and saved shares. Select a row with Up/Down, move it up with Left or down with Right, and press OK to choose List, Tiles or Horizontal row. The menu also has explicit move actions. Each section keeps its own presentation. A previously ordered USB volume retains its slot when disconnected. Upgrades keep the old file layout as the default until you choose another view for each section. The toolbar and optional current player remain above the ordered sections.
+
+In a horizontal row, Left/Right moves through the row, holding speeds up, and Up/Down leaves the row immediately. Folders expand to the right in the same row. The first nested item closes the folder. Returning from playback keeps the selected item. Home or a fresh launch starts at the top.
+
+**Settings → Network folders → Add network folder** accepts a manually entered address such as `nas/Video`, `smb://nas/Video/Movies` or `\\nas\Video`. Port 445 is the default. Use `host:port/share` for a custom port. Enter the username and password separately when guest access is disabled. Choose **Test and save**. Open the saved name to edit, refresh or remove the connection. When a server cannot be reached, the launcher offers retry and the option to save without testing. Bad credentials require correction.
+
+The Android app declares INTERNET for SMB. No discovery, account service or telemetry runs. Only manually added hosts are contacted for SMB access. Use a read-only account on a trusted network. Guest access depends on server policy. Each saved profile has an Android Keystore key. Its address, login and password are encrypted in private storage. The friendly title and random identifier are visible to the app without decryption. Save a new password if changing the host, port or login. Removing a connection deletes its saved credentials and leaves the server untouched.
+
+The app reads the root of each configured network folder, then requests one directory at a time as you open it. An empty child initially displays a message and is hidden when closed until refresh. An empty or unreachable share retains its own section. Network audio tracks and text subtitles must be beside the movie. See [SMB transport and distribution](docs/SMB.md) for dialects, limits and companion sources.
 
 ### Backgrounds
 
@@ -23,14 +35,14 @@ Open **Settings → Background**. The built-in browser groups indexed images by 
 
 Open **Settings → Quick launch buttons**, select the option to assign a button, press a supported shortcut, and choose a launchable application. Select an existing assignment to replace or remove it. Eligible Android key ranges are F1–F12, BUTTON_1–16, VIDEO_APP_1–8, FEATURED_APP_1–4 and DEMO_APP_1–4. Some remotes do not deliver these events to applications. Assignments are empty by default and stored in the local Android user profile.
 
-On the QuietTV home screen, shortcuts work with no additional permissions. In other apps, the user may optionally turn on **QuietTV buttons** in Android accessibility settings. Android supplies hardware key events to this service. It filters assigned shortcuts only and skips locked screens. It requests no screen content, text, gestures, overlays or network access. No key presses are logged. Navigation, power, volume and other ordinary controls remain with Android. Availability depends on firmware policy and other input services. Disable the service in the same Android settings to return to home-only shortcuts.
+On the QuietTV home screen, shortcuts work with no additional permissions. In other apps, the user may optionally turn on **QuietTV buttons** in Android accessibility settings. Android supplies hardware key events to this service. It filters assigned shortcuts only and skips locked screens. The shortcut service reads no screen content or text, requests no gestures or overlays, and makes no network connections. No key presses are logged. Navigation, power, volume and other ordinary controls remain with Android. Availability depends on firmware policy and other input services. Disable the service in the same Android settings to return to home-only shortcuts.
 
 ## Remote
 
 | Where | Keys |
 | --- | --- |
 | Home | Arrows to navigate, OK to open. In a grid, Right after the last column goes to the first cell of the next row. Page Up/Down or P+/− jump by a page on compatible remotes. Holding Up/Down accelerates. |
-| Folders | OK expands a folder inline. The first nested item closes it. Back collapses one level and restores the folder focus. Only one sibling can be open at a time. At the drive root, Back closes open folders and selects the first entry in display order, including a folder. Another Back returns to favorites. |
+| Folders | OK expands a folder inline. The first nested item closes it. Back collapses one level and restores the folder focus. Only one sibling can be open at a time. At the drive root, Back closes open folders and selects the first entry in display order, including a folder. Another Back returns to the first section. |
 | Video | OK plays or pauses. Left/Right seek 10 seconds. Hold to accelerate. Up opens available audio and subtitle tracks. After one video, return to its file. |
 | Audio | OK plays or pauses. Left/Right tap for previous/next, hold to seek. Playback continues to the end of the current folder without entering subfolders. |
 | Photos | Left/Right navigate photos in the same folder. OK toggles the name. No slideshow. |
@@ -46,7 +58,7 @@ Press **Up** during playback to open the audio and subtitle menu. Use Up/Down an
 
 The catalog matches companions against the longest unambiguous movie name in their directory, allowing release-name separators and suffixes such as a language. A known audio duration must be close to the movie duration. A differently named AC-3, DTS or similar movie track can match a single long movie if both durations are known and close. Audio files remain independently playable. Signed delays such as `+250ms` and `DELAY -100 ms` apply only when the file accompanies a movie.
 
-SRT, VTT, SSA and ASS text tracks can accompany a video in the same directory or up to two levels below it. Android may hide these files from media apps. **Settings → Drives and files → Subtitle folders** optionally opens Android's system folder picker. Choose a directory on a removable volume. The app persists read access only and searches that directory plus two levels under it for text tracks up to 16 MiB. Select the same folder in settings to disconnect it. This requires Android's external storage document provider. The movie list remains usable without the grant.
+On removable storage, SRT, VTT, SSA and ASS text tracks can accompany a video in the same directory or up to two levels below it. Android may hide these files from media apps. **Settings → Drives and files → Subtitle folders** optionally opens Android's system folder picker. Choose a directory on a removable volume. The app persists read access only and searches that directory plus two levels under it for text tracks up to 16 MiB. Select the same folder in settings to disconnect it. This requires Android's external storage document provider. The movie list remains usable without the grant.
 
 ### Large multipart AVI files
 
@@ -64,9 +76,8 @@ When the final cue falls at least 25 seconds short of the declared length, a bac
 
 - Android 8.0+ (API 26). An Android TV device with a D-pad is the intended target. CPU architecture, decoders, containers, selected tracks and firmware determine playable formats.
 - Each mounted, removable Android storage volume supplies a section. Android may expose multiple partitions of one disk or an SD card. The public storage API does not provide a reliable physical disk to volume map. Hide unwanted volumes in **Drives and files**. Empty folders and empty volumes are hidden. When all visible volumes are empty, one status remains. Reading, lack of access and failures are separate states.
-- The system [MediaStore index](https://developer.android.com/training/data-storage/shared/media) supplies the file tree. Scanning takes time. Unindexed files, restricted folders and unsupported filesystems may be missing. Limited photo permission can restrict the result further. The optional Other category lists only individually readable, indexed files. Arbitrary documents and applications cannot be opened from the drive browser.
+- For removable storage, the system [MediaStore index](https://developer.android.com/training/data-storage/shared/media) supplies the file tree. Scanning takes time. Unindexed files, restricted folders and unsupported filesystems may be missing. Limited photo permission can restrict the result further. The optional Other category lists only individually readable, indexed files. Arbitrary documents and applications cannot be opened from the drive browser.
 - The app drawer lists launchable TV and ordinary Android activities, excluding QuietTV. Mobile-only apps may need a mouse. The firmware may not provide the notification panel or system document picker. External sessions and their commands depend on the other player. Access to them is optional.
-- No network file shares are included yet. A future SMB source will need its own credentials UI, transport and a seekable data source for playback.
 
 ## Build and verification
 
@@ -103,6 +114,7 @@ The [isolated navigation probe](tools/probe/README.md) measures frame commits an
 - `data` owns the catalog-source contract, removable storage, MediaStore, Android app discovery, notification access, external playback sessions and private wallpaper storage.
 - `home` builds independently rendered section rows. The flattened catalog applies sorting, filtering, expansion and focus rules. Navigation uses stable content keys. CatalogLayout plans a bounded window, CatalogNavigator handles focus and anchoring, and CatalogViewport draws visible files through CatalogPainter. Accessible names and actions follow the same cells.
 - `player` owns foreground playback, photo decoding, track choices, the transport state machine and bookmark lifetime. Its input is a folder-local queue of entries.
+- `network` owns the encrypted connection profiles and asynchronous folder state. `smb` supplies the read-only transport, catalog and offset reader.
 - `prefs` owns user configuration. No app IDs, media names, storage identifiers or network addresses are built into the product.
 - `app/src/test` covers the catalog, long lists, nested folders, queue boundaries, keyboard events, history expiry, rotation/sampling constraints and favorites.
 

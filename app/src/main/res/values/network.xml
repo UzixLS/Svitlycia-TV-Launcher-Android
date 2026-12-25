@@ -1,0 +1,33 @@
+<resources>
+    <string name="net_location">Address</string>
+    <string name="net_location_example">Example — nas/Video or 192.168.1.5/Video/Movies</string>
+    <string name="net_name">Name</string>
+    <string name="net_optional">Optional</string>
+    <string name="net_user">Username</string>
+    <string name="net_user_example">User or DOMAIN\\user</string>
+    <string name="net_password">Password</string>
+    <string name="net_secret_hint">Enter the password for this folder</string>
+    <string name="net_store_failure">Unable to save settings</string>
+    <string name="net_invalid">Enter a server and folder such as nas/Video</string>
+    <string name="net_invalid_user">Check the username</string>
+    <string name="net_confirm">Check the address and re-enter your password</string>
+    <string name="net_auth">Check your credentials and folder permissions</string>
+    <string name="net_missing">Folder not found. Check the address</string>
+    <string name="net_unreachable">Check the address and network connection</string>
+    <string name="net_edit">Edit connection</string>
+    <string name="net_add">Add network folder</string>
+    <string name="net_remove_title">Remove network folder?</string>
+    <string name="net_wait">Please wait…</string>
+    <string name="net_locked">Unable to open connection</string>
+    <string name="net_failed">Unable to connect</string>
+    <string name="net_about">SMB 2 and 3. Read only on a trusted network</string>
+    <string name="net_keep_files">Files on the server will be kept</string>
+    <string name="net_secret_error">Add the folder again</string>
+    <string name="net_enter">Enter</string>
+    <string name="net_guest">Guest access</string>
+    <string name="net_saved">Saved</string>
+    <string name="net_save">Test and save</string>
+    <string name="net_refresh">Refresh contents</string>
+    <string name="net_remove">Remove from launcher</string>
+    <string name="net_offline">Save without testing</string>
+</resources>

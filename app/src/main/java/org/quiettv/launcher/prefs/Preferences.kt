@@ -27,6 +27,7 @@ data class Preferences(
     val photoToken: Long = 0,
     val customRgb: Int = DEFAULT_RGB,
     val shortcuts: Map<Int, String> = emptyMap(),
+    val sections: SectionSettings = SectionSettings(),
 ) {
     val backgroundColor: Long?
         get() = if (backdrop == Backdrop.CUSTOM) opaqueRgb(customRgb) else backdrop.rgb
@@ -55,11 +56,17 @@ class PreferenceStore(context: Context) {
             if (component.isBlank()) null else code to component
         }.toMap()
 
+    private fun strings(key: String) = runCatching {
+        val a = JSONArray(data.getString(key, "[]"))
+        List(a.length()) { a.getString(it) }.distinct()
+    }.getOrDefault(emptyList())
+
     fun read() = Preferences(
-        favorites = runCatching {
-            val a = JSONArray(data.getString("favorites", "[]"))
-            List(a.length()) { a.getString(it) }.distinct()
-        }.getOrDefault(emptyList()),
+        favorites = strings("favorites"),
+        sections = SectionSettings(
+            order = strings("sectionOrder"),
+            views = SectionSettings.decodeViews(data.getStringSet("sectionViews", emptySet()).orEmpty()),
+        ),
         hiddenVolumes = data.getStringSet("hidden", emptySet()).orEmpty().toSet(),
         types = Kind.entries.filterTo(mutableSetOf()) {
             it != Kind.FOLDER && data.getBoolean("show.$it", it != Kind.OTHER)
@@ -79,6 +86,8 @@ class PreferenceStore(context: Context) {
         data.edit {
             putString("favorites", JSONArray(p.favorites).toString())
             putStringSet("hidden", p.hiddenVolumes)
+            putString("sectionOrder", JSONArray(p.sections.order).toString())
+            putStringSet("sectionViews", p.sections.encodeViews())
             for (type in Kind.entries) putBoolean("show.$type", type in p.types)
             putBoolean("grid", p.grid)
             putBoolean("remote", p.remote)

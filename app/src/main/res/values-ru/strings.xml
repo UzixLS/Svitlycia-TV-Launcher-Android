@@ -32,7 +32,6 @@
     <string name="bg_photo">Изображение</string>
     <string name="bg_fail">Не удалось открыть изображение</string>
     <string name="media">Диски и файлы</string>
-    <string name="layout">Вид файлов</string>
     <string name="list">Список</string>
     <string name="tiles">Плитки</string>
     <string name="show_video">Видео</string>

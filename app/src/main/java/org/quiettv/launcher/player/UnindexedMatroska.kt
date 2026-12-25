@@ -1,9 +1,7 @@
 package org.quiettv.launcher.player
 
-import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
-import android.os.ParcelFileDescriptor
-import android.provider.MediaStore
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
@@ -15,26 +13,24 @@ import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.mkv.MatroskaExtractor
-import java.io.IOException
-import java.nio.channels.FileChannel
 
 /** Keep ordinary AVI, MP4 and all indexed Matroska streams on their original extraction path. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class LocalExtractors(
-    private val resolver: ContentResolver,
+    private val context: Context,
     private val length: MovieLength?,
     private val defaults: ExtractorsFactory = AviExtractorsFactory(),
 ) : ExtractorsFactory by defaults {
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
         val extractors = defaults.createExtractors(uri, responseHeaders)
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority != MediaStore.AUTHORITY) return extractors
+        if (!canInspect(uri)) return extractors
         return Array(extractors.size) { i ->
             val extractor = extractors[i]
             when (extractor) {
                 is MatroskaExtractor -> UnindexedMatroska(extractor, length) { us -> locate(uri, us) }
                 is LocalAviExtractor -> extractor.apply {
                     indexLoader = { data, offset, length ->
-                        this@LocalExtractors.read(uri) { channel -> OpenDmlIndex.parse(data, offset, length, channel) }
+                        inspectInput(context, uri) { channel -> OpenDmlIndex.parse(data, offset, length, channel) }
                     }
                 }
                 else -> extractor
@@ -43,25 +39,13 @@ internal class LocalExtractors(
     }
 
     private fun locate(uri: Uri, durationUs: Long): ClusterLocator? {
-        val index = read(uri) { MatroskaClusters.open(it, durationUs) } ?: return null
+        val index = inspectInput(context, uri) { MatroskaClusters.open(it, durationUs) } ?: return null
         return object : ClusterLocator {
             override fun known(timeUs: Long) = index.known(timeUs)
-            override fun floor(timeUs: Long) = read(uri) { index.floor(it, timeUs) } ?: index.known(timeUs)
+            override fun floor(timeUs: Long) = inspectInput(context, uri) { index.floor(it, timeUs) } ?: index.known(timeUs)
         }
     }
 
-    // Open a separate read-only descriptor only while refining a position. A non-seekable
-    // provider, unplug or revocation always leaves the last validated point in force.
-    private inline fun <T> read(uri: Uri, operation: (FileChannel) -> T?): T? {
-        return try {
-            val file = resolver.openFileDescriptor(uri, "r") ?: return null
-            ParcelFileDescriptor.AutoCloseInputStream(file).use { operation(it.channel) }
-        } catch (_: IOException) {
-            null
-        } catch (_: RuntimeException) {
-            null
-        }
-    }
 }
 
 internal interface ClusterLocator {

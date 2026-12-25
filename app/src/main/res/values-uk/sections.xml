@@ -1,0 +1,13 @@
+<resources>
+    <string name="sections">Розділи</string>
+    <string name="network_folders">Мережеві папки</string>
+    <string name="network_section_title">Мережа · %1$s</string>
+    <string name="network_connecting">Підключення…</string>
+    <string name="network_unavailable">Мережева папка недоступна · OK — повторити</string>
+    <string name="network_retry">OK — повторити</string>
+    <string name="section_strip">Горизонтальна стрічка</string>
+    <string name="sections_help">OK — вибрати вигляд. Щоб підняти розділ, натисніть ←, щоб опустити — →.</string>
+    <string name="section_move_up">Підняти вище</string>
+    <string name="section_move_down">Опустити нижче</string>
+    <string name="network_empty_folder">Папка порожня</string>
+</resources>

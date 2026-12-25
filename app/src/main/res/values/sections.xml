@@ -1,0 +1,13 @@
+<resources>
+    <string name="sections">Sections</string>
+    <string name="network_folders">Network folders</string>
+    <string name="network_section_title">Network · %1$s</string>
+    <string name="network_connecting">Connecting…</string>
+    <string name="network_unavailable">Network folder unavailable · OK to retry</string>
+    <string name="network_retry">OK to reconnect</string>
+    <string name="section_strip">Horizontal row</string>
+    <string name="sections_help">OK to change the view. Move a section up with ← or down with →.</string>
+    <string name="section_move_up">Move up</string>
+    <string name="section_move_down">Move down</string>
+    <string name="network_empty_folder">Folder is empty</string>
+</resources>

@@ -1,0 +1,76 @@
+package org.quiettv.launcher.home
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import org.quiettv.launcher.R
+import org.quiettv.launcher.prefs.SectionView
+
+@Composable
+internal fun SectionsPanel(model: HomeModel) {
+    val context = LocalContext.current
+    val p = model.prefs
+    val sources = model.volumes.filter { it.id !in p.hiddenVolumes || it.id.isNetworkSection() }
+        .associateBy { it.id }
+    val ordered = p.sections.ordered(sources.keys.toList())
+    var focused by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<String?>(null) }
+
+    fun title(id: String): String {
+        val volume = sources[id] ?: return context.getString(R.string.favorites)
+        return context.getString(if (id.isNetworkSection()) R.string.network_section_title
+            else R.string.drive_title, volume.title)
+    }
+    fun name(view: SectionView) = context.getString(when (view) {
+        SectionView.LIST -> R.string.list
+        SectionView.TILES -> R.string.tiles
+        SectionView.STRIP -> R.string.section_strip
+    })
+    fun move(id: String, delta: Int) {
+        val prefs = model.prefs
+        val order = prefs.sections.ordered(sources.keys.toList())
+        val changed = prefs.sections.move(order, id, delta)
+        if (changed !== prefs.sections) model.update(prefs.copy(sections = changed))
+        focused = id
+    }
+
+    val id = editing?.takeIf { it in ordered }
+    LaunchedEffect(editing, ordered) { if (editing != null && id == null) editing = null }
+    BackHandler(enabled = id != null) { editing = null }
+    if (id == null) {
+        val rows = ordered.mapIndexed { index, section ->
+            val mode = p.sections.view(section, p.grid)
+            Choice(
+                section, "${index + 1}. ${title(section)}", name(mode), next = true,
+                move = { delta -> move(section, delta) },
+            ) {
+                focused = section
+                editing = section
+            }
+        }
+        Options(context.getString(R.string.sections), rows, context.getString(R.string.sections_help), focused)
+    } else {
+        val mode = p.sections.view(id, p.grid)
+        val rows = buildList {
+            SectionView.entries.forEach { view ->
+                val symbol = when (view) {
+                    SectionView.LIST -> Icons.Rounded.ViewList
+                    SectionView.TILES -> Icons.Rounded.GridView
+                    SectionView.STRIP -> Icons.Rounded.ViewColumn
+                }
+                add(Choice(view.name, name(view), tick = mode == view, symbol = symbol) {
+                    val prefs = model.prefs
+                    model.update(prefs.copy(sections = prefs.sections.withView(id, view)))
+                    editing = null
+                })
+            }
+            if (id != ordered.first()) add(Choice("up", context.getString(R.string.section_move_up),
+                symbol = Icons.Rounded.KeyboardArrowUp) { move(id, -1); editing = null })
+            if (id != ordered.last()) add(Choice("down", context.getString(R.string.section_move_down),
+                symbol = Icons.Rounded.KeyboardArrowDown) { move(id, 1); editing = null })
+        }
+        Options(title(id), rows, "", mode.name)
+    }
+}

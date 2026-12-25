@@ -4,6 +4,9 @@ import org.quiettv.launcher.data.NowPlaying
 import org.quiettv.launcher.data.TvApp
 import org.quiettv.launcher.data.Volume
 import org.quiettv.launcher.data.VolumeStatus
+import org.quiettv.launcher.prefs.FAVORITES_SECTION
+import org.quiettv.launcher.prefs.SectionSettings
+import org.quiettv.launcher.prefs.SectionView
 
 /** Keys belong to content, never to its current row or grid column. */
 const val ALL = "apps"
@@ -12,7 +15,11 @@ const val SETTINGS = "settings"
 const val PIN = "add"
 const val ACCESS = "access"
 
-sealed class SectionRow(val keys: List<String>) {
+sealed class SectionRow(
+    val keys: List<String>,
+    val columns: Int = 1,
+    val strip: String? = null,
+) {
     // A heading participates in layout but never in D-pad focus.
     open val lazyKey: String get() = keys.first()
 
@@ -24,18 +31,27 @@ sealed class SectionRow(val keys: List<String>) {
     }) {
         override val lazyKey = "media"
     }
-    class Favorites(val apps: List<TvApp>, val first: Boolean) :
-        SectionRow(if (apps.isEmpty()) listOf(PIN) else apps.map { "app:${it.id}" })
+    class Favorites(
+        val apps: List<TvApp>, val first: Boolean, val view: SectionView = SectionView.TILES,
+    ) : SectionRow(
+        if (apps.isEmpty()) listOf(PIN) else apps.map { "app:${it.id}" },
+        if (view == SectionView.STRIP) 3 else apps.size.coerceAtLeast(1),
+        FAVORITES_SECTION.takeIf { view == SectionView.STRIP && apps.isNotEmpty() },
+    ) {
+        override val lazyKey get() = if (strip == null) super.lazyKey else "favorites-heading"
+    }
 
     class Drive(val volume: Volume) : SectionRow(emptyList()) {
         override val lazyKey = "drive:${volume.id}"
     }
 
-    class Message(val status: VolumeStatus, id: String) :
+    class Message(val status: VolumeStatus, val id: String) :
         SectionRow(listOf(if (status == VolumeStatus.NO_ACCESS && id.isEmpty()) ACCESS else "status:$id"))
 
-    class Files(val items: List<Item>, val first: Boolean, val last: Boolean) :
-        SectionRow(if (items.size == 1) listOf(items[0].key) else items.map { it.key })
+    class Files(
+        val items: List<Item>, val first: Boolean, val last: Boolean,
+        columns: Int, strip: String? = null,
+    ) : SectionRow(if (items.size == 1) listOf(items[0].key) else items.map { it.key }, columns, strip)
 }
 
 sealed interface BackTarget {
@@ -52,20 +68,36 @@ class Sections(
     expanded: Map<String, List<String>>,
     columns: Int,
     access: Access,
+    settings: SectionSettings = SectionSettings(),
+    grid: Boolean = columns > 1,
 ) {
     val rows = buildList {
         add(SectionRow.Header)
         now?.let { SectionRow.Media(it) }?.takeIf { it.keys.isNotEmpty() }?.let { add(it) }
-        if (apps.isEmpty()) add(SectionRow.Favorites(emptyList(), true))
-        apps.chunked(if (apps.size < 3) 2 else 3).forEachIndexed { index, group ->
-            add(SectionRow.Favorites(group, index == 0))
-        }
-        if (volumes.isNotEmpty() && access != Access.FULL) {
-            add(SectionRow.Message(VolumeStatus.NO_ACCESS, ""))
-        }
-        for (drive in volumes) {
-            // Access is requested once above. Do not leave an orphan heading with nothing to select.
-            if (drive.status == VolumeStatus.NO_ACCESS && access != Access.FULL) continue
+        val drives = volumes.associateBy { it.id }
+        var needsPermission = access != Access.FULL
+        for (id in settings.ordered(drives.keys.toList())) {
+            val view = settings.view(id, grid)
+            if (id == FAVORITES_SECTION) {
+                val count = when (view) {
+                    SectionView.LIST -> 1
+                    SectionView.TILES -> 3
+                    SectionView.STRIP -> apps.size.coerceAtLeast(1)
+                }
+                if (apps.isEmpty()) add(SectionRow.Favorites(emptyList(), true, view))
+                apps.chunked(count).forEachIndexed { index, group ->
+                    add(SectionRow.Favorites(group, index == 0, view))
+                }
+                continue
+            }
+            val drive = drives.getValue(id)
+            if (!id.isNetworkSection()) {
+                if (needsPermission) {
+                    add(SectionRow.Message(VolumeStatus.NO_ACCESS, ""))
+                    needsPermission = false
+                }
+                if (drive.status == VolumeStatus.NO_ACCESS && access != Access.FULL) continue
+            }
             add(SectionRow.Drive(drive))
             if (drive.status != VolumeStatus.READY || drive.entries.isEmpty()) {
                 val status = if (drive.status == VolumeStatus.READY) VolumeStatus.EMPTY else drive.status
@@ -73,15 +105,22 @@ class Sections(
                 continue
             }
             val items = Catalog.items(drive, expanded[drive.id].orEmpty())
-            for (offset in items.indices step columns) {
-                val end = minOf(offset + columns, items.size)
-                val group = if (columns == 1) listOf(items[offset]) else items.subList(offset, end)
-                add(SectionRow.Files(group, first = offset == 0, last = end == items.size))
+            if (view == SectionView.STRIP) {
+                // Three slots let the selected folder, Close and the first child coexist.
+                add(SectionRow.Files(items, true, true, columns.coerceAtLeast(3), id))
+                continue
+            }
+            val count = if (view == SectionView.LIST) 1 else columns.coerceAtLeast(2)
+            for (offset in items.indices step count) {
+                val end = minOf(offset + count, items.size)
+                val group = if (count == 1) listOf(items[offset]) else items.subList(offset, end)
+                add(SectionRow.Files(group, offset == 0, end == items.size, count))
             }
         }
     }
-    val start = rows.first { it is SectionRow.Favorites }.keys.first()
+    val start = rows.first { it !is SectionRow.Media && it !== SectionRow.Header && it.keys.isNotEmpty() }.keys.first()
     val nav = Navigation(rows.map { it.keys })
+    val strips = rows.filter { it.strip != null }.associateBy { it.strip!! }
 
     fun row(key: String) = nav.locate(key)?.let { rows[it.row] }
 

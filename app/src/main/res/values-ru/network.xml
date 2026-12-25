@@ -1,0 +1,33 @@
+<resources>
+    <string name="net_location">Адрес</string>
+    <string name="net_location_example">Пример — nas/Видео или 192.168.1.5/Видео/Кино</string>
+    <string name="net_name">Название</string>
+    <string name="net_optional">Необязательно</string>
+    <string name="net_user">Пользователь</string>
+    <string name="net_user_example">Имя или ДОМЕН\\имя</string>
+    <string name="net_password">Пароль</string>
+    <string name="net_secret_hint">Введите пароль для этой папки</string>
+    <string name="net_store_failure">Не удалось сохранить настройки</string>
+    <string name="net_invalid">Укажите сервер и папку, например nas/Видео</string>
+    <string name="net_invalid_user">Проверьте имя пользователя</string>
+    <string name="net_confirm">Проверьте адрес и введите пароль заново</string>
+    <string name="net_auth">Проверьте логин, пароль и права доступа</string>
+    <string name="net_missing">Папка не найдена. Проверьте адрес</string>
+    <string name="net_unreachable">Проверьте адрес и подключение к сети</string>
+    <string name="net_edit">Изменить подключение</string>
+    <string name="net_add">Добавить сетевую папку</string>
+    <string name="net_remove_title">Убрать сетевую папку?</string>
+    <string name="net_wait">Подождите…</string>
+    <string name="net_locked">Не удалось открыть подключение</string>
+    <string name="net_failed">Не удалось подключиться</string>
+    <string name="net_about">SMB 2 и 3. Только чтение в доверенной сети</string>
+    <string name="net_keep_files">Все файлы на сервере останутся на месте</string>
+    <string name="net_secret_error">Добавьте папку заново</string>
+    <string name="net_enter">Ввести</string>
+    <string name="net_guest">Войти как гость</string>
+    <string name="net_saved">Сохранён</string>
+    <string name="net_save">Проверить и сохранить</string>
+    <string name="net_refresh">Обновить содержимое</string>
+    <string name="net_remove">Убрать из лаунчера</string>
+    <string name="net_offline">Сохранить без проверки</string>
+</resources>

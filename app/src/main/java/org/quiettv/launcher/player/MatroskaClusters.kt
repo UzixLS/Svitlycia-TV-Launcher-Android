@@ -50,7 +50,9 @@ internal class MatroskaClusters private constructor(
     }
 
     /** IO thread only. If the read budget expires, retain the closest proven lower bound. */
-    fun floor(channel: FileChannel, timeUs: Long): ClusterPoint {
+    fun floor(channel: FileChannel, timeUs: Long): ClusterPoint = floor(channel.positioned(), timeUs)
+
+    fun floor(channel: PositionedInput, timeUs: Long): ClusterPoint {
         val target = timeUs.coerceIn(0L, durationUs - 1)
         try {
             if (channel.size() != fileSize) return known(target)
@@ -115,7 +117,9 @@ internal class MatroskaClusters private constructor(
         private const val VOID = 0xEC
         private const val CRC = 0xBF
 
-        fun open(channel: FileChannel, durationUs: Long): MatroskaClusters? {
+        fun open(channel: FileChannel, durationUs: Long): MatroskaClusters? = open(channel.positioned(), durationUs)
+
+        fun open(channel: PositionedInput, durationUs: Long): MatroskaClusters? {
             if (durationUs !in 1L..(Long.MAX_VALUE / 1000)) return null
             return try {
                 val size = channel.size()
@@ -134,7 +138,7 @@ internal class MatroskaClusters private constructor(
         val start get() = point.position
     }
 
-    private class Reader(private val channel: FileChannel, private val size: Long) {
+    private class Reader(private val channel: PositionedInput, private val size: Long) {
         private val page = ByteBuffer.allocate(192)
         private var pageStart = -1L
         private var pageEnd = -1L

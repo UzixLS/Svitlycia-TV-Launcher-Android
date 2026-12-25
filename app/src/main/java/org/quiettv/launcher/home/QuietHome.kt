@@ -63,7 +63,6 @@ fun QuietHome(
     TvSurface(p) {
         val light = palette.light
         val columns = when {
-            !p.grid -> 1
             light -> 5 - p.scale
             p.scale == 2 -> 2
             else -> 3
@@ -71,10 +70,10 @@ fun QuietHome(
         val density = LocalDensity.current.density
         val access = model.access
         val playing = model.playing
-        val geometry = RowGeometry(density, p.fontScale, columns, light)
-        val navigator = remember(favorites, playing, drives, geometry, access) {
-            CatalogNavigator(cursor, geometry) { expanded ->
-                Sections(favorites, playing, drives, expanded, columns, access)
+        val geometry = RowGeometry(density, p.fontScale, if (p.grid) columns else 1, light)
+        val navigator = remember(favorites, playing, drives, geometry, access, p.sections) {
+            CatalogNavigator(cursor, geometry, model::expandNetwork) { expanded ->
+                Sections(favorites, playing, drives, expanded, columns, access, p.sections, p.grid)
             }
         }
         LaunchedEffect(navigator) { navigator.refresh() }
@@ -90,9 +89,13 @@ fun QuietHome(
                 key == "play" -> model.playing?.toggle?.invoke()
                 key == "next" -> model.playing?.next?.invoke()
                 key.startsWith("app:") -> if (!openApp(owner, key.removePrefix("app:"))) toast(R.string.unavailable)
-                key.startsWith("status:") -> model.reload()
+                key.startsWith("status:") -> {
+                    val volume = key.removePrefix("status:")
+                    if (volume.isNetworkSection()) model.retryNetwork(volume) else model.reload()
+                }
                 else -> navigator.structure.file(key)?.let { file ->
                     when {
+                        file.status != null -> model.expandNetwork(file.entry, true)
                         file.isFolder -> navigator.expand(file)
                         file.entry.kind == Kind.OTHER -> toast(R.string.other_detail)
                         else -> model.player = file.queue()
@@ -138,7 +141,7 @@ fun QuietHome(
                 }
                 Key.KEYCODE_DPAD_RIGHT, Key.KEYCODE_DPAD_LEFT -> {
                     val dx = if (code == Key.KEYCODE_DPAD_RIGHT) 1 else -1
-                    navigator.move(dx, 0)
+                    navigator.horizontal(dx, event.repeatCount)
                 }
                 Key.KEYCODE_DPAD_DOWN, Key.KEYCODE_DPAD_UP, Key.KEYCODE_PAGE_UP, Key.KEYCODE_PAGE_DOWN,
                 Key.KEYCODE_CHANNEL_UP, Key.KEYCODE_CHANNEL_DOWN -> {
@@ -146,6 +149,7 @@ fun QuietHome(
                         code == Key.KEYCODE_PAGE_UP) -1 else 1
                     val page = code != Key.KEYCODE_DPAD_UP && code != Key.KEYCODE_DPAD_DOWN
                     val jump = when {
+                        !page && navigator.structure.row(current)?.strip != null -> 1
                         page || event.repeatCount >= 30 -> navigator.pageSize
                         event.repeatCount >= 12 -> 3
                         else -> 1

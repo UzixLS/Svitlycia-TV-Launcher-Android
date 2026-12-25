@@ -31,16 +31,21 @@ import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import org.quiettv.launcher.data.Entry
+import org.quiettv.launcher.network.openNetwork
+import java.io.InputStream
 
 /** Decode a bounded-size image off the UI thread, including mirrored EXIF orientations. */
-private fun decode(resolver: ContentResolver, uri: Uri): Bitmap? {
+private fun decode(resolver: ContentResolver, uri: Uri): Bitmap? =
+    decodeStreams { resolver.openInputStream(uri) }
+
+private fun decodeStreams(open: () -> InputStream?): Bitmap? {
     val opts = BitmapFactory.Options().apply {
         inJustDecodeBounds = true
         inSampleSize = 1
     }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    open()?.use { BitmapFactory.decodeStream(it, null, opts) }
     if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
     while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 3840 ||
         opts.outWidth.toLong() * opts.outHeight / opts.inSampleSize / opts.inSampleSize > 8_500_000L
@@ -48,8 +53,8 @@ private fun decode(resolver: ContentResolver, uri: Uri): Bitmap? {
         opts.inSampleSize = opts.inSampleSize * 2
     }
     opts.inJustDecodeBounds = false
-    val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
-    val exif = runCatching { resolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
+    val bitmap = open()?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+    val exif = runCatching { open()?.use { ExifInterface(it) } }.getOrNull()
     if (exif == null || (!exif.isFlipped && exif.rotationDegrees == 0)) return bitmap
     val transform = Matrix().apply {
         if (exif.isFlipped) postScale(-1f, 1f)
@@ -64,7 +69,7 @@ internal fun PhotoViewer(queue: List<Entry>, start: Int, onExit: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var showName by remember { mutableStateOf(true) }
     val current = queue[index]
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current.applicationContext
     var image by remember(current, attempt) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(current, attempt) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -73,7 +78,12 @@ internal fun PhotoViewer(queue: List<Entry>, start: Int, onExit: () -> Unit) {
     LaunchedEffect(current, attempt) {
         showName = true
         image = try {
-            withContext(Dispatchers.IO) { current.uri?.let { decode(resolver, it) } }
+            runInterruptible(Dispatchers.IO) {
+                val uri = current.uri ?: return@runInterruptible null
+                if (uri.scheme == "smbqt") {
+                    openNetwork(context, uri).use { file -> decodeStreams { SmbStream(file) } }
+                } else decode(context.contentResolver, uri)
+            }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {

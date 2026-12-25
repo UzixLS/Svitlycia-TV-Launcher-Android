@@ -18,7 +18,8 @@ enum class Menu(val title: Int, val parent: Menu? = null) {
     SUBTITLE_FOLDERS(R.string.subtitle_folders, MEDIA),
     SHORTCUTS(R.string.shortcuts, SETTINGS),
     GLOBAL_SHORTCUTS(R.string.global_shortcuts, SHORTCUTS),
-    LAYOUT(R.string.layout, MEDIA), SESSIONS(R.string.remote_players, SETTINGS), ABOUT(R.string.about, SETTINGS),
+    SECTIONS(R.string.sections, SETTINGS), NETWORK(R.string.network_folders, SETTINGS),
+    SESSIONS(R.string.remote_players, SETTINGS), ABOUT(R.string.about, SETTINGS),
 }
 
 @Composable
@@ -51,6 +52,14 @@ fun MenuPanel(
         BackgroundPanel(model, wallpaper, initial) { onMenu(Menu.SETTINGS, Menu.BACKGROUND.name) }
         return
     }
+    if (menu == Menu.SECTIONS) {
+        SectionsPanel(model)
+        return
+    }
+    if (menu == Menu.NETWORK) {
+        NetworkFoldersPanel(model) { onMenu(Menu.SETTINGS, Menu.NETWORK.name) }
+        return
+    }
     if (menu == Menu.SUBTITLE_FOLDERS) {
         SubtitleFolderPanel(model)
         return
@@ -73,7 +82,9 @@ fun MenuPanel(
         when (menu) {
             Menu.SETTINGS -> {
                 link(Menu.FAVORITES)
+                link(Menu.SECTIONS)
                 link(Menu.MEDIA)
+                link(Menu.NETWORK)
                 link(Menu.THEME, t(modes[p.mode.ordinal]))
                 link(Menu.BACKGROUND, t(p.backgroundLabel()))
                 link(Menu.SIZE, t(fonts[p.scale]))
@@ -96,9 +107,8 @@ fun MenuPanel(
             Menu.LANGUAGE -> languages.forEach { (code, name) ->
                 add(Choice("lang$code", name, tick = p.language == code) { choose(p.copy(language = code)) })
             }
-            Menu.GLOBAL_SHORTCUTS, Menu.SHORTCUTS, Menu.BACKGROUND, Menu.SUBTITLE_FOLDERS -> Unit
+            Menu.SECTIONS, Menu.NETWORK, Menu.GLOBAL_SHORTCUTS, Menu.SHORTCUTS, Menu.BACKGROUND, Menu.SUBTITLE_FOLDERS -> Unit
             Menu.MEDIA -> {
-                link(Menu.LAYOUT, t(if (p.grid) R.string.tiles else R.string.list))
                 link(Menu.DRIVES)
                 link(Menu.SUBTITLE_FOLDERS)
                 listOf(
@@ -117,18 +127,16 @@ fun MenuPanel(
                     }.onFailure { fail() }
                 })
             }
-            Menu.LAYOUT -> listOf(R.string.list, R.string.tiles).forEachIndexed { index, id ->
-                add(Choice(id.toString(), t(id), tick = p.grid == (index == 1)) { choose(p.copy(grid = index == 1)) })
-            }
             Menu.DRIVES -> {
-                model.volumes.forEachIndexed { index, volume ->
+                val disks = model.volumes.filterNot { it.id.isNetworkSection() }
+                disks.forEachIndexed { index, volume ->
                     val id = volume.id
                     val visible = id !in p.hiddenVolumes
                     add(Choice(id, "${index + 1}. ${volume.title}", tick = visible) {
                         model.update(p.copy(hiddenVolumes = if (visible) p.hiddenVolumes + id else p.hiddenVolumes - id))
                     })
                 }
-                if (model.volumes.isEmpty()) add(Choice("empty", t(R.string.connect_drive)) { model.reload() })
+                if (disks.isEmpty()) add(Choice("empty", t(R.string.connect_drive)) { model.reload() })
             }
             Menu.SESSIONS -> {
                 flag(R.string.remote_controls, p.remote) { model.update(p.copy(remote = !p.remote)) }

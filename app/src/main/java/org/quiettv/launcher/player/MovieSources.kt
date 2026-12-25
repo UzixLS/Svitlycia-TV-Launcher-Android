@@ -33,7 +33,7 @@ import java.io.IOException
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class MovieSources(private val context: Context) {
-    private val data = DefaultDataSource.Factory(context)
+    private val data = DefaultDataSource.Factory(context, SmbDataSource.Factory(context))
     var length: MovieLength? = null
         private set
     private val handler = Handler(Looper.getMainLooper())
@@ -51,13 +51,13 @@ internal class MovieSources(private val context: Context) {
         val uri = requireNotNull(file.uri)
         val media = MediaItem.fromUri(uri)
         length = if (file.kind == Kind.VIDEO && file.externalAudio.isEmpty() && file.id.endsWith(".mkv", true)) {
-            MovieLength(context.contentResolver, uri, file.size)
+            MovieLength(context, uri, file.size)
         } else null
         if (file.kind == Kind.AUDIO && file.id.endsWith(".ac3", ignoreCase = true)) {
             return sound(file, media, 0)
         }
-        val extractors = LocalExtractors(context.contentResolver, length)
-        val primary = DefaultMediaSourceFactory(context, extractors).createMediaSource(media)
+        val extractors = LocalExtractors(context, length)
+        val primary = DefaultMediaSourceFactory(data, extractors).createMediaSource(media)
         if (file.kind != Kind.VIDEO) return primary
 
         val children = mutableListOf(primary)
