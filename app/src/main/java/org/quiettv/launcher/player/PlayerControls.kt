@@ -14,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +30,15 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.Kind
+
+/** The player always draws on dark controls. Leave each original control color intact by default. */
+internal val LocalPlayerAccent = staticCompositionLocalOf { Color.Unspecified }
+
+@Composable
+internal fun playerAccent(original: Color): Color {
+    val accent = LocalPlayerAccent.current
+    return if (accent == Color.Unspecified) original else accent
+}
 
 @Composable
 internal fun Progress(session: Playback, accent: Color) {
@@ -59,10 +69,11 @@ private fun TransportButton(
         contentAlignment = Alignment.Center,
     ) {
         if (primary) {
+            val surface = playerAccent(Color(0xFFF9FCFF))
             Canvas(Modifier.fillMaxSize()) {
                 drawCircle(Color.White.copy(alpha = 0.8f))
                 drawCircle(ink, 32.dp.toPx())
-                drawCircle(Color(0xFFF9FCFF), 28.dp.toPx())
+                drawCircle(surface, 28.dp.toPx())
             }
         }
         Icon(icon, stringResource(label), Modifier.size(if (primary) 36.dp else 40.dp), tint = color)
@@ -114,7 +125,7 @@ internal fun TrackShortcut(session: Playback, input: PlaybackInput, modifier: Mo
             .clickable { input.openTracks() }.padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(25.dp), tint = Color.White)
+        Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(25.dp), tint = playerAccent(Color.White))
         Text(stringResource(title), color = Color.White, fontSize = 17.sp)
     }
 }
@@ -128,7 +139,7 @@ internal fun SoundConfirmed(choice: TrackChoice, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Default.Check, null, Modifier.size(25.dp), tint = Color(0xFF91F1D1))
+        Icon(Icons.Default.Check, null, Modifier.size(25.dp), tint = playerAccent(Color(0xFF91F1D1)))
         Text(
             stringResource(R.string.player_sound) + " " + choice.name, color = Color.White,
             fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -149,6 +160,7 @@ internal object TrackMenuLayout {
 @Composable
 internal fun TrackMenu(choices: List<TrackChoice>, selected: Int, onChoice: (Int) -> Unit) {
     val current = selected.coerceIn(choices.indices)
+    val highlight = playerAccent(Color.White)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = current)
     LaunchedEffect(current, choices.size) {
         val viewport = list.layoutInfo
@@ -178,7 +190,7 @@ internal fun TrackMenu(choices: List<TrackChoice>, selected: Int, onChoice: (Int
                 }
                 Row(
                     Modifier.fillMaxWidth().background(
-                        if (current == i) Color.White else Color.Transparent, RoundedCornerShape(12.dp)
+                        if (current == i) highlight else Color.Transparent, RoundedCornerShape(12.dp)
                     ).clickable(enabled = choice.selectable) { onChoice(i) }
                         .padding(horizontal = 14.dp, vertical = TrackMenuLayout.rowPaddingDp.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -205,7 +217,10 @@ internal fun TrackMenu(choices: List<TrackChoice>, selected: Int, onChoice: (Int
                             )
                         }
                     }
-                    if (choice.active) Icon(Icons.Default.Check, null, Modifier.size(27.dp), tint = color)
+                    if (choice.active) {
+                        val check = if (current == i || !choice.selectable) color else highlight
+                        Icon(Icons.Default.Check, null, Modifier.size(27.dp), tint = check)
+                    }
                 }
             }
         }
@@ -224,6 +239,6 @@ internal fun PlaybackError(title: String) {
         Spacer(Modifier.height(20.dp))
         Text(stringResource(R.string.player_error), color = Color.White, fontSize = 22.sp)
         Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.player_retry), color = Color(0xFFB2E3FF), fontSize = 19.sp)
+        Text(stringResource(R.string.player_retry), color = playerAccent(Color(0xFFB2E3FF)), fontSize = 19.sp)
     }
 }

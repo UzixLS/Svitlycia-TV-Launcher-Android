@@ -9,7 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
@@ -47,11 +47,45 @@ class Choice(
 /** A large read-only snapshot can create visible rows lazily, using their indices as stable keys. */
 internal class IndexedChoices(
     override val size: Int,
+    private val stableId: ((Int) -> String)? = null,
     private val choice: (Int, String) -> Choice,
 ) : AbstractList<Choice>() {
     override fun get(index: Int): Choice = choice(index, index.toString())
 
     fun position(id: String): Int? = id.toIntOrNull()?.takeIf { it in indices }
+
+    fun storedId(index: Int): String = stableId?.invoke(index) ?: index.toString()
+
+    // At most two lookups on return. Do not materialise thousands of choices.
+    fun storedIndex(id: String, hint: Int): Int? {
+        val key = stableId ?: return position(id)
+        if (hint in indices && key(hint) == id) return hint
+        return indices.firstOrNull { key(it) == id }
+    }
+}
+
+private data class OptionOwner(val positions: OptionPositions, val menu: String)
+private val LocalOptions = staticCompositionLocalOf<OptionOwner?> { null }
+
+@Composable
+internal fun OptionScope(positions: OptionPositions, menu: String, content: @Composable () -> Unit) {
+    val owner = remember(positions, menu) { OptionOwner(positions, menu) }
+    CompositionLocalProvider(LocalOptions provides owner, content = content)
+}
+
+@Composable
+internal fun savedOption(page: String): OptionPosition? {
+    val owner = LocalOptions.current ?: return null
+    return owner.positions.read(owner.menu, page)
+}
+
+/** A newly created row supersedes the Add action while keeping the parent viewport. */
+@Composable
+internal fun rememberAddedOptionFocus(): (String) -> Unit {
+    val owner = LocalOptions.current
+    return remember(owner) {
+        { id: String -> if (owner != null) owner.positions.focusAdded(owner.menu, id) }
+    }
 }
 
 @Composable
@@ -61,7 +95,21 @@ fun Options(
     confirmDown: ((KeyEvent, Choice) -> Unit)? = null,
     reorder: ((Int) -> Unit)? = null,
     titleLines: Int = 1,
+    positionKey: String? = "main",
     preview: (@Composable () -> Unit)? = null,
+) {
+    val owner = LocalOptions.current
+    key(owner, positionKey) {
+        OptionList(title, options, help, initial, onFocus, confirmDown, reorder, titleLines, preview, owner, positionKey)
+    }
+}
+
+@Composable
+private fun OptionList(
+    title: String, options: List<Choice>, help: String, initial: String?,
+    onFocus: ((Int) -> Unit)?, confirmDown: ((KeyEvent, Choice) -> Unit)?,
+    reorder: ((Int) -> Unit)?, titleLines: Int, preview: (@Composable () -> Unit)?,
+    owner: OptionOwner?, positionKey: String?,
 ) {
     val indexed = options as? IndexedChoices
     val positions: Map<String, Int> = remember(options) {
@@ -70,6 +118,18 @@ fun Options(
         }
     }
     fun position(id: String): Int? = indexed?.position(id) ?: positions[id]
+    val density = LocalDensity.current
+    val height = 90.dp * density.fontScale
+    val pixels = with(density) { height.roundToPx() }.coerceAtLeast(1)
+    val restored = remember {
+        if (owner == null || positionKey == null) null
+        else owner.positions.read(owner.menu, positionKey)?.let { saved ->
+            saved.restore(options.size, pixels) { id ->
+                if (indexed == null) positions[id]
+                else indexed.storedIndex(id, if (id == saved.selection) saved.index else saved.firstIndex)
+            }
+        }
+    }
     val start = remember(positions, options.size, initial) {
         initial?.takeIf { position(it) != null }
             ?: if (indexed != null) indexed.firstOrNull()?.id else {
@@ -77,29 +137,39 @@ fun Options(
                     ?: options.firstOrNull()?.id
             }
     }
-    var selected by remember { mutableStateOf(start) }
-    val current = selected?.takeIf { position(it) != null } ?: start
+    var selected by remember { mutableStateOf(restored?.let { options[it.index].id } ?: start) }
+    var previousIndex by remember { mutableIntStateOf(restored?.index ?: 0) }
+    val current = selected?.takeIf { position(it) != null }
+        ?: if (selected != null && options.isNotEmpty()) options[previousIndex.coerceIn(options.indices)].id else start
     val index = current?.let(::position) ?: 0
     val requester = remember { FocusRequester() }
-    val list = rememberLazyListState(index)
-    val density = LocalDensity.current
-    val height = 90.dp * density.fontScale
-    val pixels = with(density) { height.roundToPx() }.coerceAtLeast(1)
+    val list = remember { LazyListState(restored?.window?.first ?: index, restored?.window?.offset ?: 0) }
     var viewport by remember { mutableIntStateOf(0) }
     val page = (viewport / pixels).coerceAtLeast(1)
 
+    // Press and dispose may happen within the same frame. Read the mutable
+    // selection inside the disposal callback, before the next page can draw.
+    val capture by rememberUpdatedState<() -> Unit> {
+        if (owner != null && positionKey != null && options.isNotEmpty()) {
+            val chosen = selected?.let(::position) ?: index
+            val top = list.firstVisibleItemIndex.coerceIn(options.indices)
+            fun id(at: Int) = indexed?.storedId(at) ?: options[at].id
+            owner.positions.save(owner.menu, positionKey, OptionPosition(
+                id(chosen), chosen, id(top), top, list.firstVisibleItemScrollOffset, pixels,
+            ))
+        }
+    }
+    DisposableEffect(Unit) { onDispose { capture() } }
+
     LaunchedEffect(Unit) { requester.requestFocus() }
-    LaunchedEffect(positions, current, page, viewport) {
+    LaunchedEffect(positions, current, index, pixels, viewport) {
         if (current == null) return@LaunchedEffect
+        previousIndex = index
         if (selected != current) selected = current
         if (viewport == 0) return@LaunchedEffect
-        val top = list.firstVisibleItemIndex
-        when {
-            index < top || (index == top && list.firstVisibleItemScrollOffset > 0) ->
-                list.scrollToItem(index)
-            (index - top + 1) * pixels - list.firstVisibleItemScrollOffset > viewport ->
-                list.scrollToItem((index - page + 1).coerceAtLeast(0))
-        }
+        val now = OptionWindow(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        val next = now.showing(index, options.size, pixels, viewport)
+        if (next != now) list.scrollToItem(next.first, next.offset)
     }
 
     fun handle(key: KeyEvent): Boolean {

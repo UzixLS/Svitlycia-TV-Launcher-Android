@@ -17,12 +17,13 @@ To edit a copy on a computer, extract to a private location and use a UTF-8 JSON
 
 ### Version compatibility
 
-QuietTV writes the earliest schema that can represent the selected options. Imports accept versions 1 to 4. Disabled IPTV suggestions are absent from every version. Enabled suggestions use the ordinary saved-playlist schema.
+QuietTV writes the earliest schema that can represent the selected options. Imports accept versions 1 to 5. Disabled IPTV suggestions are absent from every version. Enabled suggestions use the ordinary saved-playlist schema.
 
 - Version 1 matches QuietTV 0.1.9. Only app favorites are present and there are no section limits.
 - Version 2 requires QuietTV 0.1.10 or later. It adds `preferences.sections.limits`, mapping each limited section to an integer from 1 to 9999.
 - Version 3 requires QuietTV 0.1.11 or later. It includes the limits map even if empty. It adds `preferences.links` when there are saved non-app favorites or individually hidden items. To export for 0.1.10, remove non-app shortcuts and restore individually hidden items first. For 0.1.9 also clear section limits.
-- Version 4 adds `preferences.showRecent` and `preferences.rememberRecent`. It includes the version 3 links and limits maps. QuietTV selects this version when the Recent section is visible, recording is disabled, or `recent` occurs in the section order, views, limits or thumbnail settings. Versions 1 to 3 use the defaults of a hidden Recent section and recording enabled.
+- Version 4 adds `preferences.showRecent` and `preferences.rememberRecent`. It includes the version 3 links and limits maps. A visible Recent section, disabled recording, or a `recent` entry in section settings requires at least version 4. Versions 1 to 3 use the defaults of a hidden Recent section and recording enabled.
+- Version 5 adds `preferences.accent` to the version 4 settings. Each theme adapts the chosen accent for focus and controls independently of the wallpaper. Valid names are `DEFAULT`, `BLUE`, `CYAN`, `TEAL`, `GREEN`, `LIME`, `AMBER`, `ORANGE`, `CORAL`, `RED`, `PINK`, `PURPLE` and `INDIGO`. Earlier files use the standard theme accents. Select the default accent before exporting for a version 1–4 reader.
 
 The device keeps up to 40 recent shortcuts per profile in private storage. Each new recording moves that item to the front. Saving the Recent section settings never exports those shortcuts. An item separately pinned or hidden still appears in the corresponding saved links.
 

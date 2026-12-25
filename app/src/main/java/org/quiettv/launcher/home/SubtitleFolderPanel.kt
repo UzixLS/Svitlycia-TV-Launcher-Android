@@ -27,6 +27,7 @@ internal fun SubtitleFolderPanel(model: HomeModel) {
     val scope = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
     var connected by remember { mutableStateOf<List<SubtitleFolder>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<SubtitleFolder?>(null) }
     var busy by remember { mutableStateOf(false) }
     var initial by remember { mutableStateOf("add") }
@@ -40,6 +41,7 @@ internal fun SubtitleFolderPanel(model: HomeModel) {
     LaunchedEffect(revision) {
         val grants = folders.connected()
         if (grants == null) notice(R.string.subtitle_grant_error) else connected = grants
+        loaded = true
     }
     val picker = rememberLauncherForActivityResult(StartActivityForResult()) { result ->
         when (result.resultCode) {
@@ -81,7 +83,7 @@ internal fun SubtitleFolderPanel(model: HomeModel) {
                         }
                     }
                 },
-            ), help, "back",
+            ), help, "back", positionKey = null,
         )
         return
     }
@@ -106,5 +108,6 @@ internal fun SubtitleFolderPanel(model: HomeModel) {
     Options(
         context.getString(R.string.subtitle_folders), choices,
         context.getString(R.string.subtitle_folder_help), initial,
+        positionKey = "main".takeIf { loaded },
     )
 }

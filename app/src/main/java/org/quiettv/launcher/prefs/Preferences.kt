@@ -13,6 +13,14 @@ private const val DEFAULT_RGB = 0x346CB0
 internal fun opaqueRgb(rgb: Int): Long = 0xFF000000L or (rgb.toLong() and 0xFFFFFFL)
 
 enum class Mode { SYSTEM, LIGHT, DARK }
+enum class Accent {
+    DEFAULT, BLUE, CYAN, TEAL, GREEN, LIME, AMBER, ORANGE, CORAL, RED, PINK, PURPLE, INDIGO;
+
+    companion object {
+        internal fun stored(name: String?) = entries.firstOrNull { it.name == name } ?: DEFAULT
+    }
+}
+
 enum class Backdrop(val rgb: Long?) {
     DEFAULT(null), BLUE(0xFF0D2841), GREEN(0xFF0D342E), GRAPHITE(0xFF24262A), SAND(0xFFE9DCC6), PHOTO(null), CUSTOM(null)
 }
@@ -37,6 +45,7 @@ data class Preferences(
     val hiddenApps: Map<String, String> = emptyMap(),
     val showRecent: Boolean = false,
     val rememberRecent: Boolean = true,
+    val accent: Accent = Accent.DEFAULT,
 ) {
     override fun toString() = "Preferences"
     val backgroundColor: Long?
@@ -149,6 +158,7 @@ class PreferenceStore(context: Context, private val slot: String? = null) {
             grid = data.getBoolean("grid", false),
             remote = data.getBoolean("remote", false),
             mode = Mode.entries.find { it.name == data.getString("mode", null) } ?: Mode.SYSTEM,
+            accent = Accent.stored(data.getString("accent", null)),
             backdrop = Backdrop.entries.find { it.name == data.getString("background", null) } ?: Backdrop.DEFAULT,
             language = data.getString("language", "").orEmpty(),
             scale = data.getInt("scale", 0).coerceIn(0, 2),
@@ -185,6 +195,7 @@ class PreferenceStore(context: Context, private val slot: String? = null) {
         putBoolean("grid", p.grid)
         putBoolean("remote", p.remote)
         putString("mode", p.mode.name)
+        putString("accent", p.accent.name)
         putString("background", p.backdrop.name)
         putString("language", p.language)
         putInt("scale", p.scale)

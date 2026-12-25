@@ -57,7 +57,7 @@ internal fun PictureBrowser(
                 Choice("system", stringResource(R.string.background_system), apply = onSystem),
                 Choice("cancel", stringResource(R.string.go_back), apply = onCancel),
             ),
-            stringResource(R.string.background_access_help), null,
+            stringResource(R.string.background_access_help), null, positionKey = null,
         )
         return
     }
@@ -93,7 +93,7 @@ internal fun PictureBrowser(
         }
         val root = stringResource(R.string.background_root)
         val choices = remember(data, root) {
-            IndexedChoices(data.size) { index, id ->
+            IndexedChoices(data.size, stableId = { data[it].id }) { index, id ->
                 val album = data[index]
                 Choice(
                     id, album.directory.ifBlank { root }, album.device + "  ·  " + album.count,
@@ -105,7 +105,7 @@ internal fun PictureBrowser(
             }
         }
         val initial = currentFolder?.let { key -> data.indexOfFirst { it.id == key }.toString() }
-        key("folders") { Options(albums, choices, "", initial) }
+        key("folders") { Options(albums, choices, "", initial, positionKey = "albums") }
         return
     }
 
@@ -152,7 +152,7 @@ private fun UnavailablePictures(
             Choice("system", stringResource(R.string.background_system), apply = system),
             Choice("back", stringResource(R.string.go_back), apply = back),
         ),
-        stringResource(if (failed) R.string.background_error else R.string.background_empty), null,
+        stringResource(if (failed) R.string.background_error else R.string.background_empty), null, positionKey = null,
     )
 }
 
@@ -171,10 +171,10 @@ internal fun BackgroundNotice(message: String) {
 }
 
 /** A new request object distinguishes A → B → A, including late completions and retries. */
-internal class PictureSelection<T : Any> {
+internal class PictureSelection<T : Any>(initial: Int = 0) {
     class Request(val index: Int)
 
-    var request by mutableStateOf(Request(0))
+    var request by mutableStateOf(Request(initial))
         private set
     var image by mutableStateOf<T?>(null)
         private set
@@ -214,11 +214,19 @@ internal class PictureSelection<T : Any> {
 private fun PictureFiles(
     wallpaper: Wallpaper, folder: PictureFolder, pictures: List<Picture>, onChoose: (Bitmap) -> Unit,
 ) {
-    val selection = remember { PictureSelection<Bitmap>() }
+    val page = "pictures:" + folder.id
+    val saved = savedOption(page)
+    val selection = remember {
+        val index = saved?.selectedIndex(pictures.size) { key ->
+            val id = key.toLongOrNull()
+            pictures.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+        } ?: 0
+        PictureSelection<Bitmap>(index)
+    }
     val request = selection.request
     val focused = pictures[request.index]
     val choices = remember(pictures) {
-        IndexedChoices(pictures.size) { index, id ->
+        IndexedChoices(pictures.size, stableId = { pictures[it].id.toString() }) { index, id ->
             Choice(id, pictures[index].name, symbol = Icons.Rounded.Photo) { selection.open(index) }
         }
     }
@@ -239,7 +247,7 @@ private fun PictureFiles(
     Options(
         folder.directory.ifBlank { folder.device }, choices,
         stringResource(R.string.background_browse_hint), request.index.toString(),
-        onFocus = selection::focus,
+        onFocus = selection::focus, positionKey = page,
     ) {
         Column(
             Modifier.fillMaxSize().background(palette.canvas).padding(horizontal = 48.dp, vertical = 44.dp),

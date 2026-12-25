@@ -31,6 +31,7 @@ import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.iptv.IptvCatalog
 import org.quiettv.launcher.iptv.IptvPolicy
 import org.quiettv.launcher.network.NetworkOptions
+import org.quiettv.launcher.prefs.Accent
 import org.quiettv.launcher.prefs.Backdrop
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
 import org.quiettv.launcher.prefs.RECENT_SECTION
@@ -83,6 +84,7 @@ private const val BASE_VERSION = 1
 private const val LIMITS_VERSION = 2
 private const val LINKS_VERSION = 3
 private const val RECENT_VERSION = 4
+private const val ACCENT_VERSION = 5
 
 private val Preferences.usesRecentSettings: Boolean
     get() = showRecent || !rememberRecent || RECENT_SECTION in sections.order ||
@@ -412,6 +414,7 @@ private fun json(data: BackupData): ByteArray {
             w.beginObject()
             // Write the earliest schema able to express the user's current settings.
             val version = when {
+                p.accent != Accent.DEFAULT -> ACCENT_VERSION
                 p.usesRecentSettings -> RECENT_VERSION
                 p.favoriteLinks.isNotEmpty() || p.hidden.isNotEmpty() || p.hiddenApps.isNotEmpty() -> LINKS_VERSION
                 p.sections.limits.isNotEmpty() -> LIMITS_VERSION
@@ -438,6 +441,7 @@ private fun json(data: BackupData): ByteArray {
             w.name("grid").value(p.grid)
             w.name("remote").value(p.remote)
             w.name("mode").value(p.mode.name)
+            if (version >= ACCENT_VERSION) w.name("accent").value(p.accent.name)
             w.name("backdrop").value(p.backdrop.name)
             w.name("language").value(p.language)
             w.name("scale").value(p.scale.toLong())
@@ -562,6 +566,7 @@ private class SettingsReader(private val r: JsonReader) {
     private var hasLinks = false
     private var hasShowRecent = false
     private var hasRememberRecent = false
+    private var hasAccent = false
 
     private fun link(): FavoriteLink {
         var kind = FavoriteKind.APP
@@ -601,8 +606,8 @@ private class SettingsReader(private val r: JsonReader) {
 
     private fun preferences(): Preferences {
         var p = Preferences()
-        fields("favorites hiddenVolumes types grid remote mode backdrop language scale customRgb shortcuts sections channels links showRecent rememberRecent",
-            optional = "links showRecent rememberRecent") {
+        fields("favorites hiddenVolumes types grid remote mode backdrop language scale customRgb shortcuts sections channels links showRecent rememberRecent accent",
+            optional = "links showRecent rememberRecent accent") {
             p = when (it) {
                 "favorites" -> p.copy(favorites = strings(FAVORITES, COMPONENT).toList())
                 "showRecent" -> {
@@ -619,6 +624,10 @@ private class SettingsReader(private val r: JsonReader) {
                 "grid" -> p.copy(grid = bool())
                 "remote" -> p.copy(remote = bool())
                 "mode" -> p.copy(mode = Mode.valueOf(text(16)))
+                "accent" -> {
+                    hasAccent = true
+                    p.copy(accent = Accent.valueOf(text(16)))
+                }
                 "backdrop" -> p.copy(backdrop = Backdrop.valueOf(text(16)))
                 "language" -> p.copy(language = text(2))
                 "scale" -> p.copy(scale = integer())
@@ -703,7 +712,7 @@ private class SettingsReader(private val r: JsonReader) {
                 when (it) {
                     "version" -> {
                         version = integer()
-                        if (version !in BASE_VERSION..RECENT_VERSION) fail(BackupError.UNSUPPORTED)
+                        if (version !in BASE_VERSION..ACCENT_VERSION) fail(BackupError.UNSUPPORTED)
                     }
                     "preferences" -> p = preferences()
                     "channelNames" -> names = map(CHANNELS, SECTION_KEY) { text(1027) }
@@ -714,6 +723,7 @@ private class SettingsReader(private val r: JsonReader) {
             require(r.peek() == JsonToken.END_DOCUMENT)
             require(hasLimits == (version >= LIMITS_VERSION) && hasLinks == (version >= LINKS_VERSION))
             require(hasShowRecent == (version >= RECENT_VERSION) && hasRememberRecent == (version >= RECENT_VERSION))
+            require(hasAccent == (version >= ACCENT_VERSION))
             val data = BackupData(requireNotNull(p), networks, playlists, image, names)
             require(version >= RECENT_VERSION || !data.preferences.usesRecentSettings)
             validate(data)

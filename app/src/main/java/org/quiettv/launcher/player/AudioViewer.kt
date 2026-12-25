@@ -25,6 +25,7 @@ private val Lilac = Color(0xFFD8C3FF)
 
 @Composable
 internal fun AudioViewer(session: Playback, input: PlaybackInput) {
+    val accent = playerAccent(Lilac)
     Box(Modifier.fillMaxSize().background(Color(0xFF0A1423))) {
         Canvas(Modifier.fillMaxSize()) {
             val axis = Offset(size.width * 0.254f, size.height * 0.49f)
@@ -53,7 +54,7 @@ internal fun AudioViewer(session: Playback, input: PlaybackInput) {
             ) { Record() }
             Column(Modifier.weight(1f).padding(end = 90.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.player_music), fontWeight = FontWeight.SemiBold, color = Lilac, fontSize = 18.sp)
+                    Text(stringResource(R.string.player_music), fontWeight = FontWeight.SemiBold, color = accent, fontSize = 18.sp)
                     Text(
                         "   •   " + stringResource(R.string.player_track, session.index + 1, session.count),
                         color = Color(0xFFDDE0EC), fontSize = 18.sp,
@@ -65,7 +66,7 @@ internal fun AudioViewer(session: Playback, input: PlaybackInput) {
                     fontSize = 35.sp, lineHeight = 42.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(27.dp))
-                Progress(session, Lilac)
+                Progress(session, accent)
                 Spacer(Modifier.height(5.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(clock(session.position), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)

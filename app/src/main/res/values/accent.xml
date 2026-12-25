@@ -1,0 +1,19 @@
+<resources>
+    <string name="accent_title">Accent color</string>
+    <string name="accent_help">↑ ↓ to preview. OK to apply. Back to cancel.</string>
+    <string name="accent_day">Light theme</string>
+    <string name="accent_night">Dark theme</string>
+    <string name="accent_default">Default</string>
+    <string name="accent_blue">Blue</string>
+    <string name="accent_cyan">Sky blue</string>
+    <string name="accent_teal">Teal</string>
+    <string name="accent_green">Green</string>
+    <string name="accent_lime">Lime</string>
+    <string name="accent_amber">Amber</string>
+    <string name="accent_orange">Orange</string>
+    <string name="accent_coral">Coral</string>
+    <string name="accent_red">Red</string>
+    <string name="accent_pink">Pink</string>
+    <string name="accent_purple">Purple</string>
+    <string name="accent_indigo">Indigo</string>
+</resources>

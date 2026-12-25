@@ -57,6 +57,7 @@ internal fun ShortcutPanel(model: HomeModel, onGlobal: () -> Unit, done: () -> U
     val shortcuts = model.prefs.shortcuts
     var page by remember { mutableStateOf<ShortcutPage>(ShortcutPage.Overview) }
     var selected by remember { mutableStateOf("add") }
+    val focusAdded = rememberAddedOptionFocus()
 
     fun back() {
         if (page == ShortcutPage.Overview) done() else page = ShortcutPage.Overview
@@ -68,6 +69,7 @@ internal fun ShortcutPanel(model: HomeModel, onGlobal: () -> Unit, done: () -> U
         val updated = prefs.shortcuts.changeShortcut(code, app, available)
         if (updated != prefs.shortcuts) model.update(prefs.copy(shortcuts = updated))
         selected = if (code in updated) "button:$code" else "add"
+        if (code in updated) focusAdded(selected)
         page = ShortcutPage.Overview
     }
 
@@ -127,7 +129,7 @@ internal fun ShortcutPanel(model: HomeModel, onGlobal: () -> Unit, done: () -> U
                     Options(
                         context.getString(R.string.shortcut_capture),
                         listOf(Choice("cancel", context.getString(R.string.shortcut_cancel)) { back() }),
-                        context.getString(R.string.shortcut_capture_help), null,
+                        context.getString(R.string.shortcut_capture_help), null, positionKey = null,
                     )
                 }
             }
@@ -151,7 +153,8 @@ internal fun ShortcutPanel(model: HomeModel, onGlobal: () -> Unit, done: () -> U
                     apps.filterNot { it.id == previous }.forEach { option(it) }
                     if (isEmpty()) add(Choice("empty", context.getString(R.string.no_apps)) { back() })
                 }
-                Options(context.buttonName(code), choices, context.getString(R.string.shortcut_pick), null)
+                Options(context.buttonName(code), choices, context.getString(R.string.shortcut_pick), null,
+                    positionKey = null)
             }
         }
     }

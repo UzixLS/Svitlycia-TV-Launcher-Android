@@ -17,7 +17,8 @@ enum class Menu(val title: Int, val parent: Menu? = null) {
     QUICK(R.string.quick_menu),
     APPS(R.string.apps, QUICK), RECENT(R.string.recent, QUICK), SETTINGS(R.string.launcher_settings, QUICK),
     FAVORITES(R.string.edit_favorites, SETTINGS),
-    THEME(R.string.theme, SETTINGS), SIZE(R.string.text_size, SETTINGS), BACKGROUND(R.string.background, SETTINGS),
+    THEME(R.string.theme, SETTINGS), ACCENT(R.string.accent_title, SETTINGS),
+    SIZE(R.string.text_size, SETTINGS), BACKGROUND(R.string.background, SETTINGS),
     LANGUAGE(R.string.language, SETTINGS), MEDIA(R.string.media, SETTINGS), DRIVES(R.string.drives, MEDIA),
     SUBTITLE_FOLDERS(R.string.subtitle_folders, MEDIA),
     SHORTCUTS(R.string.shortcuts, SETTINGS),
@@ -57,6 +58,10 @@ fun MenuPanel(
     }
     if (menu == Menu.GLOBAL_SHORTCUTS) {
         GlobalShortcutPanel { onMenu(Menu.SHORTCUTS, null) }
+        return
+    }
+    if (menu == Menu.ACCENT) {
+        AccentPanel(p.accent) { choose(p.copy(accent = it)) }
         return
     }
     if (menu == Menu.BACKGROUND) {
@@ -121,6 +126,7 @@ fun MenuPanel(
                 link(Menu.IPTV)
                 link(Menu.CHANNELS)
                 link(Menu.THEME, t(modes[p.mode.ordinal]))
+                link(Menu.ACCENT, t(p.accent.label()))
                 link(Menu.BACKGROUND, t(p.backgroundLabel()))
                 link(Menu.SIZE, t(fonts[p.scale]))
                 link(Menu.LANGUAGE, languages[p.language].orEmpty())
@@ -141,7 +147,7 @@ fun MenuPanel(
                 add(Choice("lang$code", name, tick = p.language == code) { choose(p.copy(language = code)) })
             }
             Menu.HIDDEN, Menu.SECTIONS, Menu.NETWORK, Menu.IPTV, Menu.CHANNELS, Menu.GLOBAL_SHORTCUTS,
-            Menu.SHORTCUTS, Menu.BACKGROUND, Menu.SUBTITLE_FOLDERS, Menu.BACKUP -> Unit
+            Menu.SHORTCUTS, Menu.ACCENT, Menu.BACKGROUND, Menu.SUBTITLE_FOLDERS, Menu.BACKUP -> Unit
             Menu.MEDIA -> {
                 link(Menu.DRIVES)
                 link(Menu.SUBTITLE_FOLDERS)
@@ -207,5 +213,10 @@ fun MenuPanel(
         Menu.ABOUT -> t(R.string.about_text) + "\n\nGNU GPL v3"
         else -> ""
     }
-    key(menu) { Options(t(menu.title), options, help, initial, confirmDown = confirm) }
+    // A cancelled choice should reopen on its saved value, not the last previewed alternative.
+    val tracksParent = menu != Menu.THEME && menu != Menu.SIZE && menu != Menu.LANGUAGE
+    key(menu) {
+        Options(t(menu.title), options, help, initial, confirmDown = confirm,
+            positionKey = if (tracksParent) "main" else null)
+    }
 }

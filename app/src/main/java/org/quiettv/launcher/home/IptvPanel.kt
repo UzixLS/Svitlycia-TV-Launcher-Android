@@ -128,6 +128,7 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(IptvPage.LIST) }
     var selected by remember { mutableStateOf("add") }
+    val focusAdded = rememberAddedOptionFocus()
     var picked by remember { mutableStateOf<IptvPreset?>(null) }
     var draft by remember { mutableStateOf(PlaylistDraft(null)) }
     var field by remember { mutableStateOf<PlaylistField?>(null) }
@@ -213,6 +214,7 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
         }
         work {
             selected = service.save(draft.id, draft.name, link, draft.interval, draft.hide, enabling)
+            if (!editing && enabling == null) focusAdded(selected)
             if (link != null) model.thumbnails.clear()
             draft = PlaylistDraft(null)
             go(IptvPage.DETAIL)
@@ -369,6 +371,13 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
         IptvPage.INTERVAL -> draft.interval.toString()
         else -> null
     }
-    key(page) { Options(title, options, help, initial) }
+    val position = when (page) {
+        IptvPage.LIST -> "main"
+        IptvPage.PRESETS -> "presets"
+        IptvPage.DETAIL -> "detail:$selected"
+        IptvPage.EDIT -> "edit:" + (enabling?.name ?: draft.id)
+        else -> null
+    }
+    key(page) { Options(title, options, help, initial, positionKey = position) }
     field?.let { PlaylistInput(it, draft) { field = null } }
 }

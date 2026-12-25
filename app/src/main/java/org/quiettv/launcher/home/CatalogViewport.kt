@@ -75,7 +75,7 @@ internal fun CatalogViewport(
     val locale = LocalConfiguration.current.locales[0]
     val frame = navigator.frame
     val geometry = frame.layout.geometry
-    val painter = remember(context, geometry, p.light, locale) {
+    val painter = remember(context, geometry, p, locale) {
         CatalogPainter(context, p, geometry.density, geometry.font)
     }
     val selection = navigator.current

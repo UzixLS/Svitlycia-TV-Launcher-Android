@@ -1,0 +1,19 @@
+<resources>
+    <string name="accent_title">Акцентный цвет</string>
+    <string name="accent_help">↑ ↓ — просмотр. OK — выбор. Назад — отмена.</string>
+    <string name="accent_day">Светлая тема</string>
+    <string name="accent_night">Тёмная тема</string>
+    <string name="accent_default">Стандартный</string>
+    <string name="accent_blue">Синий</string>
+    <string name="accent_cyan">Голубой</string>
+    <string name="accent_teal">Бирюзовый</string>
+    <string name="accent_green">Зелёный</string>
+    <string name="accent_lime">Салатовый</string>
+    <string name="accent_amber">Янтарный</string>
+    <string name="accent_orange">Оранжевый</string>
+    <string name="accent_coral">Коралловый</string>
+    <string name="accent_red">Красный</string>
+    <string name="accent_pink">Розовый</string>
+    <string name="accent_purple">Фиолетовый</string>
+    <string name="accent_indigo">Индиго</string>
+</resources>

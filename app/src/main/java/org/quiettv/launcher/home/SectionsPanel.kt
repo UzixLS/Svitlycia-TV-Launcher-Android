@@ -77,7 +77,7 @@ internal fun SectionsPanel(model: HomeModel) {
                     model.clearRecent()
                     clear = false
                 },
-            ), context.getString(R.string.recent_clear_hint), "cancel")
+            ), context.getString(R.string.recent_clear_hint), "cancel", positionKey = null)
         }
     } else if (adjustLimit) {
         val saved = p.sections.limits[id]
@@ -100,7 +100,8 @@ internal fun SectionsPanel(model: HomeModel) {
                 }) { save(amount) },
         )
         Options(context.getString(R.string.section_limit), choices,
-            context.getString(R.string.section_limit_hint), if (saved == null) "all" else "count")
+            context.getString(R.string.section_limit_hint), if (saved == null) "all" else "count",
+            positionKey = null)
     } else {
         val mode = p.sections.view(id, p.grid)
         val rows = buildList {
@@ -153,7 +154,8 @@ internal fun SectionsPanel(model: HomeModel) {
             else -> ""
         }
         key(id) {
-            Options(title(id), rows, hint, if (returnToLimit) "limit" else if (id == RECENT_SECTION) "show" else mode.name)
+            Options(title(id), rows, hint, if (returnToLimit) "limit" else if (id == RECENT_SECTION) "show" else mode.name,
+                positionKey = "section:$id")
         }
     }
 }

@@ -1,0 +1,19 @@
+<resources>
+    <string name="accent_title">Колір акценту</string>
+    <string name="accent_help">↑ ↓ — перегляд. OK — вибір. Назад — скасування.</string>
+    <string name="accent_day">Світла тема</string>
+    <string name="accent_night">Темна тема</string>
+    <string name="accent_default">Стандартний</string>
+    <string name="accent_blue">Синій</string>
+    <string name="accent_cyan">Блакитний</string>
+    <string name="accent_teal">Бірюзовий</string>
+    <string name="accent_green">Зелений</string>
+    <string name="accent_lime">Салатовий</string>
+    <string name="accent_amber">Бурштиновий</string>
+    <string name="accent_orange">Помаранчевий</string>
+    <string name="accent_coral">Кораловий</string>
+    <string name="accent_red">Червоний</string>
+    <string name="accent_pink">Рожевий</string>
+    <string name="accent_purple">Фіолетовий</string>
+    <string name="accent_indigo">Індиго</string>
+</resources>

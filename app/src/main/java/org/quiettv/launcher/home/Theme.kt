@@ -20,23 +20,66 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import org.quiettv.launcher.prefs.Accent
 import org.quiettv.launcher.prefs.Mode
 import org.quiettv.launcher.prefs.Preferences
 
+private data class FocusColors(val accent: Color, val start: Color, val end: Color, val line: Color)
+
+/** Shift a hue towards white or black until it reaches the required relative luminance. */
+private fun Color.tone(target: Float): Color {
+    val brighten = luminance() < target
+    val overlay = if (brighten) Color.White else Color.Black
+    var low = 0f
+    var high = 1f
+    repeat(9) {
+        val amount = (low + high) / 2f
+        val value = overlay.copy(alpha = amount).compositeOver(this).luminance()
+        if ((value < target) == brighten) low = amount else high = amount
+    }
+    return overlay.copy(alpha = high).compositeOver(this)
+}
+
+private fun Accent.colors(light: Boolean): FocusColors {
+    val hue = when (this) {
+        Accent.DEFAULT -> return if (light) {
+            FocusColors(Color(0xFF175144), Color(0xFF125847), Color(0xFF0B493E), Color(0xFF003B2F))
+        } else {
+            FocusColors(Color(0xFF94DAFF), Color(0xFFC9F5FF), Color(0xFF79C7FF), Color(0xFFE6FBFF))
+        }
+        Accent.BLUE -> Color(0xFF1370FF)
+        Accent.CYAN -> Color(0xFF00B3E5)
+        Accent.TEAL -> Color(0xFF00B7A2)
+        Accent.GREEN -> Color(0xFF16BD50)
+        Accent.LIME -> Color(0xFF90D20B)
+        Accent.AMBER -> Color(0xFFFFBF00)
+        Accent.ORANGE -> Color(0xFFFF8305)
+        Accent.CORAL -> Color(0xFFFE512D)
+        Accent.RED -> Color(0xFFEB102E)
+        Accent.PINK -> Color(0xFFE8179C)
+        Accent.PURPLE -> Color(0xFFA23FE9)
+        Accent.INDIGO -> Color(0xFF5245EC)
+    }
+    // Both ends retain at least 7:1 contrast with the selected label. Keeping accent ink
+    // stronger than secondary text also leaves the background contrast adjustment unchanged.
+    return if (light) FocusColors(hue.tone(.079f), hue.tone(.094f), hue.tone(.047f), hue.tone(.030f))
+    else FocusColors(hue.tone(.665f), hue.tone(.804f), hue.tone(.470f), hue.tone(.915f))
+}
+
 @Immutable
-data class Palette(val light: Boolean) {
+data class Palette(val light: Boolean, val selection: Accent = Accent.DEFAULT) {
+    private val colors = selection.colors(light)
     val canvas = if (light) Color(0xFFF9F7EF) else Color(0xFF0B1422)
     val panel = if (light) Color(0xFFF8F6EF) else Color(0xFF152438)
     val card = if (light) Color(0xFFFFFEFA) else Color(0xFF1B2E46)
     val text = if (light) Color(0xFF192A28) else Color(0xFFF5FAFF)
     val secondary = if (light) Color(0xFF445D57) else Color(0xFFBCD2E5)
-    val accent = if (light) Color(0xFF175144) else Color(0xFF94DAFF)
+    val accent = colors.accent
     val focusText = if (light) Color.White else Color(0xFF062239)
-    val focus = Brush.linearGradient(
-        if (light) listOf(Color(0xFF125847), Color(0xFF0B493E))
-        else listOf(Color(0xFFC9F5FF), Color(0xFF79C7FF))
-    )
-    val focusLine = if (light) Color(0xFF003B2F) else Color(0xFFE6FBFF)
+    val focusStart = colors.start
+    val focusEnd = colors.end
+    val focus = Brush.linearGradient(listOf(focusStart, focusEnd))
+    val focusLine = colors.line
     val line = if (light) Color(0xFFDEDCD0) else Color(0xFF2C4159)
     val nested = if (light) Color(0xFFDCEAE1) else Color(0xFF213E59)
     val nesting = if (light) Color(0xFFAACDBF) else Color(0xFF427A9B)
@@ -52,7 +95,7 @@ val palette: Palette @Composable get() = LocalPalette.current
 @Composable
 fun TvSurface(p: Preferences, content: @Composable () -> Unit) {
     val dark = p.mode == Mode.DARK || (p.mode == Mode.SYSTEM && isSystemInDarkTheme())
-    val colors = remember(dark) { Palette(!dark) }
+    val colors = remember(dark, p.accent) { Palette(!dark, p.accent) }
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.canvas)) {
         val scale = minOf(constraints.maxWidth / 1920f, constraints.maxHeight / 1080f)
         CompositionLocalProvider(

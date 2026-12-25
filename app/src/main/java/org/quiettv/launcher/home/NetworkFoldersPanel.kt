@@ -121,6 +121,7 @@ internal fun NetworkFoldersPanel(model: HomeModel, done: () -> Unit) {
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(NetworkPage.LIST) }
     var selected by remember { mutableStateOf("add") }
+    val focusAdded = rememberAddedOptionFocus()
     var draft by remember { mutableStateOf(Draft()) }
     var field by remember { mutableStateOf<Field?>(null) }
     var hint by remember { mutableIntStateOf(0) }
@@ -185,6 +186,7 @@ internal fun NetworkFoldersPanel(model: HomeModel, done: () -> Unit) {
             try {
                 network.save(options, secret, verify)
                 model.thumbnails.clear()
+                focusAdded(options.id)
                 list(options.id)
             } catch (e: SmbException) {
                 currentCoroutineContext().ensureActive()
@@ -292,6 +294,11 @@ internal fun NetworkFoldersPanel(model: HomeModel, done: () -> Unit) {
         NetworkPage.EDIT -> "host"
         else -> null
     }
-    key(page) { Options(heading, options, help, initial) }
+    val position = when (page) {
+        NetworkPage.LIST -> "main"
+        NetworkPage.EDIT -> "edit:" + draft.id
+        else -> null
+    }
+    key(page) { Options(heading, options, help, initial, positionKey = position) }
     field?.let { NetworkInput(it, draft) { field = null } }
 }

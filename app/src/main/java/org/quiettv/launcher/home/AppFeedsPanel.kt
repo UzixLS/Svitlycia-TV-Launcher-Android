@@ -65,5 +65,8 @@ internal fun AppFeedsPanel(model: HomeModel) {
         FeedsState.FAILURE -> R.string.channels_error
         FeedsState.AVAILABLE -> if (entries.isEmpty()) R.string.channels_empty else R.string.channels_choose
     }
-    key(feeds.status) { Options(t(R.string.channels), options, t(help), entries.firstOrNull()?.key) }
+    key(feeds.status) {
+        Options(t(R.string.channels), options, t(help), entries.firstOrNull()?.key,
+            positionKey = "main".takeIf { feeds.status == FeedsState.AVAILABLE })
+    }
 }

@@ -26,6 +26,7 @@ import org.quiettv.launcher.channels.ChannelCard
 import org.quiettv.launcher.channels.AppChannel
 import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.network.NetworkOptions
+import org.quiettv.launcher.prefs.Accent
 import org.quiettv.launcher.prefs.Backdrop
 import org.quiettv.launcher.prefs.Mode
 import org.quiettv.launcher.prefs.Preferences
@@ -251,6 +252,44 @@ class BackupCodecTest {
         }
     }
 
+    @Test fun namedAccentsTravelSeparatelyFromTheThemeAndWallpaper() {
+        for (accent in Accent.entries) {
+            val prefs = Preferences(
+                mode = Mode.SYSTEM, backdrop = Backdrop.CUSTOM, customRgb = 0x375983,
+                showRecent = true, accent = accent,
+            )
+            val raw = text(prefs).decodeToString()
+            val version = if (accent == Accent.DEFAULT) 4 else 5
+            assertTrue(raw.contains("\"version\": $version"))
+            assertEquals(version == 5, raw.contains("\"accent\": \"" + accent.name + "\""))
+            BackupCodec.decode(standard("settings.json" to raw.toByteArray()), open).use {
+                assertEquals(prefs, it.preferences)
+            }
+        }
+        val custom = Preferences(mode = Mode.LIGHT, backdrop = Backdrop.PHOTO, accent = Accent.BLUE)
+        val data = BackupData(custom, wallpaper = png())
+        BackupCodec.decode(BackupCodec.encode(data, password), password).use {
+            assertEquals(custom, it.preferences)
+            assertArrayEquals(data.wallpaper, it.wallpaper)
+        }
+    }
+
+    @Test fun accentMustBeExactlyOneKnownNameInVersionFiveOnly() {
+        val raw = text(Preferences(accent = Accent.BLUE)).decodeToString()
+        val field = "\"accent\": \"BLUE\","
+        for (tampered in listOf(
+            raw.replaceFirst(field, ""),
+            raw.replaceFirst(field, "$field $field"),
+            raw.replaceFirst("\"version\": 5", "\"version\": 4"),
+            raw.replaceFirst("\"BLUE\"", "\"blue\""),
+            raw.replaceFirst("\"BLUE\"", "\"#FF0000\""),
+            raw.replaceFirst("\"BLUE\"", "1"),
+        )) {
+            assertNotEquals(raw, tampered)
+            failure(BackupError.INVALID) { BackupCodec.decode(standard("settings.json" to tampered.toByteArray()), open) }
+        }
+    }
+
     @Test fun recentSettingsTravelWithoutIntroducingAHistoryField() {
         val settings = SectionSettings(
             order = listOf(RECENT_SECTION, "favorites", disk),
@@ -350,7 +389,8 @@ class BackupCodecTest {
             require(before in source)
             return standard("settings.json" to source.replaceFirst(before, after).toByteArray())
         }
-        failure(BackupError.UNSUPPORTED) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 5"), open) }
+        failure(BackupError.UNSUPPORTED) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 6"), open) }
+        failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 5"), open) }
         failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 4"), open) }
         failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 3"), open) }
         failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 2"), open) }

@@ -61,7 +61,7 @@ internal fun VideoViewer(session: Playback, input: PlaybackInput, show: Boolean)
                 Text("   /   " + clock(session.duration), color = Color(0xFFDCE5ED), fontSize = 19.sp)
             }
             Spacer(Modifier.height(11.dp))
-            Progress(session, Color(0xFFB1E7FF))
+            Progress(session, playerAccent(Color(0xFFB1E7FF)))
             Spacer(Modifier.height(20.dp))
             Transport(session, input)
         }

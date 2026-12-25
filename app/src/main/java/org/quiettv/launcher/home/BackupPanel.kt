@@ -500,9 +500,15 @@ internal fun BackupPanel(model: HomeModel, done: () -> Unit) {
     }
     key(page, retrySource != null) {
         if (page == BackupPage.REVIEW && counts != null) {
-            Options(t(title), options, help, initial, preview = { BackupCounts(counts) })
+            Options(t(title), options, help, initial, positionKey = null, preview = { BackupCounts(counts) })
         } else {
-            Options(t(title), options, help, initial)
+            // Never retain an archive location, password prompt, or consent decision.
+            val position = when (page) {
+                BackupPage.HOME, BackupPage.EXPORT -> page.name
+                BackupPage.IMPORT -> page.name.takeIf { retrySource == null }
+                else -> null
+            }
+            Options(t(title), options, help, initial, positionKey = position)
         }
     }
     request?.let { input ->

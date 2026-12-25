@@ -23,7 +23,9 @@ import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.recent.resolveRecent
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.*
+import org.quiettv.launcher.player.LocalPlayerAccent
 import org.quiettv.launcher.player.PlayerScreen
+import org.quiettv.launcher.prefs.Accent
 import org.quiettv.launcher.prefs.Backdrop
 import org.quiettv.launcher.prefs.Preferences
 
@@ -39,6 +41,7 @@ fun QuietHome(
     val player = model.player
     val menuFocus = remember { FocusRequester() }
     var menu by remember { mutableStateOf<Menu?>(null) }
+    val optionPositions = remember(menu != null) { OptionPositions() }
     var initial by remember { mutableStateOf<String?>(null) }
     var direct by remember { mutableStateOf(false) }
     val cursor = remember { HomeCursor() }
@@ -375,43 +378,45 @@ fun QuietHome(
                     model.thumbnails, browsing, pressedId = lookupState.activeId ?: hold.pressedId)
             }
             if (actions == null) menu?.let { panel ->
-                if (panel == Menu.RECENT) {
-                    fun openHistory(id: String) {
-                        initial = id
-                        playShortcut(id, source = ShortcutOrigin.MENU)
-                    }
-                    RecentPanel(recent, initial, p.rememberRecent, lookupState.loadingId != null,
-                        open = ::openHistory, back = ::back, focus = { id ->
-                            lookup.cancel()
+                OptionScope(optionPositions, panel.name) {
+                    if (panel == Menu.RECENT) {
+                        fun openHistory(id: String) {
                             initial = id
-                        }, confirm = { event, option ->
-                            hold.begin(event, tap = { openHistory(option.id) }, hold = {
+                            playShortcut(id, source = ShortcutOrigin.MENU)
+                        }
+                        RecentPanel(recent, initial, p.rememberRecent, lookupState.loadingId != null,
+                            open = ::openHistory, back = ::back, focus = { id ->
                                 lookup.cancel()
-                                val link = model.recent.firstOrNull { it.id == option.id }
-                                val item = recent.firstOrNull { it.id == option.id }
-                                if (item != null && link != null) {
-                                    initial = option.id
-                                    actions = ItemActions(item, link, inHistory = true)
-                                }
+                                initial = id
+                            }, confirm = { event, option ->
+                                hold.begin(event, tap = { openHistory(option.id) }, hold = {
+                                    lookup.cancel()
+                                    val link = model.recent.firstOrNull { it.id == option.id }
+                                    val item = recent.firstOrNull { it.id == option.id }
+                                    if (item != null && link != null) {
+                                        initial = option.id
+                                        actions = ItemActions(item, link, inHistory = true)
+                                    }
+                                })
                             })
+                    } else MenuPanel(model, panel, wallpaper, initial, { target, focus ->
+                        menu = target
+                        initial = focus
+                    }, onPermission) { event, option ->
+                        val app = option.app ?: return@MenuPanel
+                        hold.begin(event, tap = {
+                            if (menu == panel && actions == null && model.apps.any { it.id == app.id }) {
+                                if (panel == Menu.FAVORITES) model.update(model.prefs.toggleFavorite(app.id))
+                                else if (!openApp(owner, app.id)) toast(R.string.unavailable)
+                            }
+                        }, hold = {
+                            if (menu == panel && actions == null && model.apps.any { it.id == app.id }) {
+                                initial = app.id
+                                actions = ItemActions(Favorites.app(app),
+                                    inFavorites = panel == Menu.FAVORITES && app.id in model.prefs.favorites)
+                            }
                         })
-                } else MenuPanel(model, panel, wallpaper, initial, { target, focus ->
-                    menu = target
-                    initial = focus
-                }, onPermission) { event, option ->
-                    val app = option.app ?: return@MenuPanel
-                    hold.begin(event, tap = {
-                        if (menu == panel && actions == null && model.apps.any { it.id == app.id }) {
-                            if (panel == Menu.FAVORITES) model.update(model.prefs.toggleFavorite(app.id))
-                            else if (!openApp(owner, app.id)) toast(R.string.unavailable)
-                        }
-                    }, hold = {
-                        if (menu == panel && actions == null && model.apps.any { it.id == app.id }) {
-                            initial = app.id
-                            actions = ItemActions(Favorites.app(app),
-                                inFavorites = panel == Menu.FAVORITES && app.id in model.prefs.favorites)
-                        }
-                    })
+                    }
                 }
             }
             actions?.let { target ->
@@ -442,10 +447,15 @@ fun QuietHome(
     }
 
     if (player != null) {
-        PlayerScreen(player.items, player.startIndex, testingMuted,
-            fromBeginning = player.fromBeginning,
-            onLiveChannel = { if (!fromFavorite) liveSelection = player.volume to it },
-            onOpened = model::opened) { model.player = null }
+        val ink = remember(p.accent) {
+            if (p.accent == Accent.DEFAULT) Color.Unspecified else Palette(false, p.accent).accent
+        }
+        CompositionLocalProvider(LocalPlayerAccent provides ink) {
+            PlayerScreen(player.items, player.startIndex, testingMuted,
+                fromBeginning = player.fromBeginning,
+                onLiveChannel = { if (!fromFavorite) liveSelection = player.volume to it },
+                onOpened = model::opened) { model.player = null }
+        }
     }
 }
 
