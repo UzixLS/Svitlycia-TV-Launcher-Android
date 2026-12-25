@@ -39,6 +39,8 @@ extended = "DefaultRenderersFactory(app)" in (player/"Playback.kt").read_text(en
 for f in (root/'tools/playback').glob('*.kt'):
     if not extended and f.name == 'ControlsProbeActivity.kt':
         continue
+    if f.name == 'InspectTail.kt' and not (player/'MatroskaClusters.kt').exists():
+        continue
     shutil.copyfile(f,player/f.name)
 patch(player / 'PhotoViewer.kt', 'private fun decode(resolver:', 'internal fun decode(resolver:')
 s=player/'Playback.kt'
@@ -59,3 +61,16 @@ patch(s,'.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, muted)','.setTrackTypeDisable
 if not extended:
     scan = player / "ScanActivity.kt"
     patch(scan, 'row.put("externalAudio",entry.externalAudio.size).put("externalText",entry.externalText.size)', '')
+
+fallback = player / "UnindexedMatroska.kt"
+if fallback.exists():
+    patch(fallback, "val position = point?.position ?: input.position",
+          'val position = point?.position ?: input.position\n'
+          '            android.util.Log.i("QSeek", "target=$timeUs cluster=${point?.timeUs} position=$position")')
+
+else:
+    scan = player / "ScanActivity.kt"
+    text = scan.read_text(encoding='utf-8')
+    begin = text.index('                            if (intent.getBooleanExtra("trackEnds"')
+    end = text.index('                            if (result.optBoolean', begin)
+    scan.write_text(text[:begin] + text[end:], encoding='utf-8')

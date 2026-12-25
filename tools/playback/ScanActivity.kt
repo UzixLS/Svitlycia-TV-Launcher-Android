@@ -118,6 +118,12 @@ class ScanActivity : ComponentActivity() {
                             bitmap?.recycle()
                         } else {
                             test(entry, result, limit)
+                            if (intent.getBooleanExtra("trackEnds", false) && entry.id.endsWith(".mkv", true)) {
+                                session?.close()
+                                result.put("tail", withContext(Dispatchers.IO) {
+                                    inspectTail(contentResolver, requireNotNull(entry.uri))
+                                })
+                            }
                             if (result.optBoolean("seek", true).not() && !result.optBoolean("timeout") &&
                                 entry.id.endsWith(".mkv", ignoreCase = true)
                             ) {
@@ -224,7 +230,8 @@ class ScanActivity : ComponentActivity() {
                 sample("restore", player.currentPosition, selected, true)
             }
             if (!ended && !s.failed && player.isCurrentMediaItemSeekable && dur > 4000) {
-                sample("end",dur-minOf(dur/8,12_000),selected)
+                val beforeEnd = intent.getIntExtra("beforeEndMs", 12_000).coerceIn(5_000, 180_000)
+                sample("end", dur - minOf(dur / 8, beforeEnd.toLong()), selected)
             }
         } else if (!s.failed && !ended) row.put("timeout",true)
         if (s.failed || stats.error.isNotEmpty()) row.put("error", stats.error.ifEmpty { "failed" })
