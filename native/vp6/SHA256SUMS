@@ -1,0 +1,4 @@
+bf5ff79bc69b39a511865ada7b5e141196468149cb0bd66b1007d839de49c243  app/src/main/jniLibs/arm64-v8a/libquietvp6.so
+23ceb8c6fc662877cf7be2fa947f747722caf2f51973c69ac6d4b0cbc62b2232  app/src/main/jniLibs/armeabi-v7a/libquietvp6.so
+fdf158da44f2c4377ce76d09640e6d00afe4eab145298b14891e4f747e82ae95  app/src/main/jniLibs/x86/libquietvp6.so
+6e9b33ce6bb3a72e556dcdf5dc79f6bed5235087309f16617be6083396b759a2  app/src/main/jniLibs/x86_64/libquietvp6.so

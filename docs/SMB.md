@@ -1,4 +1,4 @@
-# SMB client in QuietTV 0.1.5
+# SMB client in QuietTV
 
 ## Access and boundaries
 

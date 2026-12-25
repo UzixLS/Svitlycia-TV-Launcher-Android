@@ -12,6 +12,7 @@ import androidx.media3.extractor.ForwardingExtractorOutput
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
+import androidx.media3.extractor.flv.FlvExtractor
 import androidx.media3.extractor.mkv.MatroskaExtractor
 
 /** Keep ordinary AVI, MP4 and all indexed Matroska streams on their original extraction path. */
@@ -27,6 +28,7 @@ internal class LocalExtractors(
         return Array(extractors.size) { i ->
             val extractor = extractors[i]
             when (extractor) {
+                is FlvExtractor -> FlvVp6(extractor) { read -> inspectInput(context, uri, read) }
                 is MatroskaExtractor -> UnindexedMatroska(extractor, length) { us -> locate(uri, us) }
                 is LocalAviExtractor -> extractor.apply {
                     indexLoader = { data, offset, length ->

@@ -1,0 +1,45 @@
+# VP6 Flash playback
+
+QuietTV ships an additional video decoder for On2 VP6 in a Flash Video file. This is the FLV video tag with codec ID 4. It does not execute Flash content. MPEG-4 AVC in FLV and unrelated containers keep their original Media3 path. Neither Flash Player nor a second media player is required.
+
+The [FLV adapter](../app/src/main/java/org/quiettv/launcher/player/FlvVp6.kt) peeks at the first video tag and handles VP6F packets and the associated MP3 or AAC audio. It passes the crop byte as initialization data. The [seek map](../app/src/main/java/org/quiettv/launcher/player/FlvVp6Seek.kt) validates candidate keyframes near the target and falls back to earlier known positions. Byte probing uses the same read-only storage interface as the player, including the saved SMB profile. Seeking requires a known stream length and a duration from metadata or valid trailing tags. Very long gaps between keyframes can slow down a seek.
+
+Media3 still controls the player, clock, playlist, subtitle and audio tracks, video surface and seeking. Media3 prefers an available Android VP6F decoder. The additional renderer is eligible only for clear VP6F video when the platform does not offer a suitable one. [FFmpeg](https://ffmpeg.org/) decodes one packet at a time through the [JNI bridge](../native/vp6/vp6.c), which draws the visible frame to the player surface. Per-packet memory is bounded. Supported frame dimensions are 1 to 2048 pixels per side. The video tag payload is limited to 4 MiB. Software performance depends on resolution and CPU. Video formats such as VP6 with alpha, Sorenson Spark and screen capture streams are outside this adapter. Thumbnail generation is separate and still depends on Android codecs.
+
+## Decoder portability
+
+Check support per track, never by the device name. A supported platform decoder can use hardware or software. When Media3 exposes no suitable VP6F decoder, the bundled renderer works without the vendor codec. Confirm this by returning an empty list for the VP6F MIME type in a test-only MediaCodecSelector, while leaving audio selection unchanged. Test decoded frames and PCM from the normal source after startup and both directions of seek. A renderer that falsely advertises support and then fails to initialize is a distinct case. Version 0.1.7 does not promise a retry across renderer families.
+
+The bundled FFmpeg audio extension is available for supported compressed tracks. Hardware passthrough, DRM, exact container support and the system video codec list remain device-dependent. A VP6F decoder cannot be reused as a general decoder for MPEG-4 Part 2, MPEG-2, AVC or HEVC. Additional software codecs need separate delayed-frame handling, tests for reordering, supported pixel formats, color, seeking and end-of-stream, plus memory and CPU measurements on low-power devices. Preserve a working hardware path for ordinary files.
+
+## Rebuilding the shared objects
+
+The four small libraries in `app/src/main/jniLibs` allow an ordinary Gradle build without a native toolchain. To modify, relink or audit them use these upstream components.
+
+- [FFmpeg 8.1.4 source](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) from the [release site](https://ffmpeg.org/download.html), SHA-256 `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac`.
+- [Android NDK r27d](https://github.com/android/ndk/wiki/Unsupported-Downloads#r27d) (27.3.13750724), using its LLVM toolchain for Android API 26. The Windows archive used for this build matched the size and published SHA-1 in Google's repository manifest. Android SDK and Gradle are only needed for assembling the APK.
+- Bash, GNU Make, tar, xz, a host C compiler and standard Unix utilities. The original build used MSYS2 with UCRT64 GCC on Windows. Use short paths without spaces. Use clean output directories if you change flags, NDK or FFmpeg versions.
+
+From the project directory, set ANDROID_NDK_ROOT to the unzipped NDK. Set SOURCE_DIR to the directory containing the FFmpeg source archive, signature and key in the companion package. The release signature is verifiable with the [FFmpeg signing key](https://ffmpeg.org/ffmpeg-devel.asc). Confirm fingerprint `FCF986EA15E6E293A5644F10B4322F04D67658D8` against the published release instructions.
+
+```sh
+sha256sum "$SOURCE_DIR/ffmpeg-8.1.4.tar.xz"
+tar -xf "$SOURCE_DIR/ffmpeg-8.1.4.tar.xz" -C "$SOURCE_DIR"
+export FFMPEG_ROOT="$SOURCE_DIR/ffmpeg-8.1.4"
+export VP6_OUTPUT="$PWD/native/vp6/build"
+for abi in armeabi-v7a arm64-v8a x86 x86_64
+do
+  bash native/vp6/build.sh "$abi" || exit 1
+  mkdir -p "app/src/main/jniLibs/$abi"
+  cp "$VP6_OUTPUT/lib/$abi/libquietvp6.so" "app/src/main/jniLibs/$abi/"
+done
+./gradlew :app:assembleLocal :app:testDebugUnitTest :app:lintLocal
+```
+
+Check `ffbuild/config.mak` for the enabled decoders and `native/vp6/build.sh` for all compiler, linker and configure flags. The stripped libraries have a minimum ELF segment alignment of 16 KiB. No binary-identical rebuild across platforms is assumed. Use your own app signing identity on a separate test profile when exercising a modified build.
+
+## Source and notices
+
+The decoder uses unmodified [FFmpeg sources](https://ffmpeg.org/legal.html), LGPL 2.1 or later. Only the VP6F software decoder and its prerequisites are enabled in the static libavcodec and libavutil libraries. FFmpeg network access, demuxers, programs, assembly, optional GPL and nonfree components are disabled. The JNI library is built from the bridge source and these archives, with the FFmpeg symbols kept private. The QuietTV combined distribution is GPLv3. See [notices](../app/src/main/assets/licenses/VP6.txt), [FFmpeg license](../app/src/main/assets/licenses/FFmpeg-LGPL-2.1.txt) and the project LICENSE. The independent [Jellyfin audio decoder](DECODER.md) is unchanged.
+
+Distribute the matching QuietTV source and `QuietTV-0.1.7-vp6-source.zip` with the APK, alongside the audio, SMB and image source packages. The VP6 package contains the pristine upstream tarball with its detached signature and public key, the bridge, build script, licenses and file digests. The complete sources let recipients rebuild with a different library version and relink the JNI module.

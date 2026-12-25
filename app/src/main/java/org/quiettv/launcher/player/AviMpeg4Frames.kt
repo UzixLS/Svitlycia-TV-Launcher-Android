@@ -3,16 +3,39 @@ package org.quiettv.launcher.player
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.Handler
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import java.nio.ByteBuffer
 
 /** Decide after Media3 has selected and initialized a codec, including decoder fallback. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildVideoRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: Handler,
+        eventListener: VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: ArrayList<Renderer>,
+    ) {
+        super.buildVideoRenderers(
+            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+            eventHandler, eventListener, allowedVideoJoiningTimeMs, out,
+        )
+        if (extensionRendererMode != EXTENSION_RENDERER_MODE_OFF) {
+            out.add(Vp6VideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener))
+        }
+    }
+
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
         val factory = super.getCodecAdapterFactory()
         return MediaCodecAdapter.Factory { config ->

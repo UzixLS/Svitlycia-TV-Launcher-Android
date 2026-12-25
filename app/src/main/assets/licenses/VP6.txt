@@ -1,0 +1,10 @@
+QuietTV uses code from FFmpeg (https://ffmpeg.org), licensed under the GNU
+Lesser General Public License, version 2.1 or later. See FFmpeg-LGPL-2.1.txt.
+
+libquietvp6.so uses unmodified libavcodec and libavutil from FFmpeg 8.1.4.
+Copyright (c) the FFmpeg developers. The VP6 decoder includes work
+Copyright (C) 2006 Aurelien Jacobs. Full notices are in the source files.
+
+The FFmpeg release source is supplied with the app in the companion VP6 source
+archive, including the sources and instructions needed to rebuild and relink
+the module. QuietTV's JNI bridge and application code are provided under GPLv3.
