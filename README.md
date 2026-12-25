@@ -4,6 +4,10 @@ QuietTV is a remote-first Android TV home screen and an ordinary TV app. It list
 
 [Памятка для пульта на русском](docs/remote.ru.md)
 
+## Portable settings
+
+Use **Settings → Backup** to export or restore a [configuration ZIP](docs/BACKUP.md) with optional AES-256 password protection. An unprotected ZIP can expose saved SMB credentials and private IPTV URLs. Applications, Android permissions and viewing history are excluded.
+
 ## First use
 
 1. Open QuietTV from the TV app drawer. Grant the media categories you want to see. Access to the devices is read-only. QuietTV never formats, renames or deletes media.

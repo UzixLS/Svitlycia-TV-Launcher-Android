@@ -1,6 +1,7 @@
 package org.quiettv.launcher.iptv
 
 import android.content.Context
+import org.quiettv.launcher.backup.ProfileSlots
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.ByteArrayInputStream
@@ -43,18 +44,41 @@ private const val VERSION = 1
  * Private, blocking operations. No preference file, plaintext staging file or key material
  * in the application directory. One damaged or incomplete record never hides another.
  */
-internal class IptvStore(context: Context, private val pending: Boolean = false) {
+internal class IptvStore(
+    context: Context, private val pending: Boolean = false, private val slot: String? = null,
+) {
     private val app = context.applicationContext
-    private val folder get() = File(app.noBackupFilesDir, if (pending) "iptv-pending" else "iptv")
+    private val suffix get() = slot ?: ProfileSlots.active(app)
+    private val alias get() = (if (pending) "$ALIAS.pending" else ALIAS) + suffix
+    private val folder get() = File(app.noBackupFilesDir, (if (pending) "iptv-pending" else "iptv") + suffix)
 
-    fun load(): List<IptvSnapshot> = guarded {
-        val records = folder.listFiles()?.filter { it.name.endsWith(SUFFIX) && it.isFile }.orEmpty()
+    fun discard() = guarded {
+        require(slot != null && slot == ProfileSlots.inactive(app))
+        folder.listFiles()?.forEach { file ->
+            if (file.isFile && (file.name.endsWith(SUFFIX) || file.name.endsWith(".tmp"))) {
+                Files.deleteIfExists(file.toPath())
+            }
+        }
+        KeyStore.getInstance(PROVIDER).apply {
+            load(null)
+            if (containsAlias(alias)) deleteEntry(alias)
+        }
+        Unit
+    }
+
+    fun load(strict: Boolean = false, settingsOnly: Boolean = false): List<IptvSnapshot> = guarded {
+        val files = folder.listFiles()
+        if (strict && files == null && folder.exists()) throw IOException()
+        val records = files?.filter { it.name.endsWith(SUFFIX) && it.isFile }.orEmpty()
         if (records.isEmpty()) return@guarded emptyList()
-        val key = key(create = false) ?: return@guarded emptyList()
+        val key = key(create = false)
+        if (key == null && strict) throw IOException()
+        if (key == null) return@guarded emptyList()
         records.sortedBy { it.name }.mapNotNull { file ->
             val id = file.name.removeSuffix(SUFFIX)
-            if (!profileId.matches(id)) return@mapNotNull null
-            read(file, id, key)
+            val snapshot = if (profileId.matches(id)) read(file, id, key) else null
+            if (strict && snapshot == null) throw IOException()
+            if (settingsOnly) snapshot?.copy(lastSuccessMs = 0, channels = emptyList(), hidden = emptySet()) else snapshot
         }
     }
 
@@ -110,7 +134,6 @@ internal class IptvStore(context: Context, private val pending: Boolean = false)
     }
 
     private fun key(create: Boolean): SecretKey? {
-        val alias = if (pending) "$ALIAS.pending" else ALIAS
         val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
         if (store.containsAlias(alias)) return store.getKey(alias, null) as SecretKey
         if (!create) return null

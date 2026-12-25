@@ -1,6 +1,7 @@
 package org.quiettv.launcher.prefs
 
 import android.content.Context
+import org.quiettv.launcher.backup.ProfileSlots
 import androidx.core.content.edit
 import org.json.JSONArray
 import org.quiettv.launcher.data.Kind
@@ -52,8 +53,13 @@ data class Preferences(
 }
 
 /** User choices only. Navigation and file names do not belong in this store. */
-class PreferenceStore(context: Context) {
-    private val data = context.getSharedPreferences("preferences", Context.MODE_PRIVATE)
+class PreferenceStore(context: Context, private val slot: String? = null) {
+    private val app = context.applicationContext
+    private val data get() = app.getSharedPreferences("preferences" + (slot ?: ProfileSlots.active(app)), Context.MODE_PRIVATE)
+
+    // The KTX edit block discards commit()'s boolean result. Staging must detect failed writes.
+    @android.annotation.SuppressLint("UseKtx")
+    internal fun discard() = check(data.edit().clear().commit())
 
     fun shortcutMap(): Map<Int, String> = data.getStringSet("shortcuts", emptySet()).orEmpty().mapNotNull { item ->
             val code = item.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
@@ -90,23 +96,31 @@ class PreferenceStore(context: Context) {
     )
 
     fun save(p: Preferences) {
-        data.edit {
-            putString("favorites", JSONArray(p.favorites).toString())
-            putStringSet("hidden", p.hiddenVolumes)
-            putStringSet("channels", p.channels)
-            putString("sectionOrder", JSONArray(p.sections.order).toString())
-            putStringSet("sectionViews", p.sections.encodeViews())
-            putStringSet("sectionThumbnails", p.sections.thumbnails)
-            for (type in Kind.entries) putBoolean("show.$type", type in p.types)
-            putBoolean("grid", p.grid)
-            putBoolean("remote", p.remote)
-            putString("mode", p.mode.name)
-            putString("background", p.backdrop.name)
-            putString("language", p.language)
-            putInt("scale", p.scale)
-            putLong("photoToken", p.photoToken)
-            putStringSet("shortcuts", p.shortcuts.mapTo(mutableSetOf()) { (code, app) -> "$code:$app" })
-            putInt("customRgb", p.customRgb and 0xFFFFFF)
-        }
+        data.edit { applyProfile(p) }
+    }
+
+    @android.annotation.SuppressLint("UseKtx")
+    internal fun stage(p: Preferences) {
+        require(slot != null && slot == ProfileSlots.inactive(app))
+        check(data.edit().clear().apply { applyProfile(p) }.commit())
+    }
+
+    private fun android.content.SharedPreferences.Editor.applyProfile(p: Preferences) {
+        putString("favorites", JSONArray(p.favorites).toString())
+        putStringSet("hidden", p.hiddenVolumes)
+        putStringSet("channels", p.channels)
+        putString("sectionOrder", JSONArray(p.sections.order).toString())
+        putStringSet("sectionViews", p.sections.encodeViews())
+        putStringSet("sectionThumbnails", p.sections.thumbnails)
+        for (type in Kind.entries) putBoolean("show.$type", type in p.types)
+        putBoolean("grid", p.grid)
+        putBoolean("remote", p.remote)
+        putString("mode", p.mode.name)
+        putString("background", p.backdrop.name)
+        putString("language", p.language)
+        putInt("scale", p.scale)
+        putLong("photoToken", p.photoToken)
+        putStringSet("shortcuts", p.shortcuts.mapTo(mutableSetOf()) { (code, app) -> "$code:$app" })
+        putInt("customRgb", p.customRgb and 0xFFFFFF)
     }
 }

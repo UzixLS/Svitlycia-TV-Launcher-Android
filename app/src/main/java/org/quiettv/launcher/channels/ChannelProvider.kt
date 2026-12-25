@@ -52,7 +52,7 @@ class ChannelProvider(context: Context) {
 
     /** No selection or sort arguments. Some TV providers forbid them for a regular app. */
     @Throws(SecurityException::class)
-    suspend fun read(): List<AppChannel> = withContext(Dispatchers.IO) {
+    suspend fun read(titlesOnly: Boolean = false): List<AppChannel> = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             val signal = CancellationSignal()
             continuation.invokeOnCancellation { signal.cancel() }
@@ -64,6 +64,10 @@ class ChannelProvider(context: Context) {
                     }
                 }
                 signal.throwIfCanceled()
+                if (titlesOnly) {
+                    if (continuation.isActive) continuation.resume(rows.result())
+                    return@suspendCancellableCoroutine
+                }
                 val program: (Cursor) -> Unit = { cursor ->
                     rows.program(
                         cursor.getLong(0), cursor.getLong(1), cursor.text(2), cursor.text(3),

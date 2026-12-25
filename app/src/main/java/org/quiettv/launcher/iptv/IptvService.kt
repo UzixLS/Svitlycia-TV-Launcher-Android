@@ -356,6 +356,40 @@ internal class IptvService(
         }
     }
 
+    /** Export verified saved connection details only. Do not fetch a playlist for this. */
+    suspend fun configuration(): List<IptvSnapshot> {
+        loaded.await()
+        return writable.withLock {
+            withContext(Dispatchers.IO) { store.load(strict = true, settingsOnly = true) }
+        }
+    }
+
+    /** Publication shares the same commit lock as edits and background refreshes.
+     * No previous-generation check can write to the newly activated profile. */
+    suspend fun replaceProfile(next: List<IptvSnapshot>, switch: suspend () -> Unit) {
+        loaded.await()
+        writable.withLock {
+            val replacements = next.map { item ->
+                Session(item).also { it.volume = Volume("iptv:" + item.id, item.label, VolumeStatus.SCANNING) }
+            }
+            val active = sessions.values.filter { it.task != null || it.queued }
+            for (session in sessions.values) session.cancel()
+            try {
+                switch()
+            } catch (failure: Exception) {
+                for (session in active) enqueue(session, resume = true)
+                publish()
+                updateAccess()
+                throw failure
+            }
+            sessions.clear()
+            for (session in replacements) sessions[session.saved.id] = session
+            publish()
+            for (session in replacements) enqueue(session, resume = false)
+            updateAccess()
+        }
+    }
+
     private fun volume(snapshot: IptvSnapshot, client: IptvClient): Volume {
         val id = "iptv:" + snapshot.id
         val items = mutableListOf<Entry>()

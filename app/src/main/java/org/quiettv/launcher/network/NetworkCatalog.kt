@@ -39,6 +39,13 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         retryAfter = SystemClock.elapsedRealtime() + 30_000L
     }
 
+    suspend fun quiesce() {
+        val active = jobs.values.toList()
+        jobs.clear()
+        active.forEach { it.cancel() }
+        active.joinAll()
+    }
+
     fun retry(id: String) {
         if (state.value.any { it.id == id }) refresh(other, id)
     }

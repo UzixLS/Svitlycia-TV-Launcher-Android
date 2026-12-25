@@ -15,6 +15,7 @@ import org.quiettv.launcher.channels.ChannelCard
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.network.NetworkCatalog
 import org.quiettv.launcher.iptv.PlaylistJobs
+import org.quiettv.launcher.backup.BackupManager
 import org.quiettv.launcher.prefs.PreferenceStore
 import org.quiettv.launcher.prefs.Preferences
 import org.quiettv.launcher.thumbnails.ThumbnailLoader
@@ -72,6 +73,22 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
             iptv.playing(value?.items?.firstOrNull()?.live != null)
             active = value
         }
+
+    internal val backup by lazy {
+        BackupManager(app, iptv,
+            apps = { apps.mapTo(hashSetOf()) { it.id } },
+            drives = { volumes.mapNotNullTo(hashSetOf()) { volume -> volume.id.takeIf { it.startsWith("usb:") } } },
+            quiesce = { network.quiesce() },
+            changed = { replacement ->
+                prefs = replacement
+                feeds.choose(replacement.channels)
+                thumbnails.clear()
+                volumes = emptyList()
+                reload()
+                watchPlayback()
+            },
+        )
+    }
 
     init {
         viewModelScope.launch {

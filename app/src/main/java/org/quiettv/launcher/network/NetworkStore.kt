@@ -1,6 +1,7 @@
 package org.quiettv.launcher.network
 
 import android.content.Context
+import org.quiettv.launcher.backup.ProfileSlots
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -21,8 +22,35 @@ internal data class NetworkRef(val id: String, val label: String)
  * All connection fields are encrypted together. Losing a key never downgrades
  * a connection to guest access. Replacing or removing it is always possible.
  */
-internal class NetworkStore(context: Context) {
-    private val store = context.applicationContext.getSharedPreferences("networkFolders", Context.MODE_PRIVATE)
+internal class NetworkStore(context: Context, private val slot: String? = null) {
+    private val app = context.applicationContext
+    private val suffix get() = slot ?: ProfileSlots.active(app)
+    private val store get() = app.getSharedPreferences("networkFolders" + suffix, Context.MODE_PRIVATE)
+
+    /** An unavailable Keystore or a partial record must fail an export, never lose a share. */
+    fun verifiedIndex(): List<NetworkRef> {
+        val expected = store.getString("order", "").orEmpty().split(',').filter { it.isNotBlank() }
+        val records = list()
+        check(records.map { it.id } == expected)
+        val ids = expected.toSet()
+        for (prefix in listOf("label.", "data.")) {
+            check(store.all.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet() == ids)
+        }
+        return records
+    }
+
+    fun discard() {
+        require(slot != null && slot == ProfileSlots.inactive(app))
+        val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val suffix = slot
+        for (name in keys.aliases().toList()) {
+            val id = name.removePrefix("network.folder.").removeSuffix(suffix)
+            if (id.length == 36 && name.startsWith("network.folder.") && name.endsWith(suffix) &&
+                runCatching { alias(id) == name }.getOrDefault(false)
+            ) keys.deleteEntry(name)
+        }
+        check(store.edit().clear().commit())
+    }
 
     fun list(): List<NetworkRef> = store.getString("order", "").orEmpty().split(',')
         .filter { it.isNotBlank() }.distinct().mapNotNull { id ->
@@ -31,7 +59,7 @@ internal class NetworkStore(context: Context) {
 
     private fun alias(id: String): String {
         require(UUID.fromString(id).toString() == id)
-        return "network.folder.$id"
+        return "network.folder.$id$suffix"
     }
 
     private fun key(id: String, create: Boolean): SecretKey {

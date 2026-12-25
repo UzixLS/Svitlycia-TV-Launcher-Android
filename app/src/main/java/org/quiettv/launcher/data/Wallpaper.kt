@@ -1,6 +1,7 @@
 package org.quiettv.launcher.data
 
 import android.content.Context
+import org.quiettv.launcher.backup.ProfileSlots
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -24,9 +25,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Store only a bounded copy. No persistent permission or original USB disk is required. */
-class Wallpaper(context: Context) {
+class Wallpaper(context: Context, private val slot: String? = null) {
     private val app = context.applicationContext
-    private val cache get() = AtomicFile(File(app.noBackupFilesDir, "wallpaper.png"))
+    private val cache get() = AtomicFile(File(app.noBackupFilesDir, "wallpaper.png" + (slot ?: ProfileSlots.active(app))))
+
+    internal suspend fun export(maxBytes: Int): ByteArray = withContext(Dispatchers.IO) {
+        cacheLock.withLock {
+            cache.openRead().use { file ->
+                val length = file.channel.size()
+                if (length !in 1..maxBytes.toLong()) throw IOException("Invalid image size")
+                ByteArray(length.toInt()).also { java.io.DataInputStream(file).readFully(it) }
+            }
+        }
+    }
 
     suspend fun set(uri: Uri): Boolean {
         val image = preview(uri) ?: return false

@@ -1,6 +1,7 @@
 package org.quiettv.launcher.iptv
 
 import android.content.Context
+import org.quiettv.launcher.backup.ProfileSlots
 import java.io.DataInputStream
 import java.io.File
 import java.io.FileNotFoundException
@@ -39,7 +40,7 @@ internal class IptvCheckpoint(
             override fun save(snapshot: IptvSnapshot) { store.save(snapshot) }
             override fun remove(id: String) { store.remove(id) }
         },
-        { File(context.applicationContext.noBackupFilesDir, "iptv-progress") },
+        { File(context.applicationContext.noBackupFilesDir, "iptv-progress" + ProfileSlots.active(context.applicationContext)) },
     )
 
     // One shared service per process. A cancelled pass must never overwrite a replacement's cursor.

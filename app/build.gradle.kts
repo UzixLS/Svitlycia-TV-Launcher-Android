@@ -22,8 +22,8 @@ android {
         applicationId = "org.quiettv.launcher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.1.8"
+        versionCode = 10
+        versionName = "0.1.9"
         buildConfigField("boolean", "SILENT_DEVICE_TEST", "false")
     }
 
@@ -77,6 +77,8 @@ dependencies {
     implementation("com.hierynomus:smbj:0.15.0")
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
+    implementation("net.lingala.zip4j:zip4j:2.12.0")
+    implementation("com.google.code.gson:gson:2.15.0")
 
     testImplementation("junit:junit:4.13.2")
 }

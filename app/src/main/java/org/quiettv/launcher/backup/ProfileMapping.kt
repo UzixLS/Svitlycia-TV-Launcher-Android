@@ -1,0 +1,55 @@
+package org.quiettv.launcher.backup
+
+import org.quiettv.launcher.prefs.Preferences
+import org.quiettv.launcher.prefs.SectionSettings
+
+internal data class BackupSummary(
+    val favorites: Int, val shortcuts: Int, val shares: Int, val playlists: Int,
+    val channels: Int, val wallpaper: Boolean, val missingApps: Int,
+    val missingChannels: Int, val missingDrives: Int, val missingPermissions: Int,
+)
+
+internal class MappedProfile(val preferences: Preferences, val summary: BackupSummary)
+
+/** Only publisher-owned IDs are portable. A numeric TV Provider row may belong to
+ * another channel on the destination. Match such rows by publisher and a unique
+ * title on both sides, or ask the owner to choose the channel again. */
+internal fun mapProfile(
+    data: BackupData,
+    channelNames: Map<String, String>,
+    apps: Set<String>,
+    drives: Set<String>,
+    missingPermissions: Int,
+): MappedProfile {
+    val source = data.preferences
+    val sections = source.sections
+    val keys = (sections.order + sections.views.keys + sections.thumbnails + source.channels).toSet()
+    val destination = mutableMapOf<String, String?>()
+    fun owner(id: String) = id.removePrefix("channel:").substringBefore(':')
+    for (id in keys.filter { it.startsWith("channel:") && ":row:" in it }) {
+        val label = data.channelNames[id]
+        fun matches(item: Map.Entry<String, String>): Boolean =
+            label != null && item.value == label && owner(item.key) == owner(id)
+        destination[id] = if (label.isNullOrBlank() || data.channelNames.entries.count(::matches) != 1) null
+            else channelNames.entries.singleOrNull(::matches)?.key
+    }
+    fun mapId(key: String) = if (key in destination) destination[key] else key
+    val channelKeys = source.channels.mapNotNullTo(linkedSetOf(), ::mapId)
+    val missingChannels = source.channels.count { id -> mapId(id) !in channelNames }
+    val volumes = (keys + source.hiddenVolumes).filter { it.startsWith("usb:") }
+    val profile = source.copy(
+        channels = channelKeys,
+        sections = SectionSettings(
+            order = sections.order.mapNotNull(::mapId).distinct(),
+            views = sections.views.entries.mapNotNull { (key, value) -> mapId(key)?.let { it to value } }.toMap(),
+            thumbnails = sections.thumbnails.mapNotNullTo(linkedSetOf(), ::mapId),
+        ),
+        photoToken = if (data.wallpaper == null) 0 else System.currentTimeMillis(),
+    )
+    val missingApps = (source.favorites + source.shortcuts.values).toSet().count { it !in apps }
+    return MappedProfile(profile, BackupSummary(
+        source.favorites.size, source.shortcuts.size, data.networks.size, data.playlists.size,
+        source.channels.size, data.wallpaper != null, missingApps, missingChannels,
+        volumes.count { it !in drives }, missingPermissions,
+    ))
+}
