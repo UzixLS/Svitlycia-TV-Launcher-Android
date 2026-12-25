@@ -38,6 +38,9 @@ internal data class MountedDisk(
 class UsbSource(context: Context) : CatalogSource {
     private val app = context.applicationContext
     private val index = MediaIndex(app.contentResolver)
+    private val subtitles = SubtitleFolders(app.contentResolver)
+
+    private data class Indexed(val volume: Volume, val tree: CatalogTree? = null)
 
     override fun volumes(showOther: Boolean): Flow<List<Volume>> = channelFlow {
         var previous = emptyMap<String, Volume>()
@@ -57,27 +60,45 @@ class UsbSource(context: Context) : CatalogSource {
             indexEvents(disks.mapNotNull { it.indexName }.toSet()).collect { immediate ->
                 // Coalesce scanner batches without starving updates on large drives.
                 if (!immediate) delay(450)
-                val result = disks.map { disk -> readVolume(disk, showOther) }
+                val indexed = disks.map { disk -> readVolume(disk, showOther) }
+                val result = indexed.map { it.volume }
                 previous = result.associateBy { it.id }
                 send(result)
+
+                // Publish MediaStore immediately. An optional document provider can be slow,
+                // revoked or unavailable and must never prevent browsing the actual drive.
+                val withExtras = disks.mapIndexed { i, disk ->
+                    val (volume, tree) = indexed[i]
+                    if (tree == null || volume.status != VolumeStatus.READY) return@mapIndexed volume
+                    val captions = subtitles.read(disk)
+                    if (captions.isEmpty()) return@mapIndexed volume
+                    captions.forEach { tree.caption(it.directory, it.name, it.uri, it.size) }
+                    disk.volume(VolumeStatus.READY, tree.entries())
+                }
+                if (withExtras != result) {
+                    previous = withExtras.associateBy { it.id }
+                    send(withExtras)
+                }
             }
         }
     }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
-    private suspend fun readVolume(disk: MountedDisk, showOther: Boolean): Volume = try {
+    private suspend fun readVolume(disk: MountedDisk, showOther: Boolean): Indexed = try {
         if (disk.indexName == null) {
-            disk.volume(VolumeStatus.ERROR)
+            Indexed(disk.volume(VolumeStatus.ERROR))
         } else {
-            val entries = index.read(disk, showOther)
-            disk.volume(if (entries.isEmpty()) VolumeStatus.EMPTY else VolumeStatus.READY, entries)
+            val tree = index.read(disk, showOther)
+            val entries = tree.entries()
+            val status = if (entries.isEmpty()) VolumeStatus.EMPTY else VolumeStatus.READY
+            Indexed(disk.volume(status, entries), tree)
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: SecurityException) {
-        disk.volume(VolumeStatus.NO_ACCESS)
+        Indexed(disk.volume(VolumeStatus.NO_ACCESS))
     } catch (_: RuntimeException) {
         // An unavailable provider or volume must not take down other sections.
-        disk.volume(VolumeStatus.ERROR)
+        Indexed(disk.volume(VolumeStatus.ERROR))
     }
 
     private fun mountedDisks(): List<MountedDisk> {

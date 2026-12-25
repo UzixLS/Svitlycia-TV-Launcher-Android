@@ -8,6 +8,7 @@ internal class CatalogTree {
         val entries = mutableMapOf<String, Entry>()
     }
 
+    private val captions = mutableListOf<Entry>()
     private val root = Directory("", "", null)
     private val directories = linkedMapOf("" to root)
 
@@ -34,6 +35,14 @@ internal class CatalogTree {
         )
     }
 
+    fun caption(directory: String, name: String, uri: Uri, size: Long) {
+        if (!Companions.isText(name) || !validSegment(name) || size !in 1..16_777_216L) return
+        val folder = directory.trimEnd('/')
+        if (folder.isNotEmpty() && folder.split('/').any { !validSegment(it) }) return
+        val path = if (folder.isEmpty()) name else "$folder/$name"
+        captions.add(Entry(path, name.substringBeforeLast('.'), Kind.OTHER, uri, size = size))
+    }
+
     private fun createPath(relative: String): Directory? {
         var current = root
         for (segment in relative.split('/')) {
@@ -46,6 +55,10 @@ internal class CatalogTree {
 
     // Parents are created first, so reverse insertion order avoids recursion on deep trees.
     fun entries(): List<Entry> {
+        val attached = Companions.attach(directories.values.flatMap { it.entries.values }, captions)
+        for ((path, movie) in attached) {
+            directories[path.substringBeforeLast('/', "")]?.entries?.set(path.substringAfterLast('/'), movie)
+        }
         for (folder in directories.values.toList().asReversed()) {
             val parent = folder.parent ?: continue
             if (folder.entries.isEmpty()) continue

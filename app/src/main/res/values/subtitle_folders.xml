@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subtitle_folders">Subtitle folders</string>
+    <string name="subtitle_add_folder">Add folder</string>
+    <string name="subtitle_root">Drive root</string>
+    <string name="subtitle_folder_help">Choose a folder on a USB drive. QuietTV reads subtitles in that folder and up to two levels below it. Select a connected folder to disconnect it.</string>
+    <string name="subtitle_disconnect_title">Disconnect folder?</string>
+    <string name="subtitle_disconnect">Disconnect</string>
+    <string name="subtitle_disconnect_help">QuietTV will release access to this folder. All files will stay on the drive.</string>
+    <string name="subtitle_folder_error">Could not connect the folder. Select a USB folder in the Android file picker.</string>
+    <string name="subtitle_grant_error">Could not check folder access. Please try again.</string>
+    <string name="subtitle_no_picker">The Android folder picker is unavailable on this device.</string>
+</resources>

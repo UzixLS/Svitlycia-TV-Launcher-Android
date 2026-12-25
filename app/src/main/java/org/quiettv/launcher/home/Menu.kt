@@ -15,6 +15,7 @@ enum class Menu(val title: Int, val parent: Menu? = null) {
     APPS(R.string.apps), SETTINGS(R.string.settings), FAVORITES(R.string.edit_favorites, SETTINGS),
     THEME(R.string.theme, SETTINGS), SIZE(R.string.text_size, SETTINGS), BACKGROUND(R.string.background, SETTINGS),
     LANGUAGE(R.string.language, SETTINGS), MEDIA(R.string.media, SETTINGS), DRIVES(R.string.drives, MEDIA),
+    SUBTITLE_FOLDERS(R.string.subtitle_folders, MEDIA),
     SHORTCUTS(R.string.shortcuts, SETTINGS),
     GLOBAL_SHORTCUTS(R.string.global_shortcuts, SHORTCUTS),
     LAYOUT(R.string.layout, MEDIA), SESSIONS(R.string.remote_players, SETTINGS), ABOUT(R.string.about, SETTINGS),
@@ -48,6 +49,10 @@ fun MenuPanel(
     }
     if (menu == Menu.BACKGROUND) {
         BackgroundPanel(model, wallpaper, initial) { onMenu(Menu.SETTINGS, Menu.BACKGROUND.name) }
+        return
+    }
+    if (menu == Menu.SUBTITLE_FOLDERS) {
+        SubtitleFolderPanel(model)
         return
     }
     val modes = listOf(R.string.theme_auto, R.string.theme_light, R.string.theme_dark)
@@ -91,10 +96,11 @@ fun MenuPanel(
             Menu.LANGUAGE -> languages.forEach { (code, name) ->
                 add(Choice("lang$code", name, tick = p.language == code) { choose(p.copy(language = code)) })
             }
-            Menu.GLOBAL_SHORTCUTS, Menu.SHORTCUTS, Menu.BACKGROUND -> Unit // Handled by the dedicated editor above.
+            Menu.GLOBAL_SHORTCUTS, Menu.SHORTCUTS, Menu.BACKGROUND, Menu.SUBTITLE_FOLDERS -> Unit
             Menu.MEDIA -> {
                 link(Menu.LAYOUT, t(if (p.grid) R.string.tiles else R.string.list))
                 link(Menu.DRIVES)
+                link(Menu.SUBTITLE_FOLDERS)
                 listOf(
                     R.string.show_video to Kind.VIDEO, R.string.show_photo to Kind.PHOTO,
                     R.string.show_audio to Kind.AUDIO, R.string.show_other to Kind.OTHER,

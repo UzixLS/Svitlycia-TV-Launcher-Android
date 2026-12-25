@@ -48,6 +48,11 @@
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
             android:configChanges="uiMode|screenSize|keyboard|keyboardHidden|navigation|orientation"/>
+        <activity
+            android:name=".data.SubtitleFolderActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
+            android:configChanges="uiMode|screenSize|keyboard|keyboardHidden|navigation|orientation"/>
         <service
             android:name=".ShortcutService"
             android:label="@string/shortcut_service"

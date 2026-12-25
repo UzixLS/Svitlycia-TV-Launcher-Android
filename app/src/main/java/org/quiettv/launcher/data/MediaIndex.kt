@@ -25,7 +25,7 @@ internal fun legacyDirectory(path: String, root: String): String? {
 
 internal class MediaIndex(private val resolver: ContentResolver) {
     // All queries run on UsbSource's IO dispatcher, with cancellation wired to the provider.
-    suspend fun read(disk: MountedDisk, showOther: Boolean): List<Entry> =
+    suspend fun read(disk: MountedDisk, showOther: Boolean): CatalogTree =
         suspendCancellableCoroutine { continuation ->
             val signal = CancellationSignal()
             continuation.invokeOnCancellation { signal.cancel() }
@@ -37,7 +37,7 @@ internal class MediaIndex(private val resolver: ContentResolver) {
         }
 
     @Suppress("DEPRECATION")
-    private fun query(disk: MountedDisk, showOther: Boolean, signal: CancellationSignal): List<Entry> {
+    private fun query(disk: MountedDisk, showOther: Boolean, signal: CancellationSignal): CatalogTree {
         val volume = requireNotNull(disk.indexName)
         val modern = Build.VERSION.SDK_INT >= 29
         if (!modern) requireNotNull(disk.legacyRoot)
@@ -55,9 +55,13 @@ internal class MediaIndex(private val resolver: ContentResolver) {
             MediaStore.Video.VideoColumns.DURATION,
         )
         val types = listOf(FileColumns.MEDIA_TYPE_VIDEO, FileColumns.MEDIA_TYPE_IMAGE, FileColumns.MEDIA_TYPE_AUDIO)
-        val selection = if (showOther) null else FileColumns.MEDIA_TYPE + " IN (" + types.joinToString() + ")"
+        val captionTypes = listOf("%.srt", "%.ass", "%.ssa", "%.vtt")
+        val selection = if (showOther) null else {
+            FileColumns.MEDIA_TYPE + " IN (" + types.joinToString() + ") OR " +
+                captionTypes.joinToString(" OR ") { MediaColumns.DISPLAY_NAME + " LIKE ?" }
+        }
         val tree = CatalogTree()
-        val rows = resolver.query(collection, columns, selection, null, null, signal)
+        val rows = resolver.query(collection, columns, selection, if (showOther) null else captionTypes.toTypedArray(), null, signal)
             ?: error("No media cursor")
         rows.use { cursor ->
             while (cursor.moveToNext()) {
@@ -82,7 +86,12 @@ internal class MediaIndex(private val resolver: ContentResolver) {
                     else -> collection
                 }
                 val uri = ContentUris.withAppendedId(base, cursor.getLong(0))
-                if (kind == Kind.OTHER && (!showOther || !readableFile(uri, signal))) continue
+                if (kind == Kind.OTHER) {
+                    val caption = Companions.isText(name)
+                    if ((!showOther && !caption) || !readableFile(uri, signal)) continue
+                    if (caption) tree.caption(directory, name, uri, cursor.getLong(5))
+                    if (!showOther) continue
+                }
                 tree.add(
                     directory, name, kind, uri,
                     durationMs = cursor.getLong(6),
@@ -92,7 +101,7 @@ internal class MediaIndex(private val resolver: ContentResolver) {
             }
         }
         signal.throwIfCanceled()
-        return tree.entries()
+        return tree
     }
 
     /** Index rows for directories and inaccessible documents must not appear as files. */

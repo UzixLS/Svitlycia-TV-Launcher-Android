@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subtitle_folders">Папки субтитрів</string>
+    <string name="subtitle_add_folder">Додати папку</string>
+    <string name="subtitle_root">Корінь диска</string>
+    <string name="subtitle_folder_help">Виберіть папку на USB-диску. QuietTV читає субтитри в ній і у вкладених папках на два рівні нижче. Щоб від’єднати папку, виберіть її у списку.</string>
+    <string name="subtitle_disconnect_title">Від’єднати папку?</string>
+    <string name="subtitle_disconnect">Від’єднати</string>
+    <string name="subtitle_disconnect_help">QuietTV відмовиться від доступу до цієї папки. Усі файли залишаться на диску.</string>
+    <string name="subtitle_folder_error">Не вдалося підключити папку. Виберіть папку на USB-диску в системному меню Android.</string>
+    <string name="subtitle_grant_error">Не вдалося перевірити доступ до папки. Спробуйте ще раз.</string>
+    <string name="subtitle_no_picker">На цьому пристрої недоступний системний вибір папки.</string>
+</resources>
