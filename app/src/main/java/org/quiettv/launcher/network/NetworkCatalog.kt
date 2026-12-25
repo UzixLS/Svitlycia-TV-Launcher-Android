@@ -12,7 +12,7 @@ import org.quiettv.launcher.smb.*
 internal class NetworkCatalog(context: Context, private val scope: CoroutineScope) : CatalogSource {
     private val store = NetworkStore(context)
     private val state = MutableStateFlow(emptyList<Volume>())
-    private val jobs = mutableMapOf<String, Job>()
+    private val jobs = CatalogJobs()
     private val knownEmpty = mutableSetOf<String>()
     private var other = false
     private var retryAfter = 0L
@@ -32,7 +32,7 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
             else Volume(id, ref.label, VolumeStatus.SCANNING)
         }
         for (volume in old.keys) {
-            if (only == null || only == volume || state.value.none { it.id == volume }) cancel(volume)
+            if (only == null || only == volume || state.value.none { it.id == volume }) jobs.cancelBranch(volume)
         }
         for (volume in state.value) {
             if (volume.id == only || only == null || volume.id !in old) load(volume.id, "")
@@ -40,12 +40,7 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         retryAfter = SystemClock.elapsedRealtime() + 30_000L
     }
 
-    suspend fun quiesce() {
-        val active = jobs.values.toList()
-        jobs.clear()
-        active.forEach { it.cancel() }
-        active.joinAll()
-    }
+    suspend fun quiesce() = jobs.quiesce()
 
     fun retry(id: String) {
         if (state.value.any { it.id == id }) refresh(other, id)
@@ -54,42 +49,36 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
     fun snapshot(id: String): Volume? = state.value.singleOrNull { it.id == id }
 
     /** Main-dispatcher entry point. Refresh/quiesce cancels the entire operation, including its IO. */
-    suspend fun revealFavorite(link: FavoriteLink): FavoriteItem? = coroutineScope {
+    suspend fun revealFavorite(link: FavoriteLink): FavoriteItem? {
         val id = link.source
-        if (!id.startsWith("smb:") || !link.valid()) return@coroutineScope null
-        val volume = snapshot(id) ?: return@coroutineScope null
-        if (volume.sourceToken.isNotEmpty() && volume.sourceToken != link.sourceToken) return@coroutineScope null
-        val key = "$id/.favorite"
-        val job = currentCoroutineContext().job
-        jobs.put(key, job)?.cancel()
+        if (!id.startsWith("smb:") || !link.valid()) return null
+        val volume = snapshot(id) ?: return null
+        if (volume.sourceToken.isNotEmpty() && volume.sourceToken != link.sourceToken) return null
         val uuid = id.removePrefix("smb:")
         val includeOther = other
-        try {
-            val (fresh, result) = withContext(Dispatchers.IO) {
-                val location = store.location(uuid)
-                try {
-                    if (networkToken(location) != link.sourceToken) return@withContext null
-                    val tree = favoriteTree(volume.copy(sourceToken = link.sourceToken), link) { path ->
-                        SmbSource.list(location, uuid, path, includeOther)
+        return try {
+            jobs.favorite(id, read = {
+                val loaded = withContext(Dispatchers.IO) {
+                    val location = store.location(uuid)
+                    try {
+                        if (networkToken(location) != link.sourceToken) return@withContext null
+                        val tree = favoriteTree(volume.copy(sourceToken = link.sourceToken), link) { path ->
+                            SmbSource.list(location, uuid, path, includeOther)
+                        }
+                        tree to Favorites.resolveEntry(tree, link)
+                    } finally {
+                        location.password.fill('\u0000')
                     }
-                    tree to Favorites.resolveEntry(tree, link)
-                } finally {
-                    location.password.fill('\u0000')
                 }
-            } ?: return@coroutineScope null
-            ensureActive()
-            if (jobs[key] !== job || snapshot(id) == null) return@coroutineScope null
-            jobs.remove(key)
-            cancel(id)
-            knownEmpty.removeAll { it.startsWith("$id/") }
-            state.value = state.value.map { if (it.id == id) fresh else it }
-            result
+                loaded.takeIf { snapshot(id) != null }
+            }, publish = { (fresh, _) ->
+                knownEmpty.removeAll { it.startsWith("$id/") }
+                state.value = state.value.map { if (it.id == id) fresh else it }
+            })?.second
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             null
-        } finally {
-            if (jobs[key] === job) jobs.remove(key)
         }
     }
 
@@ -103,7 +92,7 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         val id = folder.id.substringBefore('/')
         val path = folder.id.substringAfter('/', "")
         if (path.isEmpty() || state.value.none { it.id == id }) return
-        cancel(folder.id)
+        jobs.cancelBranch(folder.id)
         if (!open) {
             // Let the viewer see the empty message first. Forget this cache on explicit refresh.
             if (folder.status == VolumeStatus.EMPTY && folder.children.isEmpty()) {
@@ -117,33 +106,26 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         load(id, path)
     }
 
-    private fun cancel(key: String) {
-        for (name in jobs.keys.filter { it == key || it.startsWith("$key/") }) jobs.remove(name)?.cancel()
-    }
-
     private fun load(id: String, path: String) {
         val key = if (path.isEmpty()) id else "$id/$path"
         val uuid = id.removePrefix("smb:")
         val includeOther = other
-        jobs[key] = scope.launch(start = CoroutineStart.LAZY) {
+        jobs.start(key, scope) {
             try {
                 val (files, token) = withContext(Dispatchers.IO) {
                     val location = store.location(uuid)
                     try { SmbSource.list(location, uuid, path, includeOther) to networkToken(location) }
                     finally { location.password.fill('\u0000') }
                 }
-                ensureActive()
+                currentCoroutineContext().ensureActive()
                 change(id, path, files, if (files.isEmpty()) VolumeStatus.EMPTY else VolumeStatus.READY, token)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                ensureActive()
+                currentCoroutineContext().ensureActive()
                 change(id, path, emptyList(), VolumeStatus.ERROR)
-            } finally {
-                if (jobs[key] == coroutineContext[Job]) jobs.remove(key)
             }
         }
-        jobs.getValue(key).start()
     }
 
     private fun change(id: String, path: String, files: List<Entry>, status: VolumeStatus, token: String? = null) {
@@ -168,7 +150,7 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
             try {
                 val location = options.withPassword(value) ?: throw SmbException(SmbError.INVALID)
                 if (test) SmbTransport.check(location)
-                ensureActive()
+                currentCoroutineContext().ensureActive()
                 store.save(options, value)
             } finally {
                 value.fill('\u0000')

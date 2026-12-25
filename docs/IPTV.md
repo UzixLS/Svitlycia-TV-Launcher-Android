@@ -24,7 +24,7 @@ A channel check has a 12-second budget. A direct transport stream is recognized 
 
 Use HTTPS wherever possible. A top-level HTTP station explicitly listed inside a trusted catalogue is independent of the playlist transport and receives no playlist headers or query. Cleartext HTTP is unencrypted. HTTPS redirects, HLS references and inherited paths may never downgrade to HTTP. No global cleartext exception or custom trust manager is installed. There is no automatic forwarding of credentials, cookies, referrers or authentication headers. URLs containing user information are rejected. Only the original literal private LAN IP, port and scheme can authorize a local connection. Public catalogues cannot select local addresses. Logos still require public HTTPS. User links never become Media3-facing URIs and should never appear in logs or screenshots.
 
-The companion `QuietTV-0.1.14-hls-sources.zip` contains the AndroidX Media3 HLS 1.8.0 source module, metadata and Apache 2.0 license.
+The companion `QuietTV-0.1.15-hls-sources.zip` contains the AndroidX Media3 HLS 1.8.0 source module, metadata and Apache 2.0 license.
 
 ## Repeatable checks
 
