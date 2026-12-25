@@ -19,12 +19,13 @@ import java.util.concurrent.atomic.AtomicLong
 internal class ProbeRenderers(context: Context) : DefaultRenderersFactory(context) {
     val pcmBlocks = AtomicLong()
     val pcmBytes = AtomicLong()
+    val pcmTimeUs = AtomicLong(C.TIME_UNSET)
 
     override fun buildAudioSink(
         context: Context,
         enableFloatOutput: Boolean,
         enableAudioTrackPlaybackParams: Boolean,
-    ): AudioSink = DiscardPcmSink(context, pcmBlocks, pcmBytes)
+    ): AudioSink = DiscardPcmSink(context, pcmBlocks, pcmBytes, pcmTimeUs)
 }
 
 /**
@@ -37,6 +38,7 @@ private class DiscardPcmSink(
     context: Context,
     private val blocks: AtomicLong,
     private val bytes: AtomicLong,
+    private val pcmTimeUs: AtomicLong,
 ) : ForwardingAudioSink(DefaultAudioSink.Builder(context).build()) {
     private var playing = false
     private var ended = false
@@ -90,6 +92,7 @@ private class DiscardPcmSink(
             bytes.addAndGet(buffer.remaining().toLong())
             buffer.position(buffer.limit())
             lastUs = presentationTimeUs
+            pcmTimeUs.set(presentationTimeUs)
         }
         return true
     }

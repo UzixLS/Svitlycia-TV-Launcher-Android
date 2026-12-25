@@ -1,0 +1,240 @@
+package org.quiettv.launcher.player
+
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.SurfaceView
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.*
+import androidx.media3.common.util.Log as MediaLog
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
+import org.quiettv.launcher.data.Entry
+import org.quiettv.launcher.data.Kind
+import org.quiettv.launcher.data.UsbSource
+import org.quiettv.launcher.data.VolumeStatus
+import java.io.File
+
+/** Lab only. Only opaque media IDs and quantitative decoder results leave the activity. */
+@androidx.annotation.OptIn(UnstableApi::class)
+class ScanActivity : ComponentActivity() {
+    private lateinit var screen: SurfaceView
+    private var scan: Job? = null
+    private var session: Playback? = null
+    private val now get() = SystemClock.elapsedRealtime()
+
+    private class Stats : AnalyticsListener {
+        var first = 0
+        var error = ""
+        val codecs = linkedSetOf<String>()
+        override fun onRenderedFirstFrame(eventTime: EventTime, output: Any, renderTimeMs: Long) { first++ }
+        override fun onAudioDecoderInitialized(e: EventTime, name: String, n: Long, ms: Long) { codecs.add(name) }
+        override fun onVideoDecoderInitialized(e: EventTime, name: String, n: Long, ms: Long) { codecs.add(name) }
+        override fun onPlayerError(e: EventTime, ex: PlaybackException) {
+            val cause = generateSequence<Throwable>(ex) { it.cause }.last()
+            // Class, method and source line only. Throwable messages can contain private paths.
+            val location = cause.stackTrace.take(5).joinToString("|") {
+                it.className.substringAfterLast('.') + "." + it.methodName + "." + it.lineNumber
+            }
+            error = ex.errorCode.toString() + ":" + cause.javaClass.simpleName + ":" + location
+        }
+    }
+
+    private fun report(s: String) = android.util.Log.i("QAudit", s)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        screen = SurfaceView(this)
+        setContentView(FrameLayout(this).apply {
+            addView(screen, -1, -1)
+            addView(View(context).apply { setBackgroundColor(Color.BLACK) }, -1, -1)
+        })
+        MediaLog.setLogLevel(MediaLog.LOG_LEVEL_OFF)
+        val volume = intent.getStringExtra("volume") ?: return finish()
+        val key = intent.getStringExtra("run") ?: return finish()
+        if (!key.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) return finish()
+        val only = intent.getStringExtra("only")?.split(',')?.map { it.toLongOrNull() ?: return finish() }
+            ?.toSet().orEmpty()
+        val type = intent.getStringExtra("group").orEmpty()
+        if (type !in setOf("plain", "paired", "avi", "images", "all")) return finish()
+        val log = File(filesDir, "$key.jsonl")
+        val limit = intent.getIntExtra("timeout", 5400).coerceIn(2000,30000)
+        scan = lifecycleScope.launch {
+            try {
+                val volumes = withTimeout(60_000L) {
+                    UsbSource(applicationContext).volumes(false).first { items ->
+                        items.any { it.id == "usb:$volume" && it.status == VolumeStatus.READY }
+                    }
+                }
+                val disk = volumes.single { it.id == "usb:$volume" }
+                val queue = mutableListOf<Entry>()
+                fun walk(files: List<Entry>) {
+                    val sidecar = files.any { it.kind == Kind.AUDIO }
+                    for (entry in files) {
+                        if (entry.kind == Kind.FOLDER) { walk(entry.children); continue }
+                        if (entry.kind != Kind.VIDEO && entry.kind != Kind.AUDIO &&
+                            !(type == "images" && entry.kind == Kind.PHOTO)) continue
+                        val id = entry.uri?.lastPathSegment?.toLongOrNull() ?: continue
+                        if (only.isNotEmpty() && id !in only) continue
+                        val eligible = when(type) {
+                            "images" -> entry.kind == Kind.PHOTO
+                            "plain" -> !sidecar && !entry.id.endsWith(".avi", true)
+                            "avi" -> !sidecar && entry.id.endsWith(".avi", true)
+                            "paired" -> sidecar
+                            else -> true
+                        }
+                        if (eligible) queue.add(entry)
+                    }
+                }
+                walk(disk.entries)
+                val completed = if (!log.exists()) emptySet() else log.readLines().mapNotNull {
+                    runCatching { JSONObject(it).getLong("id") }.getOrNull()
+                }.toSet()
+                val remaining = queue.filter { it.uri!!.lastPathSegment!!.toLong() !in completed }
+                report("start run=$key total=${queue.size} remaining=${remaining.size}")
+                val start = now
+                delay(240)
+                for ((i,entry) in remaining.withIndex()) {
+                    ensureActive()
+                    val id = entry.uri!!.lastPathSegment!!.toLong()
+                    report("testing=$id number=${i+1}")
+                    val result = JSONObject().put("id",id)
+                    val began = now
+                    try {
+                        if (entry.kind == Kind.PHOTO) withContext(Dispatchers.IO) {
+                            val bitmap = decode(contentResolver, requireNotNull(entry.uri))
+                            result.put("decoded", bitmap != null)
+                            bitmap?.recycle()
+                        } else {
+                            test(entry, result, limit)
+                            if (result.optBoolean("seek", true).not() && !result.optBoolean("timeout") &&
+                                entry.id.endsWith(".mkv", ignoreCase = true)
+                            ) {
+                                session?.close()
+                                result.put("seekInfo", withContext(Dispatchers.IO) {
+                                    inspectSeek(contentResolver, requireNotNull(entry.uri))
+                                })
+                            }
+                        }
+                    }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { result.put("exception",e.javaClass.simpleName) }
+                    finally {
+                        session?.close()
+                        session = null
+                    }
+                    result.put("ms", now-began)
+                    log.appendText(result.toString()+"\n")
+                    report("progress=${i+1}/${remaining.size} id=$id ms=${now-began} elapsed=${now-start}")
+                    yield()
+                }
+                report("done run=$key total=${queue.size}")
+            } catch (e: Exception) {
+                report("interrupted=" + e.javaClass.simpleName)
+            } finally { finishAndRemoveTask() }
+        }
+    }
+
+    private suspend fun test(entry: Entry, row: JSONObject, limit: Int) {
+        row.put("externalAudio",entry.externalAudio.size).put("externalText",entry.externalText.size)
+        val video = entry.kind == Kind.VIDEO
+        var ended = false
+        val s = Playback(this, listOf(entry), 0, true) { ended = true }
+        session = s
+        s.start()
+        val player = s.engine ?: return run { row.put("error","no_player"); Unit }
+        val stats = Stats()
+        player.addAnalyticsListener(stats)
+        if (video) player.setVideoSurfaceView(screen)
+        val sink = s.probeRenderers
+        val tracks = JSONArray()
+        val probes = JSONArray()
+        row.put("tracks",tracks).put("probes", probes)
+        val start = now
+        while (player.playbackState != Player.STATE_READY && !s.failed && !ended && now-start < limit) delay(24)
+        val all = player.currentTracks.groups
+        val audio = mutableListOf<Pair<Tracks.Group,Int>>()
+        for (g in all) for (ix in 0 until g.length) {
+            val f = g.getTrackFormat(ix)
+            tracks.put(JSONObject().put("type",g.type).put("mime",f.sampleMimeType).put("support",g.getTrackSupport(ix))
+                .put("selected", g.isTrackSelected(ix)).put("channels",f.channelCount)
+                .put("w",f.width).put("h",f.height).put("rate",f.sampleRate))
+            if (g.type == C.TRACK_TYPE_AUDIO) audio += g to ix
+        }
+        val dur = player.duration
+        row.put("duration",dur).put("seek",player.isCurrentMediaItemSeekable)
+        fun frames() = player.videoDecoderCounters?.let { it.ensureUpdated();it.renderedOutputBufferCount } ?: 0
+        fun active() = audio.indexOfFirst { (g, ix) ->
+            player.currentTracks.groups.any { it.mediaTrackGroup == g.mediaTrackGroup && it.isTrackSelected(ix) }
+        }
+        suspend fun sample(place: String, target: Long, track: Int, select: Boolean = false) {
+            val initial = place == "start"
+            val f = if (initial) 0 else frames()
+            val block = if (initial) 0 else sink.pcmBlocks.get()
+            val wanted = if (initial || select) 0 else stats.first
+            val begin = now
+            if (select) {
+                val (group,index) = audio[track]
+                val override = TrackSelectionOverride(group.mediaTrackGroup, index)
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,false).setOverrideForType(override).build()
+            } else if (!initial) player.seekTo(target)
+            var okay = false
+            while (!ended && !s.failed && now-begin < limit) {
+                val p = player.currentPosition
+                val matched = track < 0 || (active() == track && sink.pcmBlocks.get() - block >= (if(select) 4 else 2) &&
+                    // Renderers timestamp in a separate clock domain. Media3 applies a large
+                    // period offset. Count fresh output, not uncorrected absolute timestamps.
+                    sink.pcmTimeUs.get() != C.TIME_UNSET)
+                val rendered = !video || (stats.first > wanted && frames() - f >= 2)
+                if (matched && rendered && p >= target + (if (select) 115 else 52) &&
+                    player.playbackState == Player.STATE_READY
+                ) { okay = true; break }
+                delay(24)
+            }
+            probes.put(JSONObject().put("p",place).put("at",target).put("got",player.currentPosition)
+                .put("a",track).put("active",active()).put("frames",frames()-f).put("pcm",sink.pcmBlocks.get()-block)
+                .put("pcmAt",sink.pcmTimeUs.get()/1000).put("first",stats.first).put("ok",okay)
+                .put("ended",ended).put("ms",now-begin))
+        }
+        if (!ended && !s.failed && player.playbackState == Player.STATE_READY) {
+            val selected = active()
+            sample("start",0,selected)
+            if (!ended && !s.failed && player.isCurrentMediaItemSeekable && dur > 4000) {
+                sample("mid",dur/2,selected)
+            }
+            for ((ix,g) in audio.withIndex()) {
+                if (s.failed || ended) break
+                if (ix != selected && g.first.isTrackSupported(g.second,true)) {
+                    sample("track",player.currentPosition,ix,true)
+                }
+            }
+            if (!ended && !s.failed && active() != selected && selected >= 0) {
+                sample("restore", player.currentPosition, selected, true)
+            }
+            if (!ended && !s.failed && player.isCurrentMediaItemSeekable && dur > 4000) {
+                sample("end",dur-minOf(dur/8,12_000),selected)
+            }
+        } else if (!s.failed && !ended) row.put("timeout",true)
+        if (s.failed || stats.error.isNotEmpty()) row.put("error", stats.error.ifEmpty { "failed" })
+        row.put("codecs",JSONArray(stats.codecs)).put("pcmBytes",sink.pcmBytes.get()).put("frames",frames())
+        player.removeAnalyticsListener(stats)
+    }
+
+    override fun onStop() {
+        scan?.cancel()
+        session?.close()
+        super.onStop()
+    }
+}

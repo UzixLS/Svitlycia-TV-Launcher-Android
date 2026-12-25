@@ -17,7 +17,7 @@ The optional controls for other players require notification access granted in A
 
 ### Backgrounds
 
-Open **Settings → Background**. The built-in browser groups indexed images by device and folder, including internal storage and drives hidden from the movie list. The arrow keys move between entries, OK opens a preview and Apply confirms it. Back returns to the previous level. The system document picker is also available. **Background color** offers 20 named swatches. Use the arrows to preview, OK to apply or Back to cancel. A previously saved color outside the palette appears separately until it is replaced. QuietTV adjusts contrast when needed to keep text readable.
+Open **Settings → Background**. The built-in browser groups indexed images by device and folder, including internal storage and drives hidden from the movie list. An inline preview follows the highlighted filename. OK opens a larger view and Apply confirms the selection. Leaving without applying does not save a copy. Back returns to the previous level. The system document picker is also available. **Background color** offers 20 named swatches. Use the arrows to preview, OK to apply or Back to cancel. A previously saved color outside the palette appears separately until it is replaced. QuietTV adjusts contrast when needed to keep text readable.
 
 ### Optional app shortcuts
 
@@ -39,6 +39,14 @@ On the QuietTV home screen, shortcuts work with no additional permissions. In ot
 Opening a visible folder keeps its vertical position while neighboring items animate into place. A grid can move the folder horizontally when an earlier section collapses. If its child does not fit, focus stays on the folder. Move Down or Right to enter the contents. Back from deep in a long directory brings its off-screen parent into view.
 
 A fresh launch starts at the top. Navigation state is not persisted across launches. Interrupted videos and audio longer than 30 minutes can resume automatically for **less than 24 hours** after stopping. At exactly 30 minutes audio always starts from the beginning. Finishing a file clears its bookmark. The player checks provider URI, relative file ID, size, modification time and duration. No progress badges are shown.
+
+### Audio and subtitle tracks
+
+Press **Up** during playback to open the audio and subtitle menu. Use Up/Down and OK to select a track. The list identifies each by number, language and available metadata. It distinguishes separate files, unsupported formats and disabled subtitles. Playback remains on the current timeline.
+
+The catalog matches companions against the longest unambiguous movie name in their directory, allowing release-name separators and suffixes such as a language. A known audio duration must be close to the movie duration. A differently named AC-3, DTS or similar movie track can match a single long movie if both durations are known and close. Audio files remain independently playable. Signed delays such as `+250ms` and `DELAY -100 ms` apply only when the file accompanies a movie.
+
+SRT, VTT, SSA and ASS text tracks can accompany a video in the same directory or up to two levels below it. Android may hide these files from media apps. **Settings → Drives and files → Subtitle folders** optionally opens Android's system folder picker. Choose a directory on a removable volume. The app persists read access only and searches that directory plus two levels under it for text tracks up to 16 MiB. Select the same folder in settings to disconnect it. This requires Android's external storage document provider. The movie list remains usable without the grant.
 
 ## Platform limits
 
@@ -74,7 +82,7 @@ If the JBR cannot reach remote Maven repositories, an optional file-only configu
 
 A separate debug-only test build may be compiled with `./gradlew :app:assembleDebug '-Pquiettv.silentTest=true'` to verify local video playback without decoding audio, requesting audio focus or touching bookmarks. This is off by default. Launch intents cannot enable it. Rebuild normally before evaluating sound and history.
 
-The player checks the exact RIFF/AVI signature before loose elementary-stream detection. Its Media3 1.8 adapter handles MPEG Layer II audio declared in an AVI stream header. This uses platform decoders and does not change files. Available audio and video codecs still depend on the Android device. The [isolated video test](tools/playback/README.md) checks video frames and decoded PCM without sending samples to an audio output.
+The player checks the exact RIFF/AVI signature before loose elementary-stream detection. Its Media3 1.8 adapter handles MPEG Layer II headers, word-aligned stream names and AC-3 frames split across AVI chunks. These changes apply in memory. The normal renderer can fall back to the [bundled offline audio decoder](docs/DECODER.md). Video decoding still depends on the device. The [isolated playback tests](tools/playback/README.md) check video frames, track controls and decoded PCM without sending samples to an audio output. The [wallpaper probe](tools/wallpaper/README.md) tests the picker with synthetic images and no media permissions.
 
 The [isolated navigation probe](tools/probe/README.md) measures frame commits and folder movement on an Android TV test device. Its manifest, generated content and measurement hooks are outside the app source sets.
 

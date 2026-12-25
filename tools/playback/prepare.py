@@ -27,14 +27,35 @@ patch(target / 'tools/local-maven.init.gradle', 'new File(settings.rootDir, ".lo
 main=target/'app/src/main'
 (main/'AndroidManifest.xml').write_text("""<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <application android:theme="@style/QuietTheme" android:label="QuietTV Playback Probe" android:allowBackup="false">
+        <activity android:name=".player.ScanActivity" android:exported="true" android:permission="android.permission.DUMP"/>
         <activity android:name=".player.PlaybackProbeActivity" android:exported="true" android:permission="android.permission.DUMP"/>
     </application>
 </manifest>""")
 player=main/'java/org/quiettv/launcher/player'
+extended = "DefaultRenderersFactory(app)" in (player/"Playback.kt").read_text(encoding="utf-8")
 for f in (root/'tools/playback').glob('*.kt'):
+    if not extended and f.name == 'ControlsProbeActivity.kt':
+        continue
     shutil.copyfile(f,player/f.name)
+patch(player / 'PhotoViewer.kt', 'private fun decode(resolver:', 'internal fun decode(resolver:')
 s=player/'Playback.kt'
 patch(s,'private val app = context.applicationContext','private val app = context.applicationContext\n    internal val probeRenderers = ProbeRenderers(app)')
-patch(s,'ExoPlayer.Builder(app)','ExoPlayer.Builder(app, probeRenderers)')
+if extended:
+    line = '        <activity android:name=".player.ControlsProbeActivity" android:exported="true" android:permission="android.permission.DUMP" android:excludeFromRecents="true"/>'
+    patch(main/"AndroidManifest.xml", "    </application>", line + "\n    </application>")
+    screen=player/"PlayerScreen.kt"
+    patch(screen, "var showSpinner by remember", "BindControlProbe(session, input, showControls)\n    var showSpinner by remember")
+    patch(screen, "SoundConfirmed(it, Modifier.align", "ProbeSoundConfirmed(it, Modifier.align")
+    patch(screen, "TrackMenu(session.choices,", "ProbeTrackMenu(session.choices,")
+    patch(s, "DefaultRenderersFactory(app)", "probeRenderers")
+else:
+    patch(s, "ExoPlayer.Builder(app)", "ExoPlayer.Builder(app, probeRenderers)")
+patch(s, "if (muted && type == C.TRACK_TYPE_AUDIO) continue", "")
+patch(s, "if (muted && choice.type == C.TRACK_TYPE_AUDIO) return", "")
 patch(s,'.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, muted)','.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)')
+if not extended:
+    scan = player / "ScanActivity.kt"
+    patch(scan, 'row.put("externalAudio",entry.externalAudio.size).put("externalText",entry.externalText.size)', '')
