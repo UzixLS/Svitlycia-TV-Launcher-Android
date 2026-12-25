@@ -38,7 +38,7 @@ import org.quiettv.launcher.data.Kind
 @Composable
 fun PlayerScreen(
     queue: List<Entry>, startIndex: Int, muted: Boolean,
-    onLiveChannel: (String) -> Unit = {}, onExit: () -> Unit,
+    fromBeginning: Boolean = false, onLiveChannel: (String) -> Unit = {}, onExit: () -> Unit,
 ) {
     val initial = queue.getOrNull(startIndex)
     if (initial == null) {
@@ -49,9 +49,9 @@ fun PlayerScreen(
     val latestExit by rememberUpdatedState(onExit)
     val latestChannel by rememberUpdatedState(onLiveChannel)
     val context = LocalContext.current
-    val playback = remember(queue, startIndex, muted) {
+    val playback = remember(queue, startIndex, muted, fromBeginning) {
         if (initial.kind == Kind.PHOTO) null
-        else Playback(context, queue, startIndex, muted) { latestExit() }.also { session ->
+        else Playback(context, queue, startIndex, muted, fromBeginning) { latestExit() }.also { session ->
             session.onLiveChannel = { id -> latestChannel(id) }
         }
     }

@@ -27,6 +27,7 @@ import net.lingala.zip4j.model.enums.EncryptionMethod
 import org.quiettv.launcher.channels.ChannelLink
 import org.quiettv.launcher.channels.validPackage
 import org.quiettv.launcher.data.Kind
+import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.iptv.IptvCatalog
 import org.quiettv.launcher.iptv.IptvPolicy
 import org.quiettv.launcher.network.NetworkOptions
@@ -79,6 +80,7 @@ private const val SETTINGS = "settings.json"
 private const val IMAGE = "wallpaper.png"
 private const val BASE_VERSION = 1
 private const val LIMITS_VERSION = 2
+private const val LINKS_VERSION = 3
 private const val MAX_JSON = 4 * 1024 * 1024
 
 /** Blocking in-memory ZIP. Only a deliberately empty password selects unencrypted output. */
@@ -385,13 +387,41 @@ private fun json(data: BackupData): ByteArray {
                 for (value in items) w.value(value)
                 w.endArray()
             }
+            fun links(name: String, values: Map<String, FavoriteLink>) {
+                w.name(name).beginObject()
+                for ((id, link) in values) {
+                    w.name(id).beginObject()
+                    w.name("kind").value(link.kind.name)
+                    w.name("title").value(link.title)
+                    w.name("sourceTitle").value(link.sourceTitle)
+                    w.name("source").value(link.source)
+                    w.name("sourceToken").value(link.sourceToken)
+                    w.name("target").value(link.target)
+                    strings("route", link.route)
+                    w.endObject()
+                }
+                w.endObject()
+            }
             val p = data.preferences
             w.beginObject()
-            // Keep the exact 0.1.9 schema for viewers who do not use limits.
-            val version = if (p.sections.limits.isEmpty()) BASE_VERSION else LIMITS_VERSION
+            // Write the earliest schema able to express the user's current settings.
+            val version = when {
+                p.favoriteLinks.isNotEmpty() || p.hidden.isNotEmpty() || p.hiddenApps.isNotEmpty() -> LINKS_VERSION
+                p.sections.limits.isNotEmpty() -> LIMITS_VERSION
+                else -> BASE_VERSION
+            }
             w.name("version").value(version.toLong())
             w.name("preferences").beginObject()
             strings("favorites", p.favorites)
+            if (version == LINKS_VERSION) {
+                w.name("links").beginObject()
+                links("favoriteLinks", p.favoriteLinks)
+                links("hidden", p.hidden)
+                w.name("hiddenApps").beginObject()
+                for ((component, title) in p.hiddenApps) w.name(component).value(title)
+                w.endObject()
+                w.endObject()
+            }
             strings("hiddenVolumes", p.hiddenVolumes)
             strings("types", p.types.map { it.name })
             w.name("grid").value(p.grid)
@@ -410,7 +440,7 @@ private fun json(data: BackupData): ByteArray {
             for ((id, view) in p.sections.views) w.name(id).value(view.name)
             w.endObject()
             strings("thumbnails", p.sections.thumbnails)
-            if (version == LIMITS_VERSION) {
+            if (version >= LIMITS_VERSION) {
                 w.name("limits").beginObject()
                 for ((id, count) in p.sections.limits) w.name(id).value(count.toLong())
                 w.endObject()
@@ -518,11 +548,51 @@ private class SettingsReader(private val r: JsonReader) {
         r.endObject()
     }
 
+    private var hasLinks = false
+
+    private fun link(): FavoriteLink {
+        var kind = FavoriteKind.APP
+        var title = ""
+        var section = ""
+        var source = ""
+        var token = ""
+        var target = ""
+        var route = emptyList<String>()
+        fields("kind title sourceTitle source sourceToken target route") {
+            when (it) {
+                "kind" -> kind = FavoriteKind.valueOf(text(16))
+                "title" -> title = text(MAX_LABEL)
+                "sourceTitle" -> section = text(MAX_SOURCE_LABEL)
+                "source" -> source = text(48)
+                "sourceToken" -> token = text(43)
+                "target" -> target = text(43)
+                "route" -> route = strings(MAX_ROUTE, 43).toList()
+            }
+        }
+        return FavoriteLink(kind, title, section, source, token, target, route)
+    }
+
+    private fun links(profile: Preferences): Preferences {
+        hasLinks = true
+        var p = profile
+        fields("favoriteLinks hidden hiddenApps") {
+            p = when (it) {
+                "favoriteLinks" -> p.copy(favoriteLinks = map(MAX_LINKS, 47, ::link))
+                "hidden" -> p.copy(hidden = map(MAX_LINKS, 47, ::link))
+                "hiddenApps" -> p.copy(hiddenApps = map(MAX_LINKS, COMPONENT) { text(MAX_LABEL) })
+                else -> fail(BackupError.INVALID)
+            }
+        }
+        return p
+    }
+
     private fun preferences(): Preferences {
         var p = Preferences()
-        fields("favorites hiddenVolumes types grid remote mode backdrop language scale customRgb shortcuts sections channels") {
+        fields("favorites hiddenVolumes types grid remote mode backdrop language scale customRgb shortcuts sections channels links",
+            optional = "links") {
             p = when (it) {
                 "favorites" -> p.copy(favorites = strings(FAVORITES, COMPONENT).toList())
+                "links" -> links(p)
                 "hiddenVolumes" -> p.copy(hiddenVolumes = strings(DISKS, USB_KEY))
                 "types" -> p.copy(types = strings(4, 16).mapTo(linkedSetOf(), Kind::valueOf))
                 "grid" -> p.copy(grid = bool())
@@ -612,7 +682,7 @@ private class SettingsReader(private val r: JsonReader) {
                 when (it) {
                     "version" -> {
                         version = integer()
-                        if (version !in BASE_VERSION..LIMITS_VERSION) fail(BackupError.UNSUPPORTED)
+                        if (version !in BASE_VERSION..LINKS_VERSION) fail(BackupError.UNSUPPORTED)
                     }
                     "preferences" -> p = preferences()
                     "channelNames" -> names = map(CHANNELS, SECTION_KEY) { text(1027) }
@@ -621,7 +691,7 @@ private class SettingsReader(private val r: JsonReader) {
                 }
             }
             require(r.peek() == JsonToken.END_DOCUMENT)
-            require(hasLimits == (version == LIMITS_VERSION))
+            require(hasLimits == (version >= LIMITS_VERSION) && hasLinks == (version == LINKS_VERSION))
             val data = BackupData(requireNotNull(p), networks, playlists, image, names)
             validate(data)
             success = true
@@ -696,6 +766,9 @@ private fun validSection(id: String): Boolean = when {
 private fun validate(data: BackupData) {
     val p = data.preferences
     bounded(p.favorites.size, FAVORITES)
+    bounded(p.favoriteLinks.size, MAX_LINKS)
+    bounded(p.hidden.size, MAX_LINKS)
+    bounded(p.hiddenApps.size, MAX_LINKS)
     bounded(p.hiddenVolumes.size, DISKS)
     bounded(p.shortcuts.size, SHORTCUTS)
     bounded(p.sections.order.size, SECTIONS)
@@ -709,7 +782,13 @@ private fun validate(data: BackupData) {
     require(p.scale in 0..2 && p.customRgb in 0..0xFFFFFF && p.language in setOf("", "ru", "uk", "en"))
     require((p.backdrop == Backdrop.PHOTO) == (data.wallpaper != null))
     require(Kind.FOLDER !in p.types)
-    require(p.favorites.toSet().size == p.favorites.size && p.favorites.all(::validApp))
+    require(p.favorites.toSet().size == p.favorites.size)
+    require(p.favorites.filterNot(::validApp).toSet() == p.favoriteLinks.keys)
+    require(p.favoriteLinks.all { (key, link) -> key == link.id && link.valid() })
+    require(p.hidden.all { (key, link) -> key == link.id && link.valid() })
+    require(p.hiddenApps.all { (key, name) ->
+        validApp(key) && name.isNotEmpty() && Favorites.safeTitle(name) == name
+    })
     require(p.hiddenVolumes.all(::validDisk))
     require(p.shortcuts.all { (code, app) -> ShortcutGroup.find(code) != null && validApp(app) })
     val sections = p.sections

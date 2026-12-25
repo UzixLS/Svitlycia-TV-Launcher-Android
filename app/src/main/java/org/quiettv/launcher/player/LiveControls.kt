@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.quiettv.launcher.R
+import org.quiettv.launcher.iptv.StreamIssue
 
 /** Live streams have a channel selector instead of a file position and transport bar. */
 @Composable
@@ -89,7 +90,14 @@ internal fun LiveFailure(session: Playback, input: PlaybackInput) {
     ) {
         Text(session.current.title, color = Color.White, fontSize = 27.sp,
             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(stringResource(R.string.iptv_failed), color = Color.White, fontSize = 21.sp)
+        val reason = when (session.streamIssue) {
+            StreamIssue.TLS -> R.string.action_tls_failure
+            StreamIssue.CONNECT -> R.string.action_network_failure
+            StreamIssue.HTTP -> R.string.action_http_failure
+            StreamIssue.TIMEOUT -> R.string.action_timeout_failure
+            null -> R.string.iptv_failed
+        }
+        Text(stringResource(reason), color = Color.White, fontSize = 21.sp)
         LiveButton(R.string.iptv_retry) { input.touch(); session.toggle() }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (session.count > 1) {

@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.VolumeStatus
+import org.quiettv.launcher.favorites.FavoriteItem
+import org.quiettv.launcher.favorites.FavoriteKind
+import org.quiettv.launcher.favorites.FavoriteState
 import org.quiettv.launcher.prefs.SectionView
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -193,44 +196,93 @@ internal fun ExpandCard(
     }
 }
 
+internal fun FavoriteKind.icon() = when (this) {
+    FavoriteKind.APP -> Icons.Rounded.Apps
+    FavoriteKind.FOLDER -> Icons.Rounded.Folder
+    FavoriteKind.VIDEO -> Icons.Rounded.SmartDisplay
+    FavoriteKind.AUDIO -> Icons.Rounded.MusicNote
+    FavoriteKind.PHOTO -> Icons.Rounded.Photo
+    FavoriteKind.OTHER -> Icons.Rounded.Description
+    FavoriteKind.IPTV_CHANNEL -> Icons.Rounded.LiveTv
+    FavoriteKind.IPTV_GROUP -> Icons.Rounded.VideoLibrary
+    FavoriteKind.CARD -> Icons.Rounded.Subscriptions
+}
+
+@Composable
+private fun FavoriteSymbol(item: FavoriteItem, size: Int, focused: Boolean) {
+    val p = palette
+    val accent = when {
+        focused -> p.focusText
+        !item.available -> p.secondary
+        item.kind == FavoriteKind.FOLDER || item.kind == FavoriteKind.IPTV_GROUP -> p.folder
+        item.kind == FavoriteKind.AUDIO -> p.sound
+        item.kind == FavoriteKind.PHOTO -> p.photo
+        else -> p.accent
+    }
+    val image = item.app?.icon?.takeUnless { it.isRecycled }
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        if (image != null) {
+            Image(remember(image) { image.asImageBitmap() }, null,
+                Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        } else {
+            val symbol = item.kind.icon()
+            Glyph(symbol, (size * .87f).toInt(), accent)
+        }
+        val badge = when {
+            !item.available -> Icons.Rounded.LinkOff
+            item.state == FavoriteState.UNLOADED -> Icons.Rounded.Cloud
+            else -> null
+        }
+        if (badge != null) {
+            Box(Modifier.align(Alignment.BottomEnd).size((size * .48f).dp)
+                .background(p.panel, androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center) {
+                Glyph(badge, (size * .36f).toInt(), p.text)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun FavoriteCard(
     row: SectionRow.Favorites, index: Int, selected: Boolean,
     onPick: (String) -> Unit, modifier: Modifier,
 ) {
     val p = palette
-    val app = row.apps.getOrNull(index)
-    if (app == null && row.keys[index] != PIN) {
-        val height = when {
-            row.view == SectionView.LIST -> 98f * LocalDensity.current.fontScale
-            row.view == SectionView.COMPACT -> compactAppHeight(LocalDensity.current.fontScale)
-            p.light -> 157f
-            else -> 204f
-        }
-        ExpandCard(row.keys[index], selected, row.view == SectionView.LIST, onPick, modifier.height(height.dp))
+    val item = row.items.getOrNull(index)
+    val list = row.view == SectionView.LIST
+    val compact = row.view == SectionView.COMPACT && row.items.isNotEmpty()
+    val scale = LocalDensity.current.fontScale
+    val size = when {
+        list -> 98f * scale
+        compact -> compactAppHeight(scale)
+        p.light -> 157f
+        else -> 204f
+    }
+    val key = row.keys[index]
+    if (item == null && key != PIN) {
+        ExpandCard(key, selected, list, onPick, modifier.height(size.dp))
         return
     }
-    if (app != null && row.view == SectionView.COMPACT) {
-        val tint = if (selected) p.focusText else p.text
+    val title = item?.title ?: stringResource(R.string.add_favorites)
+    val offline = if (item?.available == false) stringResource(R.string.favorite_unavailable) else null
+    val accessible = if (offline == null) title else "$title, $offline"
+    val tint = if (selected) p.focusText else p.text
+    val secondary = if (selected) p.focusText else p.secondary
+    if (compact && item != null) {
         Column(
-            modifier.height(compactAppHeight(LocalDensity.current.fontScale).dp)
-                .target(selected, { onPick(row.keys[index]) }, 24, p.card, p.line, app.title)
+            modifier.height(size.dp).target(selected, { onPick(key) }, 24, p.card, p.line, accessible)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val icon = remember(app.icon) { app.icon.asImageBitmap() }
-            Image(icon, null, Modifier.size(92.dp), contentScale = ContentScale.Fit)
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Label(app.title, 31, color = tint, strong = true, lines = 2)
+            FavoriteSymbol(item, 92, selected)
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                Label(title, 31, color = tint, strong = true, lines = if (offline == null) 2 else 1)
+                if (offline != null) Label(offline, 24, color = secondary)
             }
         }
         return
-    }
-    val list = row.view == SectionView.LIST
-    val size = when {
-        list -> 98.dp * LocalDensity.current.fontScale
-        p.light -> 157.dp
-        else -> 204.dp
     }
     val fill = when {
         list -> p.panel
@@ -238,35 +290,32 @@ internal fun FavoriteCard(
         index % 2 == 0 -> Color(0xFFE7EDE4)
         else -> Color(0xFFF3E7CE)
     }
-    val tint = if (selected) p.focusText else p.text
     Row(
-        modifier.height(size)
-            .target(selected, { onPick(row.keys[index]) }, if (list) 20 else 32, fill, p.line)
+        modifier.height(size.dp)
+            .target(selected, { onPick(key) }, if (list) 20 else 32, fill, p.line, accessible)
             .drawBehind {
                 if (!list) for (i in 0..4) {
                     val r = this.size.height * (.97f + i * .15f)
                     drawCircle(tint.copy(alpha = .085f), r, Offset(this.size.width + this.size.height * .61f, this.size.height * .85f),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
                 }
-            }.padding(horizontal = if (list) 28.dp else 38.dp),
+            }.padding(horizontal = if (list) 28.dp else 34.dp),
         horizontalArrangement = if (list) Arrangement.Start else Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (app == null) {
-            Glyph(Icons.Rounded.Add, if (list) 56 else 73, tint)
-        } else {
-            val icon = remember(app.icon) { app.icon.asImageBitmap() }
-            val iconSize = if (list) 70.dp else if (p.light) 100.dp else 116.dp
-            Image(icon, null, Modifier.size(iconSize), contentScale = ContentScale.Fit)
-        }
-        Spacer(Modifier.width(30.dp))
+        if (item == null) Glyph(Icons.Rounded.Add, if (list) 56 else 73, tint)
+        else FavoriteSymbol(item, if (list) 70 else if (p.light) 100 else 116, selected)
+        Spacer(Modifier.width(26.dp))
         val label = when {
             list -> 38
-            row.keys.size < 3 && row.strip == null -> 56
-            else -> 43
+            offline != null -> 34
+            row.keys.size < 3 && row.strip == null && title.length < 20 -> 52
+            else -> 40
         }
-        Label(app?.title ?: stringResource(R.string.add_favorites),
-            label, Modifier.weight(1f, fill = false), tint, strong = true)
+        Column(Modifier.weight(1f, fill = false)) {
+            Label(title, label, color = tint, strong = true, lines = if (list || label > 45) 1 else 2)
+            if (offline != null) Label(offline, 25, color = secondary)
+        }
     }
 }
 

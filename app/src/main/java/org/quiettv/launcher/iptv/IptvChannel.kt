@@ -11,7 +11,21 @@ internal const val IPTV_SNAPSHOT_LIMIT = 10 * 1024 * 1024
 internal fun IptvChannel.snapshotBytes(): Int = listOf(key, title, group, url, logo, allowedOrigin)
     .sumOf { it?.toByteArray()?.size ?: 0 }
 
-internal class IptvException(val reason: IptvError) : IOException(reason.name)
+internal enum class StreamIssue { TLS, CONNECT, TIMEOUT, HTTP }
+
+internal class IptvException(val reason: IptvError, val stream: StreamIssue? = null) : IOException(reason.name)
+
+/** Classify before discarding the original exception. Never forward a server message or URL. */
+internal fun safeStreamFailure(exception: Exception): IptvException {
+    if (exception is IptvException) return exception
+    val issue = when (exception) {
+        is javax.net.ssl.SSLException -> StreamIssue.TLS
+        is java.net.SocketTimeoutException -> StreamIssue.TIMEOUT
+        is java.net.UnknownHostException, is java.net.ConnectException -> StreamIssue.CONNECT
+        else -> null
+    }
+    return IptvException(IptvError.NETWORK, issue)
+}
 
 internal data class IptvChannel(
     val key: String,

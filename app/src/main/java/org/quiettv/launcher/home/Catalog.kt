@@ -10,7 +10,7 @@ import org.quiettv.launcher.data.VolumeStatus
 internal fun String.isNetworkSection() = startsWith("smb:")
 internal fun String.isPlaylist() = startsWith("iptv:")
 
-data class Playback(val volume: String, val items: List<Entry>, val startIndex: Int)
+data class Playback(val volume: String, val items: List<Entry>, val startIndex: Int, val fromBeginning: Boolean = false)
 
 /** Shared drawing and navigation identity only. Program actions never enter the file player. */
 sealed interface CatalogTile {
@@ -19,8 +19,11 @@ sealed interface CatalogTile {
 }
 
 class Program(val channel: String, val card: ChannelCard, val source: TvApp?) : CatalogTile {
-    override val key = "program:${channel.length}:$channel:${card.key}"
+    override val key = keyOf(channel, card.key)
     override val title get() = card.title
+    companion object {
+        fun keyOf(channel: String, card: String) = "program:${channel.length}:$channel:$card"
+    }
 }
 
 data class Item(
@@ -31,6 +34,7 @@ data class Item(
     val close: Boolean = false,
     val expanded: Boolean = false,
     val status: VolumeStatus? = null,
+    val siblingIndex: Int = -1,
 ) : CatalogTile {
     override val title get() = entry.title
     override val key = when {
@@ -80,10 +84,10 @@ object Catalog {
     fun items(volume: Volume, open: List<String>, limit: Int = Int.MAX_VALUE): List<Item> {
         val result = ArrayList<Item>(minOf(volume.entries.size, limit.coerceAtLeast(0)))
         fun addChildren(children: List<Entry>, parents: List<String>) {
-            for (file in children) {
+            for ((index, file) in children.withIndex()) {
                 if (result.size >= limit) return
                 val expanded = file.kind == Kind.FOLDER && file.id == open.getOrNull(parents.size)
-                val cell = Item(volume.id, file, parents, children, expanded = expanded)
+                val cell = Item(volume.id, file, parents, children, expanded = expanded, siblingIndex = index)
                 result.add(cell)
                 if (expanded && result.size < limit) {
                     val chain = parents + file.id

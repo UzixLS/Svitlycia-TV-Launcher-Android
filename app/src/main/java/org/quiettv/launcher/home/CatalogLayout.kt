@@ -27,7 +27,7 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
                         val label = if (row.first) 42 + 51 * font else 12f
                         val card = when {
                             row.view == SectionView.LIST -> 98 * font
-                            row.view == SectionView.COMPACT && row.apps.isNotEmpty() -> compactAppHeight(font)
+                            row.view == SectionView.COMPACT && row.items.isNotEmpty() -> compactAppHeight(font)
                             light -> 157f
                             else -> 204f
                         }

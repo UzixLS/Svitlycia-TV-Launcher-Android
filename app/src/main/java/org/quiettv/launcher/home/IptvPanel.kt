@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.*
 import org.quiettv.launcher.R
+import org.quiettv.launcher.iptv.ChannelCheck
 import org.quiettv.launcher.iptv.IptvError
 import org.quiettv.launcher.iptv.IptvPreset
 import org.quiettv.launcher.iptv.IptvRef
@@ -143,7 +144,10 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
         item.phase == 2 -> context.getString(R.string.iptv_rechecking, item.checked, item.total)
         item.busy -> t(R.string.iptv_refreshing)
         item.error != null -> t(R.string.iptv_error)
-        else -> context.getString(R.string.iptv_counts, item.count, item.hiddenCount)
+        item.pending -> t(R.string.iptv_paused)
+        item.check == ChannelCheck.OFF -> context.getString(R.string.iptv_unchecked_short, item.loaded)
+        item.check == ChannelCheck.VERIFIED -> context.getString(R.string.iptv_checked_short, item.loaded)
+        else -> t(R.string.iptv_incomplete_short)
     }
 
     fun go(next: IptvPage) {
@@ -240,17 +244,31 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
         IptvPage.REMOVE -> if (managed) context.getString(R.string.iptv_disable_hint, ref?.label.orEmpty())
             else ref?.label.orEmpty()
         IptvPage.DETAIL -> if (ref == null) "" else buildString {
-            val time = if (ref.lastSuccessMs > 0) {
-                DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+            if (ref.phase != 0 || ref.busy) appendLine(status(ref))
+            else if (ref.error != null) appendLine(t(issue(ref.error)))
+            else if (ref.pending) appendLine(t(R.string.iptv_paused))
+            if (ref.lastSuccessMs > 0) {
+                val time = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
                     .withLocale(androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
                     .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ref.lastSuccessMs))
-            } else t(R.string.iptv_never)
-            ref.presetId?.let { appendLine(context.getString(R.string.iptv_publisher, it.publisher)) }
-            appendLine(context.getString(R.string.iptv_success, time))
-            appendLine(context.getString(R.string.iptv_counts, ref.count, ref.hiddenCount))
+                appendLine(context.getString(if (ref.previous) R.string.iptv_prior else R.string.iptv_success, time))
+            } else if (ref.loaded == 0) appendLine(t(R.string.iptv_never))
+            when (ref.check) {
+                ChannelCheck.OFF -> {
+                    appendLine(context.getString(R.string.iptv_unchecked, ref.loaded))
+                    appendLine(t(R.string.iptv_edit) + " → " + t(R.string.iptv_filter))
+                }
+                ChannelCheck.INCOMPLETE -> {
+                    appendLine(context.getString(R.string.iptv_incomplete, ref.loaded))
+                    if (!ref.busy && !ref.pending) appendLine(t(R.string.iptv_check_now))
+                }
+                ChannelCheck.VERIFIED -> {
+                    appendLine(context.getString(R.string.iptv_counts, ref.loaded, ref.hiddenCount))
+                    appendLine(t(R.string.iptv_check_limit))
+                }
+            }
+            ref.presetId?.let { append(context.getString(R.string.iptv_publisher, it.publisher) + " · ") }
             append(t(period(ref.intervalHours)))
-            if (ref.phase != 0 || ref.busy) append("\n" + status(ref))
-            else ref.error?.let { append("\n" + t(issue(it))) }
         }
         else -> ""
     }

@@ -87,6 +87,7 @@ internal class IptvOperation(val policy: IptvPolicy) : Closeable {
             } else {
                 if (reply.acceptable(start, length)) return reply
                 reply.close()
+                if (reply.status in 400..499) throw IptvException(IptvError.NETWORK, StreamIssue.HTTP)
                 iptvUnavailable()
             }
         }

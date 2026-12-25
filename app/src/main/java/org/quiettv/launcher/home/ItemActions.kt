@@ -1,0 +1,120 @@
+package org.quiettv.launcher.home
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.text.format.Formatter
+import androidx.core.net.toUri
+import org.quiettv.launcher.R
+import org.quiettv.launcher.channels.AppChannel
+import org.quiettv.launcher.data.*
+import org.quiettv.launcher.favorites.*
+import org.quiettv.launcher.player.clock
+import org.quiettv.launcher.prefs.Preferences
+
+/** The original, live target remains separate from the opaque persisted shortcut. */
+internal class ItemActions(
+    val item: FavoriteItem, val link: FavoriteLink? = null, val inFavorites: Boolean = false,
+) {
+    val id get() = item.id
+    val isApp get() = item.kind == FavoriteKind.APP
+    val title get() = Favorites.safeTitle(item.title).ifBlank { link?.title ?: "…" }
+    val playlistId get() = (item.volume ?: link?.source)?.takeIf { it.isPlaylist() }?.removePrefix("iptv:")
+    val canLocate get() = inFavorites && when (item.kind) {
+        FavoriteKind.VIDEO, FavoriteKind.AUDIO, FavoriteKind.PHOTO, FavoriteKind.OTHER -> true
+        FavoriteKind.FOLDER, FavoriteKind.IPTV_CHANNEL, FavoriteKind.IPTV_GROUP ->
+            item.parents.isNotEmpty() || link?.route?.isNotEmpty() == true
+        else -> false
+    }
+
+    fun source(channels: List<AppChannel>): String {
+        if (isApp) return item.app?.id?.substringBefore('/').orEmpty()
+        if (item.channel != null) {
+            val label = channels.firstOrNull { it.key == item.channel }?.title.orEmpty()
+            return Favorites.safeTitle(label)
+        }
+        return link?.sourceTitle.orEmpty()
+    }
+
+    fun pin(p: Preferences): Preferences = when {
+        id in p.favorites -> p.removeFavorite(id)
+        item.app != null -> p.toggleFavorite(item.app.id)
+        link != null -> p.toggleFavorite(link)
+        else -> p
+    }
+
+    fun hide(p: Preferences): Preferences = when {
+        item.app != null -> p.hide(item.app)
+        link != null -> p.hide(link)
+        else -> p
+    }
+
+    fun info(context: Context, channels: List<AppChannel>): String {
+        val lines = mutableListOf(context.getString(item.kind.description()))
+        source(channels).takeIf { it.isNotBlank() }?.let(lines::add)
+        if (!item.available) lines += context.getString(R.string.favorite_unavailable)
+        val app = item.app
+        if (app != null) {
+            val pkg = ComponentName.unflattenFromString(app.id)?.packageName
+            if (pkg != null) runCatching {
+                val version = Favorites.safeTitle(context.packageManager.getPackageInfo(pkg, 0).versionName.orEmpty())
+                if (version.isNotBlank()) lines += context.getString(R.string.action_version, version)
+            }
+        }
+        val entry = item.entry
+        if (entry != null) {
+            if (entry.kind == Kind.FOLDER && entry.status == VolumeStatus.READY) {
+                lines += context.getString(R.string.action_contents, entry.children.size)
+            }
+            if (entry.size > 0) lines += context.getString(
+                R.string.action_filesize, Formatter.formatFileSize(context, entry.size),
+            )
+            if (entry.durationMs > 0) lines += context.getString(R.string.action_length, clock(entry.durationMs))
+            if (entry.externalAudio.isNotEmpty()) lines += context.getString(R.string.action_voice, entry.externalAudio.size)
+        }
+        return lines.joinToString("\n")
+    }
+}
+
+internal fun FavoriteKind.description(): Int = when (this) {
+    FavoriteKind.APP -> R.string.action_application
+    FavoriteKind.CARD -> R.string.action_card
+    FavoriteKind.FOLDER -> R.string.action_directory
+    FavoriteKind.VIDEO -> R.string.show_video
+    FavoriteKind.AUDIO -> R.string.show_audio
+    FavoriteKind.PHOTO -> R.string.show_photo
+    FavoriteKind.OTHER -> R.string.action_file
+    FavoriteKind.IPTV_CHANNEL -> R.string.action_channel
+    FavoriteKind.IPTV_GROUP -> R.string.action_group
+}
+
+internal fun openAppDetails(context: Context, app: TvApp): Boolean {
+    val component = ComponentName.unflattenFromString(app.id) ?: return false
+    return runCatching {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${component.packageName}".toUri()))
+        true
+    }.getOrDefault(false)
+}
+
+/** Called only at the long-press threshold. Never resolve a provider URL or open a file to show a menu. */
+internal fun Sections.actions(
+    key: String, p: Preferences, drives: List<Volume>, channels: List<AppChannel>,
+): ItemActions? {
+    favorite(key)?.let { return ItemActions(it, p.favoriteLinks[it.id], true) }
+    program(key)?.let { tile ->
+        val title = channels.firstOrNull { it.key == tile.channel }?.title.orEmpty()
+        val link = Favorites.card(tile.channel, tile.card, title)
+        val item = FavoriteItem(link?.id ?: key, tile.title, FavoriteKind.CARD, channel = tile.channel, card = tile.card)
+        return ItemActions(item, link)
+    }
+    val file = file(key)?.takeIf { !it.close && it.status == null } ?: return null
+    val drive = drives.firstOrNull { it.id == file.volume } ?: return null
+    val link = Favorites.entry(drive, file.entry)
+    val kind = link?.kind ?: FavoriteKind.valueOf(file.entry.kind.name)
+    return ItemActions(
+        FavoriteItem(link?.id ?: key, file.title, kind, volume = file.volume,
+            entry = file.entry, parents = file.parents, siblings = file.siblings),
+        link,
+    )
+}

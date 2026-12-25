@@ -130,9 +130,9 @@ internal class IptvDataSource(private val session: IptvSession, private val type
             // TS providers may declare a finite Content-Length but reject Range.
             // Live playback must never reopen the tail to compute a seek map.
             return if (type == null) C.LENGTH_UNSET.toLong() else remaining
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             close()
-            iptvUnavailable()
+            throw safeStreamFailure(e)
         }
     }
 

@@ -16,6 +16,18 @@ class PlaybackHistoryTest {
         now = { time },
     )
 
+    @Test fun restartOptionReadsButDoesNotEraseSavedPosition() {
+        val history = history()
+        history.save(clip, 3_000, 8_000)
+        val snapshot = data.toMap()
+        assertTrue(history.hasPosition(clip))
+        assertFalse(history.hasPosition(clip.copy(modified = 88)))
+        assertFalse(history.hasPosition(clip.copy(size = 87)))
+        time += RESUME_TTL_MS
+        assertFalse(history.hasPosition(clip))
+        assertEquals(snapshot, data)
+    }
+
     @Test fun reopenPreservesSavedTimestampThenExpiresWithoutRenewal() {
         history().save(clip, 3_000, 8_000)
         time += RESUME_TTL_MS - 1

@@ -19,6 +19,8 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import org.quiettv.launcher.iptv.IptvException
+import org.quiettv.launcher.iptv.StreamIssue
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
 
@@ -29,6 +31,7 @@ internal class Playback(
     private val queue: List<Entry>,
     startIndex: Int,
     private val muted: Boolean,
+    fromBeginning: Boolean = false,
     private val onEnd: () -> Unit,
 ) : Player.Listener, PlaybackTarget {
     // Test playback must never restore, overwrite or clear a viewer's saved position.
@@ -41,6 +44,9 @@ internal class Playback(
     private var vp6Retry: Vp6Retry? = null
     private var initialAudio = true
     private var restored = false
+    private val restart = RestartGate(fromBeginning && queue[startIndex].kind == Kind.VIDEO) {
+        history?.clear(current)
+    }
     private var pendingSound: TrackChoice? = null
     private var baseline = -1
     var confirmedSound by mutableStateOf<TrackChoice?>(null)
@@ -70,6 +76,8 @@ internal class Playback(
     override var playing by mutableStateOf(true)
         private set
     var loading by mutableStateOf(true)
+        private set
+    var streamIssue by mutableStateOf<StreamIssue?>(null)
         private set
     var failed by mutableStateOf(false)
         private set
@@ -119,6 +127,7 @@ internal class Playback(
         duration = if (live) 0L else current.durationMs.coerceAtLeast(0)
         loading = true
         failed = false
+        streamIssue = null
         restored = false
         excluded.clear()
         prepare(player, 0, true)
@@ -130,6 +139,7 @@ internal class Playback(
         confirmedSound = null
         choices = emptyList()
         prepared = false
+        restart.preparing()
         loading = true
         if (!live && current.uri == null) return fail()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -158,7 +168,8 @@ internal class Playback(
                 updateTime()
                 if (!prepared) {
                     prepared = true
-                    if (!live && !restored && duration > 0) {
+                    restart.ready()
+                    if (!live && !restored && !restart.requested && duration > 0) {
                         restored = true
                         val resume = history?.restore(current, player.duration.takeIf { it > 0 } ?: duration) ?: 0L
                         if (resume > 0 && player.isCurrentMediaItemSeekable) {
@@ -176,7 +187,7 @@ internal class Playback(
         if (completed || closed) return
         completed = true
         prepared = false
-        history?.clear(current)
+        if (restart.canWrite) history?.clear(current)
         val next = nextAfterEnd(current.kind, index, count)
         if (next != null) open(next) else onEnd()
     }
@@ -187,6 +198,7 @@ internal class Playback(
     }
 
     override fun onRenderedFirstFrame() {
+        if (!closed && !failed) restart.frame()
         vp6Retry?.rendered()
     }
 
@@ -222,7 +234,11 @@ internal class Playback(
     override fun onPlayerError(error: PlaybackException) {
         val player = engine ?: return
         if (closed) return
-        if (live) return fail()
+        if (live) {
+            streamIssue = generateSequence<Throwable>(error) { it.cause }.take(8)
+                .filterIsInstance<IptvException>().firstNotNullOfOrNull { it.stream }
+            return fail()
+        }
         if (error is ExoPlaybackException && error.type == ExoPlaybackException.TYPE_RENDERER &&
             error.rendererFormat?.sampleMimeType == FLV_VP6_MIME) {
             if (!retryVp6(player, error)) fail()
@@ -326,7 +342,7 @@ internal class Playback(
     }
 
     private fun save() {
-        if (live || !prepared || closed) return
+        if (live || !prepared || closed || !restart.canWrite) return
         updateTime()
         if (position >= duration) history?.clear(current)
         else history?.save(current, position, engine?.duration?.takeIf { it > 0 } ?: duration)

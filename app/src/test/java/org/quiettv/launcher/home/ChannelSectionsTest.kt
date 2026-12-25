@@ -130,8 +130,9 @@ class ChannelSectionsTest {
     @Test fun aLongStripBuildsOnlyTheVisibleCellsAndNeverInvokesTheLocalQueue() {
         val nav = navigator(listOf(feed(first, 1200)))
         nav.move(0, 1)
-        repeat(70) {
-            nav.horizontal(1, 34)
+        nav.arrow(1, 0, 0, 0L, 0L)
+        repeat(99) {
+            nav.arrow(1, 0, it + 1, 500L + it * 105L, 0L)
             nav.frame.fraction = .20f
             assertTrue(nav.frame.files.size <= 10)
             assertNotNull(nav.structure.program(nav.current.value))

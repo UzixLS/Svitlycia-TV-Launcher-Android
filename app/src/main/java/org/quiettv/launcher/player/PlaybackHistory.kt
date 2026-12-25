@@ -36,6 +36,12 @@ internal class PlaybackHistory(
         write(key(entry), fields.joinToString(":"))
     }
 
+    /** Read-only menu query. Some providers know the exact duration only after opening. */
+    fun hasPosition(entry: Entry): Boolean {
+        val record = read(key(entry))?.let(::decode) ?: return false
+        return record.canResume(entry.kind, now(), entry.size, entry.modified, record.duration)
+    }
+
     fun restore(entry: Entry, duration: Long): Long {
         val saved = read(key(entry)) ?: return 0
         val record = decode(saved)

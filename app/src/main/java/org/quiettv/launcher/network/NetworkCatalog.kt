@@ -5,6 +5,7 @@ import android.os.SystemClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.quiettv.launcher.data.*
+import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.smb.*
 
 /** Only the directory being opened is listed. No network discovery or recursive scans. */
@@ -50,6 +51,48 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         if (state.value.any { it.id == id }) refresh(other, id)
     }
 
+    fun snapshot(id: String): Volume? = state.value.singleOrNull { it.id == id }
+
+    /** Main-dispatcher entry point. Refresh/quiesce cancels the entire operation, including its IO. */
+    suspend fun revealFavorite(link: FavoriteLink): FavoriteItem? = coroutineScope {
+        val id = link.source
+        if (!id.startsWith("smb:") || !link.valid()) return@coroutineScope null
+        val volume = snapshot(id) ?: return@coroutineScope null
+        if (volume.sourceToken.isNotEmpty() && volume.sourceToken != link.sourceToken) return@coroutineScope null
+        val key = "$id/.favorite"
+        val job = currentCoroutineContext().job
+        jobs.put(key, job)?.cancel()
+        val uuid = id.removePrefix("smb:")
+        val includeOther = other
+        try {
+            val (fresh, result) = withContext(Dispatchers.IO) {
+                val location = store.location(uuid)
+                try {
+                    if (networkToken(location) != link.sourceToken) return@withContext null
+                    val tree = favoriteTree(volume.copy(sourceToken = link.sourceToken), link) { path ->
+                        SmbSource.list(location, uuid, path, includeOther)
+                    }
+                    tree to Favorites.resolveEntry(tree, link)
+                } finally {
+                    location.password.fill('\u0000')
+                }
+            } ?: return@coroutineScope null
+            ensureActive()
+            if (jobs[key] !== job || snapshot(id) == null) return@coroutineScope null
+            jobs.remove(key)
+            cancel(id)
+            knownEmpty.removeAll { it.startsWith("$id/") }
+            state.value = state.value.map { if (it.id == id) fresh else it }
+            result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } finally {
+            if (jobs[key] === job) jobs.remove(key)
+        }
+    }
+
     fun resume() {
         if (SystemClock.elapsedRealtime() < retryAfter) return
         state.value.filter { it.status == VolumeStatus.ERROR }.forEach { retry(it.id) }
@@ -84,13 +127,13 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         val includeOther = other
         jobs[key] = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val files = withContext(Dispatchers.IO) {
+                val (files, token) = withContext(Dispatchers.IO) {
                     val location = store.location(uuid)
-                    try { SmbSource.list(location, uuid, path, includeOther) }
+                    try { SmbSource.list(location, uuid, path, includeOther) to networkToken(location) }
                     finally { location.password.fill('\u0000') }
                 }
                 ensureActive()
-                change(id, path, files, if (files.isEmpty()) VolumeStatus.EMPTY else VolumeStatus.READY)
+                change(id, path, files, if (files.isEmpty()) VolumeStatus.EMPTY else VolumeStatus.READY, token)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -103,13 +146,14 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         jobs.getValue(key).start()
     }
 
-    private fun change(id: String, path: String, files: List<Entry>, status: VolumeStatus) {
+    private fun change(id: String, path: String, files: List<Entry>, status: VolumeStatus, token: String? = null) {
         val children = files.filterNot { it.id in knownEmpty }
         val visibleStatus = if (status == VolumeStatus.READY && children.isEmpty()) VolumeStatus.EMPTY else status
         state.value = state.value.map { volume ->
             when {
                 volume.id != id -> volume
-                path.isEmpty() -> volume.copy(entries = children, status = visibleStatus)
+                path.isEmpty() -> volume.copy(entries = children, status = visibleStatus, sourceToken = token.orEmpty())
+                token != null && volume.sourceToken != token -> volume
                 else -> volume.copy(entries = replaceFolder(volume.entries, "$id/$path", children, visibleStatus, "$id/$path" in knownEmpty))
             }
         }

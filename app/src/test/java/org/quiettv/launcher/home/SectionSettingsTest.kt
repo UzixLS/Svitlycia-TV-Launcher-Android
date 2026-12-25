@@ -84,8 +84,9 @@ class SectionSettingsTest {
         val prefs = SectionSettings(views = mapOf(smb to SectionView.STRIP, usb to SectionView.STRIP))
         val nav = navigator(listOf(volume(usb, movies(usb, 12_000)), volume(smb, movies(smb, 32))), prefs)
         nav.move(0, 1)
-        repeat(150) { index ->
-            nav.horizontal(1, index)
+        nav.arrow(1, 0, 0, 0L, 0L)
+        repeat(166) { index ->
+            nav.arrow(1, 0, index + 1, 500L + index * 100L, 0L)
             nav.frame.fraction = .23f
             assertTrue(nav.frame.files.size <= 2 * 2 * (3 + 2))
             val current = nav.frame.files.single { !it.leaving && it.cell.key == nav.current.value }
@@ -96,7 +97,7 @@ class SectionSettingsTest {
         assertTrue(requireNotNull(offset) > 1000)
         nav.move(0, 1)
         assertEquals(key(smb, 0), nav.current.value)
-        repeat(10) { nav.horizontal(1, 0) }
+        repeat(10) { nav.arrow(1, 0, 0, 18000L + it, 18000L + it) }
         nav.move(0, -1)
         assertEquals(onUsb, nav.current.value)
         assertEquals(offset, nav.frame.offsets[usb])

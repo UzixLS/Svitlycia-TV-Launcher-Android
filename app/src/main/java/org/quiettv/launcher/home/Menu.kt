@@ -1,6 +1,8 @@
 package org.quiettv.launcher.home
 
 import android.content.Intent
+import android.view.KeyEvent
+import org.quiettv.launcher.favorites.Favorites
 import androidx.core.net.toUri
 import android.provider.Settings
 import android.widget.Toast
@@ -18,6 +20,7 @@ enum class Menu(val title: Int, val parent: Menu? = null) {
     SUBTITLE_FOLDERS(R.string.subtitle_folders, MEDIA),
     SHORTCUTS(R.string.shortcuts, SETTINGS),
     GLOBAL_SHORTCUTS(R.string.global_shortcuts, SHORTCUTS),
+    HIDDEN(R.string.action_hidden, SETTINGS),
     SECTIONS(R.string.sections, SETTINGS), NETWORK(R.string.network_folders, SETTINGS),
     IPTV(R.string.iptv_title, SETTINGS), CHANNELS(R.string.channels, SETTINGS),
     SESSIONS(R.string.remote_players, SETTINGS), BACKUP(R.string.backup_title, SETTINGS),
@@ -28,7 +31,7 @@ enum class Menu(val title: Int, val parent: Menu? = null) {
 fun MenuPanel(
     model: HomeModel, menu: Menu, wallpaper: Wallpaper,
     initial: String?, onMenu: (Menu?, String?) -> Unit,
-    permission: () -> Unit,
+    permission: () -> Unit, confirm: ((KeyEvent, Choice) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val owner = LocalActivity.current ?: return
@@ -39,6 +42,10 @@ fun MenuPanel(
     fun choose(value: Preferences) {
         model.update(value)
         onMenu(menu.parent, menu.name)
+    }
+    if (menu == Menu.HIDDEN) {
+        HiddenItemsPanel(model) { onMenu(Menu.SETTINGS, Menu.HIDDEN.name) }
+        return
     }
     if (menu == Menu.SHORTCUTS) {
         ShortcutPanel(model, { onMenu(Menu.GLOBAL_SHORTCUTS, null) }) {
@@ -97,6 +104,7 @@ fun MenuPanel(
             Menu.SETTINGS -> {
                 link(Menu.FAVORITES)
                 link(Menu.SECTIONS)
+                link(Menu.HIDDEN)
                 link(Menu.MEDIA)
                 link(Menu.NETWORK)
                 link(Menu.IPTV)
@@ -124,7 +132,7 @@ fun MenuPanel(
             Menu.LANGUAGE -> languages.forEach { (code, name) ->
                 add(Choice("lang$code", name, tick = p.language == code) { choose(p.copy(language = code)) })
             }
-            Menu.SECTIONS, Menu.NETWORK, Menu.IPTV, Menu.CHANNELS, Menu.GLOBAL_SHORTCUTS,
+            Menu.HIDDEN, Menu.SECTIONS, Menu.NETWORK, Menu.IPTV, Menu.CHANNELS, Menu.GLOBAL_SHORTCUTS,
             Menu.SHORTCUTS, Menu.BACKGROUND, Menu.SUBTITLE_FOLDERS, Menu.BACKUP -> Unit
             Menu.MEDIA -> {
                 link(Menu.DRIVES)
@@ -168,7 +176,7 @@ fun MenuPanel(
                 val editing = menu == Menu.FAVORITES
                 val installed = model.apps.associateBy { it.id }
                 val all = if (editing) p.favorites.mapNotNull(installed::get) + model.apps.filter { it.id !in p.favorites }
-                    else model.apps
+                    else Favorites.visibleApps(model.apps, p)
                 for (app in all) {
                     val pinned = app.id in p.favorites
                     val index = if (pinned && editing) "${p.favorites.indexOf(app.id)+1}." else ""
@@ -184,11 +192,12 @@ fun MenuPanel(
         }
     }
     val help = when (menu) {
+        Menu.APPS -> t(R.string.action_hint)
         Menu.FAVORITES -> t(R.string.manage_favorites)
         Menu.SESSIONS -> t(R.string.access_desc)
         Menu.MEDIA -> t(R.string.media_access_help)
         Menu.ABOUT -> t(R.string.about_text) + "\n\nGNU GPL v3"
         else -> ""
     }
-    key(menu) { Options(t(menu.title), options, help, initial) }
+    key(menu) { Options(t(menu.title), options, help, initial, confirmDown = confirm) }
 }

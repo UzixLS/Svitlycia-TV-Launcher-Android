@@ -141,6 +141,15 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         if (next.remote != before.remote) watchPlayback()
     }
 
+    suspend fun revealFavorite(id: String): Boolean {
+        val link = prefs.favoriteLinks[id] ?: return false
+        if (network.revealFavorite(link) == null || prefs.favoriteLinks[id] != link) return false
+        val fresh = network.snapshot(link.source) ?: return false
+        // The combined flow may still hold the previous tree for a frame.
+        volumes = volumes.map { if (it.id == link.source) fresh else it }
+        return true
+    }
+
     fun retryNetwork(id: String) = network.retry(id)
 
     fun expandNetwork(entry: Entry, open: Boolean) = network.expand(entry, open)

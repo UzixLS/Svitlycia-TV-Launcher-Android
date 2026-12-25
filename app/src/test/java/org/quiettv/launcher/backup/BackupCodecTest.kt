@@ -19,6 +19,12 @@ import net.lingala.zip4j.model.enums.EncryptionMethod
 import org.junit.Assert.*
 import org.junit.Test
 import org.quiettv.launcher.data.Kind
+import org.quiettv.launcher.data.Entry
+import org.quiettv.launcher.data.Volume
+import org.quiettv.launcher.data.VolumeStatus
+import org.quiettv.launcher.channels.ChannelCard
+import org.quiettv.launcher.channels.AppChannel
+import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.network.NetworkOptions
 import org.quiettv.launcher.prefs.Backdrop
 import org.quiettv.launcher.prefs.Mode
@@ -244,6 +250,50 @@ class BackupCodecTest {
         }
     }
 
+    @Test fun mixedLinksAndHiddenOriginalsUseVersionThreeWithoutPathsOrLaunchUris() {
+        val film = Entry("Private folder/Movie.mkv", "Movie", Kind.VIDEO, size = 7)
+        val drive = Volume(disk, "USB", VolumeStatus.READY, listOf(film))
+        val file = requireNotNull(Favorites.entry(drive, film))
+        val card = ChannelCard("$row:card:6", "Test", "org.example.demo", "demo://clip?t=private")
+        val link = requireNotNull(Favorites.card(row, card, "Demo"))
+        val prefs = Preferences(favorites = listOf(component), channels = setOf(row),
+            hiddenApps = mapOf(component to "Demo")).toggleFavorite(file).toggleFavorite(link).hide(file).hide(link)
+        val raw = text(prefs).decodeToString()
+        assertTrue(raw.contains("\"version\": 3"))
+        assertFalse(raw.contains("Private folder"))
+        assertFalse(raw.contains("demo://"))
+        assertFalse(raw.contains("private"))
+        for (key in listOf(open, password)) {
+            val archive = BackupCodec.encode(BackupData(prefs, channelNames = mapOf(row to "Demo")), key)
+            BackupCodec.decode(archive, key).use { decoded ->
+                assertEquals(prefs, decoded.preferences)
+                val next = "channel:org.example.demo:row:44"
+                val current = card.copy(key = "$next:card:2")
+                val feeds = listOf(AppChannel(next, "Demo", listOf(current)))
+                val mapped = mapProfile(decoded, mapOf(next to "Demo"), setOf(component), setOf(disk), 0)
+                assertEquals(0, mapped.summary.missingApps)
+                assertEquals(0, mapped.summary.missingDrives)
+                val items = Favorites.resolve(mapped.preferences, emptyList(), listOf(drive), feeds)
+                assertSame(current, items.last().card)
+                assertTrue(Favorites.visibleChannels(feeds, mapped.preferences).single().cards.isEmpty())
+                val stale = mapProfile(decoded, mapOf(row to "Other"), setOf(component), emptySet(), 0)
+                assertEquals(1, stale.summary.missingDrives)
+                val recycled = listOf(AppChannel(row, "Other", listOf(card)))
+                assertFalse(Favorites.resolve(stale.preferences, emptyList(), listOf(drive), recycled).last().available)
+            }
+        }
+        for (tampered in listOf(
+            raw.replaceFirst("\"version\": 3", "\"version\": 2"),
+            raw.replaceFirst(file.id, "fav:" + "A".repeat(43)),
+            raw.replaceFirst("\"Movie\"", "\"https://example.org/secret\""),
+            raw.replaceFirst(file.target, "/private/path"),
+            raw.replaceFirst("\"route\": []", "\"route\": [\"..\"]"),
+        )) {
+            assertNotEquals(raw, tampered)
+            failure(BackupError.INVALID) { BackupCodec.decode(standard("settings.json" to tampered.toByteArray()), open) }
+        }
+    }
+
     @Test fun zipLimitsApplyToDeclaredAndActualInflatedBytes() {
         val oversized = standard("settings.json" to ByteArray(4 * 1024 * 1024 + 1))
         failure(BackupError.TOO_LARGE) { BackupCodec.requiresPassword(oversized) }
@@ -259,7 +309,8 @@ class BackupCodecTest {
             require(before in source)
             return standard("settings.json" to source.replaceFirst(before, after).toByteArray())
         }
-        failure(BackupError.UNSUPPORTED) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 3"), open) }
+        failure(BackupError.UNSUPPORTED) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 4"), open) }
+        failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 3"), open) }
         failure(BackupError.INVALID) { BackupCodec.decode(changed("\"version\": 1", "\"version\": 2"), open) }
         for (broken in listOf(
             changed("{", "{\"unknown\":0,"),

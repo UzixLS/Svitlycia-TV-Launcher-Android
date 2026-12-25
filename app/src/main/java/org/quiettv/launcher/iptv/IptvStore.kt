@@ -29,7 +29,12 @@ internal data class IptvSnapshot(
     val lastSuccessMs: Long = 0L,
     val channels: List<IptvChannel> = emptyList(),
     val hidden: Set<String> = emptySet(),
+    // Completion belongs to this particular list, not to the check box or refresh date.
+    val verified: Boolean = false,
 ) {
+    fun keepsVerification(address: String, enabled: Boolean): Boolean =
+        enabled && address == url && hideUnavailable && verified
+
     override fun toString() = "IptvSnapshot(<redacted>)"
 }
 
@@ -38,7 +43,7 @@ private const val MAX_RECORD = 12 * 1024 * 1024
 private const val MAX_CHANNELS = 20_000
 private const val IV_BYTES = 12
 private const val TAG_BITS = 128
-private const val VERSION = 1
+private const val VERSION = 2
 
 /**
  * Private, blocking operations. No preference file, plaintext staging file or key material
@@ -78,7 +83,8 @@ internal class IptvStore(
             val id = file.name.removeSuffix(SUFFIX)
             val snapshot = if (profileId.matches(id)) read(file, id, key) else null
             if (strict && snapshot == null) throw IOException()
-            if (settingsOnly) snapshot?.copy(lastSuccessMs = 0, channels = emptyList(), hidden = emptySet()) else snapshot
+            if (settingsOnly) snapshot?.copy(lastSuccessMs = 0, channels = emptyList(), hidden = emptySet(),
+                verified = false) else snapshot
         }
     }
 
@@ -173,9 +179,9 @@ internal class IptvStore(
 internal object IptvRecord {
     private const val AES_GCM = "AES/GCM/NoPadding"
 
-    private fun identity(id: String): ByteArray {
+    private fun identity(id: String, version: Int): ByteArray {
         require(profileId.matches(id))
-        return "QuietTV:iptv:$VERSION:$id".toByteArray(Charsets.US_ASCII)
+        return "QuietTV:iptv:$version:$id".toByteArray(Charsets.US_ASCII)
     }
 
     private class Packed : ByteArrayOutputStream() {
@@ -194,8 +200,9 @@ internal object IptvRecord {
     }
 
     fun seal(value: IptvSnapshot, key: SecretKey): ByteArray {
-        val identity = identity(value.id)
+        val identity = identity(value.id, VERSION)
         require(value.channels.size <= MAX_CHANNELS && value.hidden.size <= value.channels.size)
+        require(!value.verified || value.hideUnavailable && value.channels.isNotEmpty() && value.lastSuccessMs > 0)
         val packed = Packed()
         try {
             DataOutputStream(DeflaterOutputStream(packed)).use { output ->
@@ -229,6 +236,7 @@ internal object IptvRecord {
                     output.writeBoolean(channel.key in value.hidden)
                 }
                 require(seen.containsAll(value.hidden))
+                output.writeBoolean(value.verified)
             }
             val cipher = Cipher.getInstance(AES_GCM)
             cipher.init(Cipher.ENCRYPT_MODE, key)
@@ -241,19 +249,21 @@ internal object IptvRecord {
 
     fun open(id: String, record: ByteArray, key: SecretKey): IptvSnapshot {
         val offset = 1 + IV_BYTES
-        require(record.size in (offset + TAG_BITS / 8 + 1)..MAX_RECORD && record[0].toInt() == VERSION)
+        require(record.size in (offset + TAG_BITS / 8 + 1)..MAX_RECORD)
+        val version = record[0].toInt()
+        require(version in 1..VERSION)
         val cipher = Cipher.getInstance(AES_GCM)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, record, 1, IV_BYTES))
-        cipher.updateAAD(identity(id))
+        cipher.updateAAD(identity(id, version))
         val packed = cipher.doFinal(record, offset, record.size - offset)
         return try {
-            DataInputStream(InflaterInputStream(ByteArrayInputStream(packed))).use { decode(id, it) }
+            DataInputStream(InflaterInputStream(ByteArrayInputStream(packed))).use { decode(id, it, version) }
         } finally {
             packed.fill(0)
         }
     }
 
-    private fun decode(id: String, input: DataInputStream): IptvSnapshot {
+    private fun decode(id: String, input: DataInputStream, version: Int): IptvSnapshot {
         var budget = IPTV_SNAPSHOT_LIMIT + 3 * (80 + 8192)
         fun text(max: Int): String {
             val size = input.readUnsignedShort()
@@ -285,7 +295,12 @@ internal object IptvRecord {
             if (input.readBoolean()) hidden.add(key)
             IptvChannel(key, title, group, logo, streamUrl, hls, origin, http)
         }
+        // In v1 only a nonempty failure set proved that both passes had completed.
+        // With zero failures the user might have just enabled checks on an older list.
+        val verified = if (version == 1) hide && updated > 0 && hidden.isNotEmpty()
+            else input.readUnsignedByte().also { require(it <= 1) } == 1
+        require(!verified || hide && channels.isNotEmpty() && updated > 0)
         require(input.read() == -1)
-        return IptvSnapshot(id, name, url, interval, hide, updated, channels, hidden)
+        return IptvSnapshot(id, name, url, interval, hide, updated, channels, hidden, verified)
     }
 }

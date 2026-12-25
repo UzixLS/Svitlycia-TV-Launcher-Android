@@ -37,18 +37,22 @@ internal class IptvMediaSource(private val channel: IptvChannel) : CompositeMedi
         val handler = Handler(requireNotNull(Looper.myLooper()))
         val timeout = Runnable {
             if (session === current && child == null) {
-                error = IptvException(IptvError.NETWORK)
+                error = IptvException(IptvError.NETWORK, StreamIssue.TIMEOUT)
                 current.close()
             }
         }
         handler.postDelayed(timeout, 12_000)
         workers.execute {
-            val hls = try { current.begin() } catch (_: Exception) { null }
+            var problem: IptvException? = null
+            val hls = try { current.begin() } catch (e: Exception) {
+                problem = safeStreamFailure(e)
+                null
+            }
             handler.removeCallbacks(timeout)
             val posted = handler.post {
                 if (session !== current || error != null) return@post
                 try {
-                    if (hls == null) iptvUnavailable()
+                    if (hls == null) throw (problem ?: IptvException(IptvError.NETWORK))
                     val ready = if (hls) {
                         val factory = HlsDataSourceFactory { kind -> IptvDataSource(current, kind) }
                         HlsMediaSource.Factory(factory).createMediaSource(item)
@@ -57,9 +61,9 @@ internal class IptvMediaSource(private val channel: IptvChannel) : CompositeMedi
                     }
                     child = ready
                     prepareChildSource(0, ready)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     current.close()
-                    error = IptvException(IptvError.NETWORK)
+                    error = safeStreamFailure(e)
                 }
             }
             if (!posted) current.close()

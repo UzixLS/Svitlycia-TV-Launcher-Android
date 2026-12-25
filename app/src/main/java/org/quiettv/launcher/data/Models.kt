@@ -30,6 +30,8 @@ data class Volume(
     val title: String,
     val status: VolumeStatus,
     val entries: List<Entry> = emptyList(),
+    /** Endpoint identity for saved links. Never an address or credential. */
+    val sourceToken: String = "",
 )
 
 interface CatalogSource {

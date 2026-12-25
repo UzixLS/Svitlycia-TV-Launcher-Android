@@ -5,6 +5,8 @@ import org.quiettv.launcher.backup.ProfileSlots
 import androidx.core.content.edit
 import org.json.JSONArray
 import org.quiettv.launcher.data.Kind
+import org.quiettv.launcher.data.TvApp
+import org.quiettv.launcher.favorites.*
 
 private const val DEFAULT_RGB = 0x346CB0
 
@@ -30,7 +32,11 @@ data class Preferences(
     val shortcuts: Map<Int, String> = emptyMap(),
     val sections: SectionSettings = SectionSettings(),
     val channels: Set<String> = emptySet(),
+    val favoriteLinks: Map<String, FavoriteLink> = emptyMap(),
+    val hidden: Map<String, FavoriteLink> = emptyMap(),
+    val hiddenApps: Map<String, String> = emptyMap(),
 ) {
+    override fun toString() = "Preferences"
     val backgroundColor: Long?
         get() = if (backdrop == Backdrop.CUSTOM) opaqueRgb(customRgb) else backdrop.rgb
 
@@ -47,12 +53,31 @@ data class Preferences(
         channels = if (id in channels) channels - id else channels + id
     )
 
-    fun toggleFavorite(id: String) = copy(
-        favorites = if (id in favorites) favorites - id else favorites + id
+    fun toggleFavorite(id: String): Preferences = when {
+        id in favorites -> removeFavorite(id)
+        id.startsWith("fav:") || favorites.size >= MAX_LINKS -> this
+        else -> copy(favorites = favorites + id)
+    }
+
+    fun toggleFavorite(link: FavoriteLink): Preferences = when {
+        link.id in favorites -> removeFavorite(link.id)
+        favorites.size >= MAX_LINKS || !link.valid() -> this
+        else -> copy(favorites = favorites + link.id, favoriteLinks = favoriteLinks + (link.id to link))
+    }
+
+    fun removeFavorite(id: String) = copy(favorites = favorites - id, favoriteLinks = favoriteLinks - id)
+
+    fun hide(link: FavoriteLink): Preferences =
+        if (hidden.size >= MAX_LINKS || !link.valid()) this else copy(hidden = hidden + (link.id to link))
+
+    fun hide(app: TvApp): Preferences = if (hiddenApps.size >= MAX_LINKS) this else copy(
+        hiddenApps = hiddenApps + (app.id to Favorites.safeTitle(app.title).ifEmpty { "…" }),
     )
+
+    fun unhide(id: String) = copy(hidden = hidden - id, hiddenApps = hiddenApps - id)
 }
 
-/** User choices only. Navigation and file names do not belong in this store. */
+/** Keep the legacy component IDs and their order. Only explicit shortcuts carry an offline caption. */
 class PreferenceStore(context: Context, private val slot: String? = null) {
     private val app = context.applicationContext
     private val data get() = app.getSharedPreferences("preferences" + (slot ?: ProfileSlots.active(app)), Context.MODE_PRIVATE)
@@ -72,29 +97,62 @@ class PreferenceStore(context: Context, private val slot: String? = null) {
         List(a.length()) { a.getString(it) }.distinct()
     }.getOrDefault(emptyList())
 
-    fun read() = Preferences(
-        favorites = strings("favorites"),
-        channels = data.getStringSet("channels", emptySet()).orEmpty().toSet(),
-        sections = SectionSettings(
-            order = strings("sectionOrder"),
-            views = SectionSettings.decodeViews(data.getStringSet("sectionViews", emptySet()).orEmpty()),
-            thumbnails = data.getStringSet("sectionThumbnails", emptySet()).orEmpty() - FAVORITES_SECTION,
-            limits = SectionSettings.decodeLimits(data.getStringSet("sectionLimits", emptySet()).orEmpty()),
-        ),
-        hiddenVolumes = data.getStringSet("hidden", emptySet()).orEmpty().toSet(),
-        types = Kind.entries.filterTo(mutableSetOf()) {
-            it != Kind.FOLDER && data.getBoolean("show.$it", it != Kind.OTHER)
-        },
-        grid = data.getBoolean("grid", false),
-        remote = data.getBoolean("remote", false),
-        mode = Mode.entries.find { it.name == data.getString("mode", null) } ?: Mode.SYSTEM,
-        backdrop = Backdrop.entries.find { it.name == data.getString("background", null) } ?: Backdrop.DEFAULT,
-        language = data.getString("language", "").orEmpty(),
-        scale = data.getInt("scale", 0).coerceIn(0, 2),
-        photoToken = data.getLong("photoToken", 0),
-        shortcuts = shortcutMap(),
-        customRgb = data.getInt("customRgb", DEFAULT_RGB) and 0xFFFFFF,
-    )
+    private fun links(key: String) = buildMap {
+        for (row in data.getStringSet(key, emptySet()).orEmpty()) {
+            val link = runCatching {
+                val a = JSONArray(row)
+                require(a.length() in 6..(6 + MAX_ROUTE))
+                FavoriteLink(
+                    FavoriteKind.valueOf(a.getString(0)), a.getString(1), a.getString(2),
+                    a.getString(3), a.getString(4), a.getString(5),
+                    List(a.length() - 6) { a.getString(it + 6) },
+                ).takeIf { it.valid() }
+            }.getOrNull() ?: continue
+            put(link.id, link)
+        }
+    }
+
+    private fun encode(links: Map<String, FavoriteLink>) = links.values.mapTo(linkedSetOf()) { link ->
+        JSONArray(listOf(
+            link.kind.name, link.title, link.sourceTitle, link.source, link.sourceToken, link.target,
+        ) + link.route).toString()
+    }
+
+    fun read(): Preferences {
+        val savedLinks = links("favoriteLinks")
+        val ordered = strings("favorites").filter { !it.startsWith("fav:") || it in savedLinks }
+        val used = ordered.toSet()
+        return Preferences(
+            favorites = ordered,
+            favoriteLinks = savedLinks.filterKeys { it in used },
+            hidden = links("hiddenLinks"),
+            hiddenApps = data.getStringSet("hiddenApps", emptySet()).orEmpty().mapNotNull { item ->
+                val id = item.substringBefore(':')
+                val title = Favorites.safeTitle(item.substringAfter(':', ""))
+                if (id.isBlank() || title.isEmpty()) null else id to title
+            }.toMap(),
+            channels = data.getStringSet("channels", emptySet()).orEmpty().toSet(),
+            sections = SectionSettings(
+                order = strings("sectionOrder"),
+                views = SectionSettings.decodeViews(data.getStringSet("sectionViews", emptySet()).orEmpty()),
+                thumbnails = data.getStringSet("sectionThumbnails", emptySet()).orEmpty() - FAVORITES_SECTION,
+                limits = SectionSettings.decodeLimits(data.getStringSet("sectionLimits", emptySet()).orEmpty()),
+            ),
+            hiddenVolumes = data.getStringSet("hidden", emptySet()).orEmpty().toSet(),
+            types = Kind.entries.filterTo(mutableSetOf()) {
+                it != Kind.FOLDER && data.getBoolean("show.$it", it != Kind.OTHER)
+            },
+            grid = data.getBoolean("grid", false),
+            remote = data.getBoolean("remote", false),
+            mode = Mode.entries.find { it.name == data.getString("mode", null) } ?: Mode.SYSTEM,
+            backdrop = Backdrop.entries.find { it.name == data.getString("background", null) } ?: Backdrop.DEFAULT,
+            language = data.getString("language", "").orEmpty(),
+            scale = data.getInt("scale", 0).coerceIn(0, 2),
+            photoToken = data.getLong("photoToken", 0),
+            shortcuts = shortcutMap(),
+            customRgb = data.getInt("customRgb", DEFAULT_RGB) and 0xFFFFFF,
+        )
+    }
 
     fun save(p: Preferences) {
         data.edit { applyProfile(p) }
@@ -108,7 +166,10 @@ class PreferenceStore(context: Context, private val slot: String? = null) {
 
     private fun android.content.SharedPreferences.Editor.applyProfile(p: Preferences) {
         putString("favorites", JSONArray(p.favorites).toString())
+        putStringSet("favoriteLinks", encode(p.favoriteLinks))
         putStringSet("hidden", p.hiddenVolumes)
+        putStringSet("hiddenLinks", encode(p.hidden))
+        putStringSet("hiddenApps", p.hiddenApps.mapTo(linkedSetOf()) { (id, name) -> "$id:$name" })
         putStringSet("channels", p.channels)
         putString("sectionOrder", JSONArray(p.sections.order).toString())
         putStringSet("sectionViews", p.sections.encodeViews())

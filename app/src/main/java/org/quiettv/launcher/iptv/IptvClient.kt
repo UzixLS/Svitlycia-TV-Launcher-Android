@@ -10,7 +10,10 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal class IptvClient {
+internal class IptvClient(
+    // Substitute the GET boundary in offline tests, keeping timeout, exception and retry handling intact.
+    private val probe: ((URI, Long, Long) -> IptvReply)? = null,
+) {
     fun validate(url: String): Boolean = IptvPolicy.start(url.trim()) != null
 
     suspend fun load(url: String, label: String = "HLS"): List<IptvChannel> {
@@ -27,7 +30,7 @@ internal class IptvClient {
     suspend fun check(channel: IptvChannel): Boolean = try {
         val policy = IptvPolicy.from(channel)
         request(policy, 12_000L) { operation ->
-            checkIptvStream(policy, policy.require(channel.url), operation::open)
+            checkIptvStream(policy, policy.require(channel.url), probe ?: operation::open)
         }
     } catch (_: IptvException) {
         false

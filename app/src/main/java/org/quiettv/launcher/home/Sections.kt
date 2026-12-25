@@ -5,6 +5,7 @@ import org.quiettv.launcher.data.NowPlaying
 import org.quiettv.launcher.data.TvApp
 import org.quiettv.launcher.data.Volume
 import org.quiettv.launcher.data.VolumeStatus
+import org.quiettv.launcher.favorites.FavoriteItem
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
 import org.quiettv.launcher.prefs.MAX_SECTION_LIMIT
 import org.quiettv.launcher.prefs.SectionSettings
@@ -14,6 +15,7 @@ private const val COMPACT_SLOTS = 6
 private val SectionView.horizontal get() = this == SectionView.STRIP || this == SectionView.COMPACT
 
 internal fun moreKey(id: String) = "more:$id"
+fun favoriteKey(id: String) = "favorite:$id"
 
 // The action occupies a normal cell, including the first slot of a new row when
 // the last row is full. It is never a media entry, an app or a program.
@@ -69,16 +71,16 @@ sealed class SectionRow(
         override val lazyKey = "media"
     }
     class Favorites(
-        val apps: List<TvApp>, val first: Boolean, val view: SectionView = SectionView.TILES,
-        more: String? = null,
+        val items: List<FavoriteItem>, val first: Boolean, val view: SectionView = SectionView.TILES,
+        more: String? = null, val offset: Int = 0,
     ) : SectionRow(
-        if (apps.isEmpty() && more == null) listOf(PIN) else keysWithMore(apps.map { "app:${it.id}" }, more),
+        if (items.isEmpty() && more == null) listOf(PIN) else keysWithMore(items.map { favoriteKey(it.id) }, more),
         when (view) {
             SectionView.STRIP -> 3
             SectionView.COMPACT -> COMPACT_SLOTS
-            else -> if (more != null) apps.size + 1 else apps.size.coerceAtLeast(1)
+            else -> if (more != null) items.size + 1 else items.size.coerceAtLeast(1)
         },
-        FAVORITES_SECTION.takeIf { view.horizontal && apps.isNotEmpty() },
+        FAVORITES_SECTION.takeIf { view.horizontal && items.isNotEmpty() },
     ) {
         override val lazyKey get() = if (strip == null) super.lazyKey else "favorites-heading"
     }
@@ -142,7 +144,7 @@ sealed interface BackTarget {
 }
 
 class Sections(
-    apps: List<TvApp>,
+    internal val favorites: List<FavoriteItem>,
     now: NowPlaying?,
     volumes: List<Volume>,
     expanded: Map<String, List<String>>,
@@ -171,14 +173,14 @@ class Sections(
                 it in 1..MAX_SECTION_LIMIT && id != fullSection && expanded[id].isNullOrEmpty()
             }
             if (id == FAVORITES_SECTION) {
-                val window = SectionWindow(id, apps.size, limit)
-                if (apps.isEmpty()) add(SectionRow.Favorites(emptyList(), true, view))
+                val window = SectionWindow(id, favorites.size, limit)
+                if (favorites.isEmpty()) add(SectionRow.Favorites(emptyList(), true, view))
                 if (window.clipped) {
-                    reveals[moreKey(id)] = "app:${apps[window.visible].id}"
-                    window.fades(fades) { "app:${apps[it].id}" }
+                    reveals[moreKey(id)] = favoriteKey(favorites[window.visible].id)
+                    window.fades(fades) { favoriteKey(favorites[it].id) }
                 }
                 window.rows(window.favoriteWidth(view)) { from, end, more, _ ->
-                    add(SectionRow.Favorites(apps.subList(from, end), from == 0, view, more))
+                    add(SectionRow.Favorites(favorites.subList(from, end), from == 0, view, more, from))
                 }
                 continue
             }
@@ -247,6 +249,18 @@ class Sections(
     val strips = rows.filter { it.strip != null }.associateBy { it.strip!! }
 
     fun row(key: String) = nav.locate(key)?.let { rows[it.row] }
+
+    fun favorite(key: String): FavoriteItem? {
+        val cell = nav.locate(key) ?: return null
+        return (rows[cell.row] as? SectionRow.Favorites)?.items?.getOrNull(cell.col)
+    }
+
+    /** Keep an identity after reordering, or its nearest successor after removal. */
+    internal fun favoriteAt(id: String, fallback: Int): String {
+        val key = favoriteKey(id)
+        if (key in nav || favorites.any { it.id == id }) return key
+        return if (favorites.isEmpty()) PIN else favoriteKey(favorites[fallback.coerceIn(favorites.indices)].id)
+    }
 
     fun program(key: String): Program? {
         val cell = nav.locate(key) ?: return null

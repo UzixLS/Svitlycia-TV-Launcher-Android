@@ -10,10 +10,12 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.quiettv.launcher.data.*
+import org.quiettv.launcher.favorites.playlistToken
 
 /** Only the playback and thumbnail adapters can read the address. */
 class LiveChannel internal constructor(
     internal val program: IptvChannel, internal val client: IptvClient,
+    internal val identity: String = program.key,
 ) {
     override fun toString() = "LiveChannel"
 }
@@ -183,13 +185,7 @@ internal class IptvService(
 
     private fun progress() {
         refs.value = sessions.values.map { session ->
-            val saved = session.saved
-            val display = if (saved.channels.isEmpty()) session.pending?.snapshot ?: saved else saved
-            val state = session.info
-            IptvRef(saved.id, saved.label, saved.intervalHours, saved.hideUnavailable,
-                saved.lastSuccessMs, session.queued || session.task != null, state.error,
-                display.channels.size - display.hidden.size, display.hidden.size, state.phase, state.checked, state.total,
-                IptvPreset.find(saved))
+            session.saved.reference(session.pending?.snapshot, session.queued || session.task != null, session.info)
         }
     }
 
@@ -218,7 +214,8 @@ internal class IptvService(
             val value = IptvSnapshot(key, name, address, intervalHours, hideUnavailable,
                 checking?.lastSuccessMs ?: old?.lastSuccessMs ?: 0L,
                 checking?.channels ?: old?.channels.orEmpty(),
-                if (hideUnavailable) old?.hidden.orEmpty() else emptySet())
+                if (hideUnavailable) old?.hidden.orEmpty() else emptySet(),
+                verified = old?.keepsVerification(address, hideUnavailable) == true)
             withContext(NonCancellable) {
                 withContext(Dispatchers.IO) { store.save(value) }
                 val session = current ?: Session(value)
@@ -301,7 +298,7 @@ internal class IptvService(
                 val value = resumed?.snapshot ?: run {
                     val channels = whenIdle { client.load(before.url, before.label) }
                     if (channels.isEmpty()) throw IptvException(IptvError.EMPTY)
-                    before.copy(channels = channels, hidden = emptySet())
+                    before.copy(channels = channels, hidden = emptySet(), verified = false)
                 }
                 val completed = if (value.hideUnavailable) {
                     val pass = resumed ?: checkpoints.start(value)
@@ -317,7 +314,7 @@ internal class IptvService(
                         session.info = it
                         progress()
                     }
-                    pass.snapshot.copy(hidden = hidden)
+                    pass.snapshot.copy(hidden = hidden, verified = true)
                 } else value
                 val now = System.currentTimeMillis()
                 val timestamp = if (value.hideUnavailable) maxOf(now, completed.lastSuccessMs) else now
@@ -403,10 +400,11 @@ internal class IptvService(
         val id = "iptv:" + snapshot.id
         val items = mutableListOf<Entry>()
         val groups = linkedMapOf<String, MutableList<Entry>>()
-        for (program in snapshot.channels) {
+        val identities = stationIds(snapshot.channels)
+        for ((index, program) in snapshot.channels.withIndex()) {
             if (program.key in snapshot.hidden) continue
             val entry = Entry("$id/" + program.key, program.title, Kind.VIDEO,
-                modified = snapshot.lastSuccessMs, live = LiveChannel(program, client))
+                modified = snapshot.lastSuccessMs, live = LiveChannel(program, client, identities[index]))
             if (program.group.isBlank()) items.add(entry)
             else groups.getOrPut(program.group) { mutableListOf() }.add(entry)
         }
@@ -418,6 +416,6 @@ internal class IptvService(
             snapshot.channels.isEmpty() -> VolumeStatus.ERROR
             else -> VolumeStatus.EMPTY
         }
-        return Volume(id, snapshot.label, status, root)
+        return Volume(id, snapshot.label, status, root, playlistToken(snapshot.url))
     }
 }

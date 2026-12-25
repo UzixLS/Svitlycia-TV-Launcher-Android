@@ -213,7 +213,7 @@ internal fun CatalogViewport(
                                 val col = if (sections.row(active) === strip) sections.nav.locate(active)?.col else null
                                 when {
                                     col == null -> ""
-                                    strip is SectionRow.Favorites -> strip.apps.getOrNull(col)?.title.orEmpty()
+                                    strip is SectionRow.Favorites -> strip.items.getOrNull(col)?.title.orEmpty()
                                     strip is SectionRow.Content -> {
                                         val tile = strip.items.getOrNull(col)
                                         if (tile is Item && (tile.close || tile.status != null)) "" else tile?.title.orEmpty()

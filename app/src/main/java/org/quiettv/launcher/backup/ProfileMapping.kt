@@ -2,6 +2,9 @@ package org.quiettv.launcher.backup
 
 import org.quiettv.launcher.prefs.Preferences
 import org.quiettv.launcher.prefs.SectionSettings
+import org.quiettv.launcher.favorites.FavoriteLink
+import org.quiettv.launcher.favorites.fingerprint
+import org.quiettv.launcher.favorites.sourceId
 
 internal data class BackupSummary(
     val favorites: Int, val shortcuts: Int, val shares: Int, val playlists: Int,
@@ -36,8 +39,22 @@ internal fun mapProfile(
     fun mapId(key: String) = if (key in destination) destination[key] else key
     val channelKeys = source.channels.mapNotNullTo(linkedSetOf(), ::mapId)
     val missingChannels = source.channels.count { id -> mapId(id) !in channelNames }
-    val volumes = (keys + source.hiddenVolumes).filter { it.startsWith("usb:") }
+    val volumes = (keys + source.hiddenVolumes).filter { it.startsWith("usb:") }.mapTo(mutableSetOf(), ::sourceId)
+    val mounted = drives.mapTo(hashSetOf(), ::sourceId)
+    // Keep an unresolved numeric row inert, including if the old number is later recycled.
+    val replacements = destination.entries.associate { (old, next) ->
+        sourceId(old) to (next?.let(::sourceId) ?: "feed:" + fingerprint("unresolved", old))
+    }
+    fun remap(link: FavoriteLink): FavoriteLink {
+        if (link.source.startsWith("usb:")) volumes.add(link.source)
+        val next = replacements[link.source] ?: return link
+        return link.copy(source = next)
+    }
+    val favorites = source.favoriteLinks.mapValues { (_, link) -> remap(link) }
     val profile = source.copy(
+        favorites = source.favorites.map { favorites[it]?.id ?: it }.distinct(),
+        favoriteLinks = favorites.values.associateBy { it.id },
+        hidden = source.hidden.values.map(::remap).associateBy { it.id },
         channels = channelKeys,
         sections = SectionSettings(
             order = sections.order.mapNotNull(::mapId).distinct(),
@@ -47,10 +64,11 @@ internal fun mapProfile(
         ),
         photoToken = if (data.wallpaper == null) 0 else System.currentTimeMillis(),
     )
-    val missingApps = (source.favorites + source.shortcuts.values).toSet().count { it !in apps }
+    val components = source.favorites.filterNot { it in source.favoriteLinks } + source.shortcuts.values + source.hiddenApps.keys
+    val missingApps = components.toSet().count { it !in apps }
     return MappedProfile(profile, BackupSummary(
         source.favorites.size, source.shortcuts.size, data.networks.size, data.playlists.size,
         source.channels.size, data.wallpaper != null, missingApps, missingChannels,
-        volumes.count { it !in drives }, missingPermissions,
+        volumes.count { it !in mounted }, missingPermissions,
     ))
 }

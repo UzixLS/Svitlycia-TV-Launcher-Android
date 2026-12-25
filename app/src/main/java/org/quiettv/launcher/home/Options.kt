@@ -57,6 +57,9 @@ internal class IndexedChoices(
 fun Options(
     title: String, options: List<Choice>, help: String, initial: String?,
     onFocus: ((Int) -> Unit)? = null,
+    confirmDown: ((KeyEvent, Choice) -> Unit)? = null,
+    reorder: ((Int) -> Unit)? = null,
+    titleLines: Int = 1,
     preview: (@Composable () -> Unit)? = null,
 ) {
     val indexed = options as? IndexedChoices
@@ -108,6 +111,19 @@ fun Options(
             selected = options[next].id
             if (next != at) onFocus?.invoke(next)
         }
+        if (reorder != null) {
+            val delta = when (key.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> -1
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> 1
+                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> -page
+                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> page
+                else -> 0
+            }
+            if (delta != 0) {
+                if (down && !key.isCanceled) reorder(delta)
+                return true
+            }
+        }
         when (key.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> step(-1)
             KeyEvent.KEYCODE_DPAD_DOWN -> step(1)
@@ -118,7 +134,10 @@ fun Options(
                 item?.adjust?.invoke(direction, key.repeatCount) ?: item?.move?.invoke(direction)
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_BUTTON_A -> if (down && key.repeatCount == 0) item?.apply?.invoke()
+            KeyEvent.KEYCODE_BUTTON_A -> if (down && !key.isCanceled && key.repeatCount == 0 && item != null) {
+                if (confirmDown != null && item.app != null) confirmDown(key, item)
+                else item.apply()
+            }
             else -> return false
         }
         return true
@@ -139,7 +158,7 @@ fun Options(
                 .focusRequester(requester).onPreviewKeyEvent { handle(it.nativeKeyEvent) }
                 .focusable().padding(if (preview == null) 58.dp else 44.dp),
         ) {
-            Label(title, 49, strong = true)
+            Label(title, if (titleLines > 1) 43 else 49, strong = true, lines = titleLines)
             if (help.isNotBlank()) {
                 Spacer(Modifier.height(20.dp))
                 Label(help, 29, color = palette.secondary, lines = 6)

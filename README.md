@@ -10,6 +10,14 @@ QuietTV is a remote-first Android TV home screen and an ordinary TV app. It list
 
 **Settings → IPTV playlists → Free playlists** lists five optional sources from [IPTV-org](https://github.com/iptv-org/iptv) and [Free-TV](https://github.com/Free-TV/IPTV). Each remains disabled until selected and explicitly enabled. Stations and availability vary over time and by region. See [IPTV](docs/IPTV.md) for details.
 
+## Item menu and shortcuts
+
+Hold OK or Enter on a file, folder, app, app card, station or IPTV group to open its menu. An ordinary tap opens the item on release. The menu shows only relevant actions. App settings use Android's own application details screen. For an unfinished video with a valid bookmark, **Watch from the beginning** keeps the old bookmark until the new session is ready and has rendered its first frame.
+
+**Add to favorites** creates one shortcut in a mixed section. **Move** accepts arrows and page keys. OK confirms and Back cancels. Removing a favorite removes only its shortcut. **Show in folder** selects the source entry, opening its ancestors and lifting the section limit temporarily. If an ancestor has been hidden, restore it in **Settings → Hidden items** first. Hiding an item in its source preserves existing favorites. **All apps** and **Favorite apps** remain independent. Missing sources retain their shortcuts, which are resolved again against the current catalogue. A title alone never chooses what to open. Renamed or replaced files, changed feeds and changed network sources may require pinning the item again.
+
+Holding a direction in the catalogue gradually increases the rate over 4.5 seconds. The first step is immediate and releasing the button drops the accumulated fraction. Separate page keys retain their original steps.
+
 ## Portable settings
 
 Use **Settings → Backup** to export or restore a [configuration ZIP](docs/BACKUP.md) with optional AES-256 password protection. An unprotected ZIP can expose saved SMB credentials and private IPTV URLs. Applications, Android permissions and viewing history are excluded.
@@ -17,7 +25,7 @@ Use **Settings → Backup** to export or restore a [configuration ZIP](docs/BACK
 ## First use
 
 1. Open QuietTV from the TV app drawer. Grant the media categories you want to see. Access to the devices is read-only. QuietTV never formats, renames or deletes media.
-2. Select **Add to favorites**. OK toggles an app and Left/Right moves a favorite. The icons and names come from Android. These settings are local to the current Android user.
+2. Open **All apps**, hold OK on an app and select **Add to favorites**. In the favorite app editor, OK toggles an app and Left/Right changes its order. The icons and names come from Android. These settings are local to the current Android user.
 3. Pick a file with the D-pad and OK. Drive headings are labels. Choose the position and layout of each section under **Settings → Sections**. The top bar opens the app drawer, the TV notification panel when supported, and settings. The menu key is a shortcut to settings.
 4. Optionally select QuietTV as your Home app in Android settings. Availability depends on firmware. Installing the APK does not select a default or disable the previous launcher. You can switch back in the same system settings.
 

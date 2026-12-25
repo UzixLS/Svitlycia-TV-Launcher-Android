@@ -16,6 +16,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
+import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.player.PlayerScreen
@@ -37,6 +40,13 @@ fun QuietHome(
     var initial by remember { mutableStateOf<String?>(null) }
     var direct by remember { mutableStateOf(false) }
     val cursor = remember { HomeCursor() }
+    val hold = rememberHoldOk()
+    var actions by remember { mutableStateOf<ItemActions?>(null) }
+    var pending by remember { mutableStateOf<FavoriteRequest?>(null) }
+    var keep by remember { mutableStateOf<Pair<String, Set<String>>?>(null) }
+    var fromFavorite by remember { mutableStateOf(false) }
+    var preparing by remember { mutableStateOf(false) }
+    val browsing = player == null && menu == null && actions == null && !preparing
     var liveSelection by remember { mutableStateOf<Pair<String, String>?>(null) }
     fun toast(id: Int) = Toast.makeText(owner, context.getString(id), Toast.LENGTH_SHORT).show()
 
@@ -45,13 +55,16 @@ fun QuietHome(
         menu = dest
         direct = dest == Menu.FAVORITES
     }
-    val favorites = remember(p.favorites, model.apps) {
-        val installed = model.apps.associateBy { it.id }
-        p.favorites.mapNotNull(installed::get)
-    }
-    val drives = remember(model.volumes, p.hiddenVolumes, p.types) {
+    val snapshot = model.volumes
+    val originals = remember(snapshot, p.hiddenVolumes, p.types) {
         Catalog.visible(model.volumes, p.hiddenVolumes, p.types)
     }
+    val feeds = model.selectedChannels
+    val favorites = remember(p.favorites, p.favoriteLinks, model.apps, originals, feeds) {
+        Favorites.resolve(p, model.apps, originals, feeds)
+    }
+    val drives = remember(originals, p.hidden, keep) { Favorites.visible(originals, p, keep) }
+    val channels = remember(feeds, p.hidden) { Favorites.visibleChannels(feeds, p) }
     LaunchedEffect(model.volumes) {
         val ids = model.volumes.mapTo(hashSetOf()) { it.id }
         cursor.paths = cursor.paths.filterKeys { it in ids }
@@ -71,7 +84,6 @@ fun QuietHome(
         val density = LocalDensity.current.density
         val access = model.access
         val playing = model.playing
-        val channels = model.selectedChannels
         val sources = remember(model.apps) { model.apps.associateBy { it.id.substringBefore('/') } }
         val geometry = RowGeometry(density, p.fontScale, if (p.grid) columns else 1, light)
         val navigator = remember(favorites, playing, drives, geometry, access, p.sections, channels, sources) {
@@ -83,6 +95,85 @@ fun QuietHome(
         LaunchedEffect(liveSelection, navigator) {
             liveSelection?.let { navigator.selectLiveChannel(it.first, it.second) }
             liveSelection = null
+        }
+        fun queue(file: Item, shortcut: Boolean = false, restart: Boolean = false) {
+            fromFavorite = shortcut
+            model.player = file.queue().copy(fromBeginning = restart)
+        }
+        fun playShortcut(id: String, action: FavoriteAction = FavoriteAction.OPEN) {
+            pending = FavoriteRequest(id, action)
+        }
+        var jump by remember { mutableStateOf<FavoriteJumpRequest?>(null) }
+        LaunchedEffect(pending) {
+            val request = pending ?: return@LaunchedEffect
+            try {
+                // A suspended network lookup is cancellable with Back. Never create a player
+                // until the current link can be resolved again from the published tree.
+                if (model.prefs.favoriteLinks[request.id]?.source?.isNetworkSection() == true) {
+                    preparing = true
+                    if (!model.revealFavorite(request.id)) {
+                        toast(R.string.action_unavailable)
+                        return@LaunchedEffect
+                    }
+                }
+                if (pending !== request) return@LaunchedEffect
+                val prefs = model.prefs
+                val fresh = model.volumes !== snapshot || feeds !== model.selectedChannels || p !== prefs
+                val all = if (fresh) Catalog.visible(model.volumes, prefs.hiddenVolumes, prefs.types) else originals
+                val targets = if (fresh) Favorites.resolve(prefs, model.apps, all, model.selectedChannels) else favorites
+                val target = targets.firstOrNull { it.id == request.id && it.state == FavoriteState.READY }
+                val entry = target?.entry
+                val volume = target?.volume
+                when {
+                    target == null -> toast(R.string.action_unavailable)
+                    target.app != null -> if (!openApp(owner, target.app.id)) toast(R.string.unavailable)
+                    target.card != null -> if (!model.playCard(target.card)) toast(R.string.unavailable)
+                    entry == null || volume == null -> toast(R.string.action_unavailable)
+                    request.action == FavoriteAction.LOCATE || entry.kind == Kind.FOLDER -> {
+                        val folder = request.action != FavoriteAction.LOCATE
+                        // A hidden folder may be entered via its shortcut for this visit only.
+                        keep = if (folder && prefs.hidden.isNotEmpty())
+                            volume to (target.parents + entry.id).toSet() else null
+                        jump = FavoriteJumpRequest(volume, entry.id, target.parents, target.id, folder)
+                    }
+                    entry.kind == Kind.OTHER -> toast(R.string.other_detail)
+                    else -> {
+                        val visible = (if (!fresh && keep == null) drives else Favorites.visible(all, prefs))
+                            .firstOrNull { it.id == volume }
+                        val siblings = visible?.visibleSiblings(target.parents).orEmpty()
+                        // A hidden shortcut itself stays playable. Do not silently include
+                        // unrelated hidden media in an audio/photo/live queue.
+                        val playlist = siblings.takeIf { list -> list.any { it.id == entry.id } } ?: listOf(entry)
+                        queue(Item(volume, entry, target.parents, playlist), true, request.action == FavoriteAction.RESTART)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                toast(R.string.action_unavailable)
+            } finally {
+                if (pending === request) {
+                    preparing = false
+                    pending = null
+                }
+            }
+        }
+        LaunchedEffect(jump, navigator) {
+            val next = jump ?: return@LaunchedEffect
+            val opened = if (next.folder) navigator.jumpToFolder(next.volume, next.parents + next.entry, next.id)
+                else navigator.jumpToEntry(next.volume, next.parents, next.entry, next.id)
+            if (!opened) {
+                keep = null
+                toast(R.string.action_locate_failed)
+            }
+            jump = null
+        }
+        LaunchedEffect(keep, jump, navigator) {
+            val shown = keep ?: return@LaunchedEffect
+            if (jump != null) return@LaunchedEffect
+            snapshotFlow { navigator.structure.row(navigator.current.value)?.sectionId }
+                .first { it != shown.first }
+            keep = null
         }
         fun activate(key: String) {
             if (navigator.expandSection(key)) return
@@ -96,7 +187,9 @@ fun QuietHome(
                 key == "prev" -> model.playing?.previous?.invoke()
                 key == "play" -> model.playing?.toggle?.invoke()
                 key == "next" -> model.playing?.next?.invoke()
-                key.startsWith("app:") -> if (!openApp(owner, key.removePrefix("app:"))) toast(R.string.unavailable)
+                navigator.structure.favorite(key) != null -> {
+                    navigator.structure.favorite(key)?.let { playShortcut(it.id) }
+                }
                 key.startsWith("program:") -> {
                     // Re-resolve against the latest provider result when a refresh raced the click.
                     val tile = navigator.structure.program(key)
@@ -119,34 +212,60 @@ fun QuietHome(
                         file.status != null -> model.expandNetwork(file.entry, true)
                         file.isFolder -> navigator.expand(file)
                         file.entry.kind == Kind.OTHER -> toast(R.string.other_detail)
-                        else -> model.player = file.queue()
+                        else -> queue(file)
                     }
                 }
             }
         }
 
         fun back() {
+            hold.cancel()
+            if (pending != null) {
+                pending = null
+                preparing = false
+                return
+            }
             val panel = menu
             if (panel != null) {
                 initial = panel.name
                 menu = if (direct && panel == Menu.FAVORITES) null else panel.parent
             } else navigator.back { if (!isHome) exit() }
         }
-        BackHandler(enabled = player == null) { back() }
+        BackHandler(enabled = player == null && actions == null) { back() }
 
         LaunchedEffect(model.homeRequest) {
             if (model.homeRequest != 0) {
+                hold.cancel()
                 menu = null
+                actions = null
+                pending = null
+                preparing = false
+                jump = null
+                keep = null
                 navigator.top()
             }
         }
-        LaunchedEffect(menu, player) {
-            if (menu == null && player == null) menuFocus.requestFocus()
+        LaunchedEffect(browsing) { if (browsing) menuFocus.requestFocus() }
+        val onConfirm by rememberUpdatedState<(String, Boolean) -> Unit> { key, held ->
+            if (browsing && navigator.current.value == key) {
+                if (held) actions = navigator.structure.actions(key, model.prefs, drives, channels)
+                else activate(key)
+            }
         }
 
         fun remote(event: Key): Boolean {
-            if (menu != null || player != null) return false
+            if (!browsing) return false
             val code = event.keyCode
+            val horizontal = code == Key.KEYCODE_DPAD_LEFT || code == Key.KEYCODE_DPAD_RIGHT
+            val vertical = code == Key.KEYCODE_DPAD_UP || code == Key.KEYCODE_DPAD_DOWN
+            val direction = if (code == Key.KEYCODE_DPAD_LEFT || code == Key.KEYCODE_DPAD_UP) -1 else 1
+            val dx = if (horizontal) direction else 0
+            val dy = if (vertical) direction else 0
+            if (event.action == Key.ACTION_UP || event.isCanceled) {
+                if (horizontal || vertical) navigator.releaseArrow(dx, dy)
+                return p.shortcuts[code] != null && supportedShortcut(code) && event.hasNoModifiers()
+            }
+            if (!horizontal && !vertical && !Key.isModifierKey(code)) navigator.stopRepeating()
             val shortcut = p.shortcuts[code]
             if (shortcut != null && supportedShortcut(code) && event.hasNoModifiers()) {
                 if (event.action == Key.ACTION_DOWN && event.repeatCount == 0 && !event.isCanceled) {
@@ -157,25 +276,20 @@ fun QuietHome(
             if (event.action != Key.ACTION_DOWN) return false
             val current = navigator.current.value
             when (code) {
-                Key.KEYCODE_DPAD_CENTER, Key.KEYCODE_ENTER, Key.KEYCODE_NUMPAD_ENTER -> {
-                    if (event.repeatCount == 0) activate(current)
+                Key.KEYCODE_DPAD_CENTER, Key.KEYCODE_ENTER, Key.KEYCODE_NUMPAD_ENTER, Key.KEYCODE_BUTTON_A -> {
+                    if (event.repeatCount != 0 || event.isCanceled) return true
+                    val file = navigator.structure.file(current)
+                    val supports = navigator.structure.favorite(current) != null ||
+                        navigator.structure.program(current) != null || file != null && !file.close && file.status == null
+                    if (supports) hold.begin(event, { onConfirm(current, false) }, { onConfirm(current, true) })
+                    else activate(current)
                 }
-                Key.KEYCODE_DPAD_RIGHT, Key.KEYCODE_DPAD_LEFT -> {
-                    val dx = if (code == Key.KEYCODE_DPAD_RIGHT) 1 else -1
-                    navigator.horizontal(dx, event.repeatCount)
+                Key.KEYCODE_DPAD_RIGHT, Key.KEYCODE_DPAD_LEFT, Key.KEYCODE_DPAD_DOWN, Key.KEYCODE_DPAD_UP -> {
+                    navigator.arrow(dx, dy, event.repeatCount, event.eventTime, event.downTime)
                 }
-                Key.KEYCODE_DPAD_DOWN, Key.KEYCODE_DPAD_UP, Key.KEYCODE_PAGE_UP, Key.KEYCODE_PAGE_DOWN,
-                Key.KEYCODE_CHANNEL_UP, Key.KEYCODE_CHANNEL_DOWN -> {
-                    val sign = if (code == Key.KEYCODE_DPAD_UP || code == Key.KEYCODE_CHANNEL_UP ||
-                        code == Key.KEYCODE_PAGE_UP) -1 else 1
-                    val page = code != Key.KEYCODE_DPAD_UP && code != Key.KEYCODE_DPAD_DOWN
-                    val jump = when {
-                        !page && navigator.structure.row(current)?.strip != null -> 1
-                        page || event.repeatCount >= 30 -> navigator.pageSize
-                        event.repeatCount >= 12 -> 3
-                        else -> 1
-                    }
-                    navigator.move(0, sign * jump)
+                Key.KEYCODE_PAGE_UP, Key.KEYCODE_PAGE_DOWN, Key.KEYCODE_CHANNEL_UP, Key.KEYCODE_CHANNEL_DOWN -> {
+                    val sign = if (code == Key.KEYCODE_CHANNEL_UP || code == Key.KEYCODE_PAGE_UP) -1 else 1
+                    navigator.move(0, sign * navigator.pageSize)
                 }
                 Key.KEYCODE_MENU -> if (event.repeatCount == 0) show(Menu.SETTINGS)
                 else -> return false
@@ -185,31 +299,72 @@ fun QuietHome(
 
         val latestPick by rememberUpdatedState<(String) -> Unit>(::activate)
         val pick = remember { { key: String -> latestPick(key) } }
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().onPreviewKeyEvent { hold.intercept(it.nativeKeyEvent) }) {
             WallpaperLayer(p, wallpaper)
             Column(
                 Modifier.fillMaxSize().padding(horizontal = 96.dp)
                     .focusRequester(menuFocus)
+                    .onFocusChanged { if (!it.hasFocus) navigator.stopRepeating() }
                     .onPreviewKeyEvent { remote(it.nativeKeyEvent) }
-                    .focusable(enabled = menu == null && player == null),
+                    .focusable(enabled = browsing),
             ) {
                 val selected = navigator.current
                 Header(highlight(SectionRow.Header, selected), pick)
                 CatalogViewport(navigator, access, pick, Modifier.fillMaxWidth().weight(1f),
-                    model.thumbnails, menu == null && player == null)
+                    model.thumbnails, browsing)
             }
-            menu?.let { panel ->
+            if (preparing) LoadingFavorite { pending = null; preparing = false }
+            if (actions == null) menu?.let { panel ->
                 MenuPanel(model, panel, wallpaper, initial, { target, focus ->
                     menu = target
                     initial = focus
-                }, onPermission)
+                }, onPermission) { event, option ->
+                    val app = option.app ?: return@MenuPanel
+                    hold.begin(event, tap = {
+                        if (menu == panel && actions == null && model.apps.any { it.id == app.id }) {
+                            if (panel == Menu.FAVORITES) model.update(model.prefs.toggleFavorite(app.id))
+                            else if (!openApp(owner, app.id)) toast(R.string.unavailable)
+                        }
+                    }, hold = {
+                        if (menu == panel && actions == null && model.apps.any { it.id == app.id }) {
+                            initial = app.id
+                            actions = ItemActions(Favorites.app(app),
+                                inFavorites = panel == Menu.FAVORITES && app.id in model.prefs.favorites)
+                        }
+                    })
+                }
+            }
+            actions?.let { target ->
+                ActionPanel(model, target, favorites, allowHide = menu != Menu.FAVORITES,
+                    dismiss = { actions = null },
+                    action = { operation ->
+                        actions = null
+                        if (target.inFavorites) playShortcut(target.id, operation)
+                        else if (operation == FavoriteAction.RESTART) {
+                            val key = navigator.current.value
+                            val current = navigator.structure.actions(key, model.prefs, drives, channels)
+                            val file = navigator.structure.file(key)
+                            if (current?.id == target.id && file != null) queue(file, restart = true)
+                            else toast(R.string.action_unavailable)
+                        }
+                    },
+                    hidden = {
+                        if (target.isApp && menu == Menu.APPS) {
+                            val list = Favorites.visibleApps(model.apps, p)
+                            val index = list.indexOfFirst { it.id == target.id }
+                            initial = (list.getOrNull(index + 1) ?: list.getOrNull(index - 1))?.id
+                        }
+                        actions = null
+                    },
+                )
             }
         }
     }
 
     if (player != null) {
         PlayerScreen(player.items, player.startIndex, testingMuted,
-            onLiveChannel = { liveSelection = player.volume to it }) { model.player = null }
+            fromBeginning = player.fromBeginning,
+            onLiveChannel = { if (!fromFavorite) liveSelection = player.volume to it }) { model.player = null }
     }
 }
 

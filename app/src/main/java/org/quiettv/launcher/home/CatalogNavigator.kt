@@ -3,10 +3,12 @@ package org.quiettv.launcher.home
 import androidx.compose.runtime.*
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.VolumeStatus
+import org.quiettv.launcher.prefs.FAVORITES_SECTION
 import kotlin.math.roundToInt
 
 /** Position belongs only to the current launcher session. */
 internal class HomeCursor {
+    val repeat = SmoothRepeat()
     var selected by mutableStateOf("")
     var column = 0
     var paths = emptyMap<String, List<String>>()
@@ -18,7 +20,14 @@ internal class HomeCursor {
     var followStart = false
     var selectedVolume: String? = null
     var afterRemoval: List<String> = emptyList()
+    var favorite: FavoritePosition? = null
+    var returnTo: FavoriteJump? = null
 }
+
+internal data class FavoritePosition(val id: String, val index: Int)
+internal data class FavoriteJump(
+    val origin: FavoritePosition, val expanded: Boolean, val section: String, val depth: Int,
+)
 
 /** Keep the publisher key across refreshes and the former index if the program went away. */
 internal data class ProgramPosition(val key: String, val index: Int)
@@ -61,7 +70,7 @@ internal class CatalogNavigator(
     private val folderChanged: (Entry, Boolean) -> Unit = { _, _ -> },
     private val build: (Map<String, List<String>>, String?) -> Sections,
 ) {
-    private var layout = CatalogLayout(build(cursor.paths, cursor.fullSection), geometry)
+    private var layout = CatalogLayout(initialSections(), geometry)
     private var viewport = (930 * geometry.density).roundToInt()
     var frame by mutableStateOf(initialFrame())
         private set
@@ -71,6 +80,41 @@ internal class CatalogNavigator(
         val row = structure.row(current.value)
         val height = if (row is SectionRow.Content) geometry.heightFor(row) else geometry.height
         return (viewport / height - 1).coerceAtLeast(2)
+    }
+
+    private fun initialSections(): Sections {
+        var sections = build(cursor.paths, cursor.fullSection)
+        if (cursor.paths.isNotEmpty()) {
+            // Hiding the last visible child also removes its ancestors. Shares
+            // may similarly publish a new root snapshot after reconnection.
+            val paths = cursor.paths.mapValues { (id, path) ->
+                path.takeWhile { sections.file(Item.keyOf(id, it))?.expanded == true }
+            }.filterValues { it.isNotEmpty() }
+            if (paths != cursor.paths) {
+                val next = resolveSelection(sections)
+                val id = sections.row(next)?.sectionId
+                cursor.paths = paths
+                sections = build(paths, cursor.fullSection)
+                if (id != null && cursor.fullSection == null && next !in sections.nav &&
+                    sections.revealTarget(moreKey(id)) != null) {
+                    cursor.fullSection = id
+                    sections = build(paths, id)
+                }
+            }
+        }
+        if (cursor.fullSection == FAVORITES_SECTION &&
+            sections.favorites.size <= (sections.settings.limits[FAVORITES_SECTION] ?: Int.MAX_VALUE)) {
+            cursor.fullSection = null
+        }
+        val favorite = cursor.favorite ?: return sections
+        val key = sections.favoriteAt(favorite.id, favorite.index)
+        // A reordering operation can move the selected card beyond the preview.
+        // Expand before building the first frame so it never blinks at the top.
+        if (key !in sections.nav && sections.revealTarget(moreKey(FAVORITES_SECTION)) != null) {
+            cursor.fullSection = FAVORITES_SECTION
+            return build(cursor.paths, FAVORITES_SECTION)
+        }
+        return sections
     }
 
     private fun initialFrame(): CatalogFrame {
@@ -93,6 +137,7 @@ internal class CatalogNavigator(
         val active = cursor.selected
         if (cursor.followStart && cursor.paths.isEmpty()) return sections.start
         if (active in sections.nav) return active
+        cursor.favorite?.let { return sections.favoriteAt(it.id, it.index) }
         cursor.afterRemoval.firstOrNull { it in sections.nav }?.let { return it }
         val pending = cursor.pending ?: cursor.selectedVolume?.let { PendingFocus(it, null) } ?: return sections.start
         rememberedProgram(sections, pending.volume)?.let { return it }
@@ -121,14 +166,17 @@ internal class CatalogNavigator(
             // A media overlay leaves selection unchanged. Only a genuine move to a
             // different section folds the old window and releases its nested folders.
             rebuild(cursor.paths - previous, null)
-            cursor.stripSelection.remove(previous)
-            cursor.channelSelection.remove(previous)
-            offset(previous, 0)
+            forgetSelection(previous)
         }
         val sections = layout.sections
         val cell = sections.nav.locate(key) ?: return
         val row = sections.rows[cell.row]
-        cursor.followStart = key == sections.start && cursor.paths.isEmpty() && row !is SectionRow.Cards
+        if (cursor.returnTo?.section != destination) cursor.returnTo = null
+        cursor.favorite = if (row is SectionRow.Favorites) row.items.getOrNull(cell.col)?.let {
+            FavoritePosition(it.id, row.offset + cell.col)
+        } else null
+        cursor.followStart = key == sections.start && cursor.paths.isEmpty() && row !is SectionRow.Cards &&
+            cursor.favorite == null && cursor.returnTo == null
         cursor.selectedVolume = when (row) {
             is SectionRow.Message -> row.id.takeIf { it.isNotEmpty() }
             is SectionRow.Files -> row.id
@@ -138,20 +186,12 @@ internal class CatalogNavigator(
             }
             else -> null
         }
-        // A confirmed empty network folder disappears on close. Select its next sibling,
-        // or the preceding one at the end, before falling back to the enclosing directory.
+        // Hiding a file, or closing a confirmed empty network folder, can remove
+        // the cursor's key. Resolve neighbours in the full directory, not the
+        // truncated preview. The index is captured during flattening in Catalog.
         val item = (row as? SectionRow.Files)?.items?.getOrNull(cell.col)
-        cursor.afterRemoval = if (item != null && item.isFolder && !item.expanded && !item.close &&
-            item.entry.status == VolumeStatus.EMPTY && item.volume.isNetworkSection()) {
-            val at = item.siblings.indexOfFirst { it.id == item.entry.id }
-            val parent = item.parents.lastOrNull()
-            listOfNotNull(
-                item.siblings.getOrNull(at + 1)?.let { Item.keyOf(item.volume, it.id) },
-                item.siblings.getOrNull(at - 1)?.let { Item.keyOf(item.volume, it.id) },
-                parent?.let { Item.statusKey(item.volume, it) },
-                parent?.let { Item.keyOf(item.volume, it) },
-            )
-        } else emptyList()
+        cursor.afterRemoval = if (item != null && !item.close && item.status == null)
+            sections.neighbours(item) else emptyList()
         cursor.pending = when {
             row is SectionRow.Message && row.id.isNotEmpty() -> PendingFocus(row.id, null)
             item?.status != null -> PendingFocus(item.volume, item.entry.id)
@@ -164,8 +204,27 @@ internal class CatalogNavigator(
         cursor.selected = key
     }
 
-    private fun rebuild(paths: Map<String, List<String>>, full: String? = cursor.fullSection) {
+    private fun Sections.neighbours(item: Item): List<String> = buildList {
+        var node = item
+        while (node.siblingIndex >= 0) {
+            val at = node.siblingIndex
+            node.siblings.getOrNull(at + 1)?.let { add(Item.keyOf(item.volume, it.id)) }
+            node.siblings.getOrNull(at - 1)?.let { add(Item.keyOf(item.volume, it.id)) }
+            val parent = node.parents.lastOrNull() ?: break
+            val key = Item.keyOf(item.volume, parent)
+            add(Item.statusKey(item.volume, parent))
+            add(key)
+            if (node.siblings.size > 1) break
+            node = file(key) ?: break
+        }
+    }
+
+    private fun rebuild(
+        paths: Map<String, List<String>>, full: String? = cursor.fullSection,
+        prepared: CatalogLayout? = null,
+    ) {
         if (cursor.paths == paths && cursor.fullSection == full) return
+        cursor.fullSection?.takeIf { it != full }?.let(::forgetSelection)
         for ((volume, old) in cursor.paths) if (volume.isNetworkSection()) {
             val keep = paths[volume].orEmpty()
             for (id in old.asReversed()) {
@@ -176,7 +235,7 @@ internal class CatalogNavigator(
         }
         cursor.paths = paths
         cursor.fullSection = full
-        layout = CatalogLayout(build(paths, full), geometry)
+        layout = prepared ?: CatalogLayout(build(paths, full), geometry)
     }
 
     private fun present(origin: Int, anchor: String? = null, animate: Boolean = true) {
@@ -192,6 +251,7 @@ internal class CatalogNavigator(
     }
 
     fun top() {
+        cursor.returnTo = null
         rebuild(emptyMap(), null)
         cursor.offsets = emptyMap()
         cursor.stripSelection.clear()
@@ -202,6 +262,13 @@ internal class CatalogNavigator(
 
     fun back(exit: () -> Unit) {
         val target = structure.back(current.value)
+        val jump = cursor.returnTo
+        if (jump != null && (target !is BackTarget.Collapse || target.folder.depth < jump.depth)) {
+            cursor.returnTo = null
+            val next = structure.favoriteAt(jump.origin.id, jump.origin.index)
+            focusFavoriteKey(next, jump.expanded, cursor.paths - jump.section)
+            return
+        }
         val full = cursor.fullSection
         if (target is BackTarget.Collapse) {
             expand(target.folder)
@@ -244,6 +311,82 @@ internal class CatalogNavigator(
         set(target)
         reveal(target, anchor = key)
         return true
+    }
+
+    fun focusFavorite(id: String): Boolean {
+        if (structure.favorites.none { it.id == id }) return false
+        val previous = structure.row(current.value)?.sectionId
+        val paths = if (previous != null && previous in structure.settings.limits) cursor.paths - previous
+            else cursor.paths
+        return focusFavoriteKey(favoriteKey(id), cursor.fullSection == FAVORITES_SECTION, paths)
+    }
+
+    private fun focusFavoriteKey(key: String, expanded: Boolean, paths: Map<String, List<String>>): Boolean {
+        val favorites = layout.sections
+        val limit = favorites.settings.limits[FAVORITES_SECTION]
+        val beyond = limit != null && favorites.favorites.size > limit &&
+            (expanded || favorites.favorites.indexOfFirst { favoriteKey(it.id) == key } >= limit)
+        rebuild(paths, FAVORITES_SECTION.takeIf { beyond })
+        if (key !in layout.sections.nav) return false
+        set(key)
+        reveal(key)
+        return true
+    }
+
+    /** A folder shortcut goes inside. "Show in folder" selects the original itself. */
+    fun jumpToFolder(volume: String, path: List<String>, favoriteId: String): Boolean {
+        val entry = path.lastOrNull() ?: return false
+        return jump(volume, path, entry, favoriteId, open = true)
+    }
+
+    fun jumpToEntry(volume: String, parents: List<String>, entry: String, favoriteId: String): Boolean =
+        jump(volume, parents, entry, favoriteId, open = false)
+
+    private fun jump(
+        volume: String, path: List<String>, entry: String, favoriteId: String, open: Boolean,
+    ): Boolean {
+        val index = structure.favorites.indexOfFirst { it.id == favoriteId }
+        if (index < 0) return false
+        val channel = volume.startsWith("channel:")
+        if (channel && (open || path.isNotEmpty())) return false
+        val paths = if (path.isEmpty()) cursor.paths - volume else cursor.paths + (volume to path)
+        val full = volume.takeIf { it in structure.settings.limits }
+        // Validate in a candidate layout before changing any visible state. A
+        // disconnected source or stale link must leave the favorite selected.
+        val candidate = if (paths == cursor.paths && full == cursor.fullSection) layout
+            else CatalogLayout(build(paths, full), geometry)
+        val key = if (channel) Program.keyOf(volume, entry) else Item.keyOf(volume, entry)
+        val original = candidate.sections.file(key)
+        if (channel) {
+            if (candidate.sections.program(key) == null) return false
+        } else {
+            if (original == null || original.parents != (if (open) path.dropLast(1) else path)) return false
+            if (open && (!original.isFolder || !original.expanded)) return false
+        }
+        val destination = if (open && original != null) {
+            val first = original.entry.children.firstOrNull()?.let { Item.keyOf(volume, it.id) }
+            val status = Item.statusKey(volume, entry)
+            if (status in candidate.sections.nav) status else
+                geometry.childTarget(candidate, key, original.firstChildFileKey(), first ?: key, viewport)
+        } else key
+        if (destination !in candidate.sections.nav) return false
+        cursor.returnTo = FavoriteJump(FavoritePosition(favoriteId, index),
+            cursor.fullSection == FAVORITES_SECTION, volume, path.size)
+        rebuild(paths, full, candidate)
+        offset(FAVORITES_SECTION, 0)
+        set(destination)
+        reveal(destination)
+        // The resolver already refreshed the selected share path. Do not fetch it twice.
+        if (open && original != null && volume.isNetworkSection() && original.entry.status == VolumeStatus.SCANNING) {
+            folderChanged(original.entry, true)
+        }
+        return true
+    }
+
+    private fun forgetSelection(id: String) {
+        cursor.stripSelection.remove(id)
+        cursor.channelSelection.remove(id)
+        offset(id, 0)
     }
 
     private fun offset(id: String, column: Int) {
@@ -295,22 +438,35 @@ internal class CatalogNavigator(
         }
     }
 
-    fun horizontal(direction: Int, repeats: Int) {
-        val row = structure.row(current.value) ?: return
-        val step = when {
-            row.strip == null -> 1
-            repeats >= 30 -> row.columns * 3
-            repeats >= 12 -> row.columns
-            else -> 1
-        }
-        move(direction * step, 0)
+    fun stopRepeating() = cursor.repeat.stop()
+
+    fun releaseArrow(dx: Int, dy: Int) = cursor.repeat.release(dx, dy)
+
+    fun arrow(dx: Int, dy: Int, repeatCount: Int, eventTime: Long, downTime: Long) {
+        val steps = cursor.repeat.steps(dx, dy, repeatCount, eventTime, downTime)
+        if (steps > 0) move(dx, dy, steps)
     }
 
-    fun move(dx: Int, dy: Int) {
+    fun move(dx: Int, dy: Int) = move(dx, dy, 1)
+
+    private fun move(dx: Int, dy: Int, steps: Int) {
         val key = current.value
         val from = structure.row(key)
         val wrap = dx != 0 && from is SectionRow.Content && from.columns > 1 && from.strip == null
-        val target = structure.nav.move(key, dx, dy, wrap, cursor.column)
+        // Advance over navigation cells, never over raw row numbers (headings
+        // have no cells). Commit only once. Stop at an edge before crossing,
+        // then land on the adjacent section or wrapped row in the next event.
+        var target = key
+        for (i in 0 until steps) {
+            val next = structure.nav.move(target, dx, dy, wrap, cursor.column)
+            if (next == target) break
+            val row = structure.row(next) ?: break
+            if (row.sectionId != from?.sectionId || dx != 0 && row !== from || from?.sectionId == null) {
+                if (i == 0) target = next
+                break
+            }
+            target = next
+        }
         val to = structure.row(target) ?: return
         if (target == key || wrap && to !is SectionRow.Content) return
         val enteringChannel = to is SectionRow.Cards && (from !is SectionRow.Cards || from.id != to.id)
@@ -331,15 +487,6 @@ internal class CatalogNavigator(
         // A disabled or revoked channel must leave no active or restorable program.
         cursor.channelSelection.keys.removeAll { structure.programKey(it, 0) == null }
         cursor.stripSelection.keys.removeAll { it !in structure.strips }
-        // A reconnected share has a new root snapshot. A previously open path must
-        // not expose a perpetual loading cell when that request no longer exists.
-        if (cursor.paths.keys.any { it.isNetworkSection() }) {
-            cursor.paths = cursor.paths.mapValues { (id, path) ->
-                if (!id.isNetworkSection()) path else path.takeWhile {
-                    structure.file(Item.keyOf(id, it))?.expanded == true
-                }
-            }.filterValues { it.isNotEmpty() }
-        }
         val key = current.value
         set(key, resetColumn = key != cursor.selected)
         reveal(key, restoring = true)

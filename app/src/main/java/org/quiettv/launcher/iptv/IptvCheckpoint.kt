@@ -52,6 +52,7 @@ internal class IptvCheckpoint(
         ) invalidIptv()
         val candidate = snapshot.copy(
             hidden = emptySet(),
+            verified = false,
             lastSuccessMs = maxOf(wallTime(), snapshot.lastSuccessMs + 1L),
         )
         val file = file(snapshot.id)

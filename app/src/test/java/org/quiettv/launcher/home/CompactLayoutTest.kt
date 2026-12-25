@@ -99,8 +99,8 @@ class CompactLayoutTest {
             }
             nav.refresh()
             nav.resize(620)
-            nav.horizontal(1, 34)
-            nav.horizontal(1, 34)
+            nav.arrow(1, 0, 0, 0L, 0L)
+            repeat(33) { nav.arrow(1, 0, it + 1, 500L + it * 50L, 0L) }
             nav.frame.fraction = 1f
             assertEquals(nav.structure.programKey(feed, 36), nav.current.value)
             val (tiles, posters) = nav.frame.visibleThumbnails(nav.current.value)
