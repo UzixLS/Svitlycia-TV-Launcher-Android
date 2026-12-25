@@ -1,6 +1,7 @@
 package org.quiettv.launcher.home
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.VolumeStatus
 import org.quiettv.launcher.prefs.FAVORITES_SECTION
@@ -8,6 +9,9 @@ import kotlin.math.roundToInt
 
 /** Position belongs only to the current launcher session. */
 internal class HomeCursor {
+    // A drive snapshot replaces the navigator but not this session. Keep just
+    // the most recently shown frame, never the navigator or its data callbacks.
+    var lastFrame: CatalogFrame? = null
     val repeat = SmoothRepeat()
     var selected by mutableStateOf("")
     var column = 0
@@ -71,7 +75,8 @@ internal class CatalogNavigator(
     private val build: (Map<String, List<String>>, String?) -> Sections,
 ) {
     private var layout = CatalogLayout(initialSections(), geometry)
-    private var viewport = (930 * geometry.density).roundToInt()
+    private var viewport = cursor.lastFrame?.takeIf { it.layout.geometry == geometry }?.viewport
+        ?: (930 * geometry.density).roundToInt()
     var frame by mutableStateOf(initialFrame())
         private set
     val structure get() = frame.layout.sections
@@ -130,7 +135,33 @@ internal class CatalogNavigator(
                 if (offset > 0) put(id, offset)
             }
         }
-        return CatalogFrame(layout, origin, viewport, offsets = cursor.offsets)
+        // A server can deliver children while the initial opening is still moving.
+        // Transfer its current on-screen geometry in this same composition. Waiting
+        // for the next resize/effect would draw a fully settled window for one frame.
+        return Snapshot.withoutReadObservation {
+            val previous = cursor.lastFrame?.takeIf { it.layout.geometry == geometry }
+            val anchor = previous?.let { continuation(it, sections) }
+            CatalogFrame(layout, origin, viewport, previous.takeIf { anchor != null },
+                anchor, cursor.offsets, selected = key, fromSelected = cursor.selected).also { cursor.lastFrame = it }
+        }
+    }
+
+    private fun continuation(previous: CatalogFrame, sections: Sections): String? {
+        // Match the deepest expanded folder shared by both snapshots. Preserve
+        // a running close even after the selection has left its former child.
+        val before = previous.layout.sections
+        for ((volume, path) in cursor.paths) {
+            for (id in path.asReversed()) {
+                val key = Item.keyOf(volume, id)
+                val old = before.file(key) ?: continue
+                val new = sections.file(key) ?: continue
+                if (old.expanded && new.expanded &&
+                    (old.entry.status != new.entry.status ||
+                     old.entry.children !== new.entry.children)
+                ) return key
+            }
+        }
+        return previous.anchor?.takeIf { previous.fraction < 1f && it in sections.nav }
     }
 
     private fun resolveSelection(sections: Sections): String {
@@ -157,7 +188,10 @@ internal class CatalogNavigator(
         return old.key.takeIf { sections.row(it)?.sectionId == id } ?: sections.programKey(id, old.index)
     }
 
+    private var beforeMove: String? = null
+
     private fun set(key: String, resetColumn: Boolean = true) {
+        beforeMove = cursor.selected
         val destination = layout.sections.row(key)?.sectionId
         val previous = cursor.fullSection ?: layout.sections.row(cursor.selected)?.sectionId
         if (previous != null && previous != destination &&
@@ -241,7 +275,9 @@ internal class CatalogNavigator(
     private fun present(origin: Int, anchor: String? = null, animate: Boolean = true) {
         if (layout == frame.layout && origin == frame.origin && viewport == frame.viewport &&
             cursor.offsets == frame.offsets) return
-        frame = CatalogFrame(layout, origin, viewport, frame.takeIf { animate }, anchor, cursor.offsets)
+        frame = CatalogFrame(layout, origin, viewport, frame.takeIf { animate }, anchor,
+            cursor.offsets, selected = cursor.selected, fromSelected = beforeMove)
+        cursor.lastFrame = frame
     }
 
     fun resize(height: Int) {

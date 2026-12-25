@@ -223,19 +223,112 @@ class CatalogFrameTest {
         }
     }
 
-    @Test fun outgoingCaptionsRetireBeforeReplacementsBecomeReadable() {
+    @Test fun exchangingSiblingsUsesMovingClipsWithNoBlendedText() {
         for (g in modes) {
             val nav = navigator(g, listOf(large("A"), large("B")), "B", listOf("A"))
             nav.press()
-            val old = nav.frame.files.first { it.leaving }
+            val old = nav.frame.files.first { it.leaving && it.cell.file?.parents == listOf("A") }
             val fresh = nav.frame.files.first { it.cell.key == key("B/0") }
-            for (ms in 0..nav.frame.duration) {
+            assertTrue(fresh.clip(0f).empty)
+            assertTrue(old.clip(1f).empty)
+            assertEquals(CellClip.FULL, old.clip(0f))
+            assertEquals(CellClip.FULL, fresh.clip(1f))
+            for (ms in 1 until nav.frame.duration) {
                 val t = ms.toFloat() / nav.frame.duration
-                assertTrue(old.alpha(t) in 0f..1f && fresh.alpha(t) in 0f..1f)
-                assertTrue(minOf(old.alpha(t), fresh.alpha(t)) <= .16f)
+                assertEquals(1f, old.alpha(t), 0f)
+                assertEquals(1f, fresh.alpha(t), 0f)
+                val before = (ms - 1f) / nav.frame.duration
+                assertTrue(old.clip(t).area <= old.clip(before).area + .0001f)
+                assertTrue(fresh.clip(t).area >= fresh.clip(before).area - .0001f)
             }
-            assertEquals(0f, old.alpha(.25f), 0f)
-            assertEquals(1f, fresh.alpha(1f), 0f)
+            assertEquals(key("B"), nav.frame.highlighted(nav.current.value, 0f))
+            assertEquals(nav.current.value, nav.frame.highlighted(nav.current.value, 1f))
         }
+    }
+
+    @Test fun listUnfoldsFromParentAndEveryEdgeTouchesItsNeighbourThroughReversal() {
+        val g = modes.first()
+        val nav = navigator(g, listOf(folder("A"), folder("B"), folder("C")), "A")
+        nav.press()
+        fun checkSeams(frame: CatalogFrame) {
+            val inOrder = listOf(key("A"), "close:disk:A", key("A/0"), key("B"))
+                .mapNotNull { k -> frame.files.singleOrNull { it.cell.key == k } }
+            for (i in 0..40) {
+                val t = i / 40f
+                val drawn = inOrder.filterNot { it.clip(t).empty }
+                assertTrue(drawn.count { it.clip(t).area < 1f } <= 1)
+                for ((above, below) in drawn.zipWithNext()) {
+                    val bottom = above.y(t) + above.clip(t).bottom * above.cell.height
+                    val top = below.y(t) + below.clip(t).top * below.cell.height
+                    assertEquals("Frame $i after ${above.cell.key}", bottom, top, .001f)
+                }
+            }
+        }
+        checkSeams(nav.frame)
+        val opening = nav.frame
+        opening.fraction = .38f
+        nav.goBack()
+        checkSeams(nav.frame)
+        for (incoming in nav.frame.files) {
+            val prior = opening.files.single { it.cell.key == incoming.cell.key }
+            assertEquals(prior.y(.38f), incoming.y(0f), .001f)
+            assertEquals(prior.clip(.38f), incoming.clip(0f))
+        }
+    }
+
+    @Test fun gridWrapShowsBothEdgesOfTheSameTileAndReversesFromTheRenderedSlice() {
+        val g = RowGeometry(1f, 1f, 3, false)
+        val nav = navigator(g, listOf(folder("A"), folder("B"), folder("C")), "A")
+        nav.press()
+        val frame = nav.frame
+        val moving = frame.files.single { it.cell.key == key("C") }
+        val incoming = frame.files.single { it.cell.key == key("A/0") }
+        assertEquals(2f, moving.x(0f), 0f)
+        assertEquals(1f, moving.x(1f), 0f)
+        assertFalse(incoming.contains(incoming.x(0f) + .5f, incoming.y(0f) + 1, 0f))
+        val t = .2f
+        assertEquals(-1, moving.continuation(moving.x(t)))
+        assertTrue(moving.contains(2.85f, moving.y(t) + 1f, t))
+        assertTrue(moving.contains(.15f, moving.y(t) + moving.cell.height + 1f, t))
+        frame.fraction = t
+        nav.goBack()
+        val reverse = nav.frame.files.single { it.cell.key == key("C") }
+        assertEquals(moving.x(t), reverse.x(0f), .001f)
+        assertEquals(moving.y(t), reverse.y(0f), .001f)
+        assertEquals((moving.x(t) + 2f) / 2f, reverse.x(.5f), .001f)
+        assertEquals(2f, reverse.x(1f), .001f)
+    }
+
+    @Test fun largeFolderPushesTheNextRootJustPastTheLastMaterialisedChild() {
+        val nav = navigator(modes.first(), listOf(large("A"), folder("B")), "A")
+        nav.press()
+        val frame = nav.frame
+        val children = frame.files.filter { it.cell.file?.depth == 1 }
+        val sibling = frame.files.single { it.cell.key == key("B") }
+        for (i in 0..20) {
+            val t = i / 20f
+            val last = children.filterNot { it.clip(t).empty }.maxByOrNull { it.y(t) }
+            val edge = if (last == null) {
+                val parent = frame.files.single { it.cell.key == key("A") }
+                parent.y(t) + parent.cell.height
+            } else last.y(t) + last.clip(t).bottom * last.cell.height
+            assertEquals(edge, sibling.y(t), .001f)
+        }
+    }
+
+    @Test fun activeSelectionCanChangeWithoutReplacingTheFrame() {
+        val nav = navigator(modes.first(), listOf(folder("A"), folder("B")), "A")
+        nav.press()
+        val frame = nav.frame
+        assertEquals(key("A"), frame.highlighted(nav.current.value, .1f))
+        assertEquals(key("B"), frame.highlighted(key("B"), .1f))
+        assertEquals(key("A/0"), frame.highlighted(nav.current.value, .98f))
+        val close = frame.files.single { it.cell.file?.close == true }
+        val file = frame.files.single { it.cell.key == key("A/0") }
+        assertTrue(close.contains(.5f, close.y(.25f) + 1f, .25f))
+        assertFalse(close.contains(.5f, close.y(.25f) + close.cell.height * .9f, .25f))
+        assertTrue(file.clip(.25f).empty)
+        assertFalse(file.contains(.5f, file.y(.25f) + 1f, .25f))
+        assertTrue(file.contains(.5f, file.y(.8f) + 5f, .8f))
     }
 }

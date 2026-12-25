@@ -139,7 +139,7 @@ internal class CatalogPainter(
     fun paint(
         canvas: Canvas, item: CatalogTile, x: Float, y: Float, width: Float, height: Float,
         row: SectionRow.Content, picture: Bitmap?, first: Boolean, last: Boolean,
-        selected: Boolean, alpha: Float,
+        selected: Boolean, alpha: Float, opening: Boolean,
     ) {
         if (width <= 0f || height <= 0f || alpha <= 0f) return
         val save = canvas.save()
@@ -148,7 +148,13 @@ internal class CatalogPainter(
             if (!canvas.clipRect(0f, 0f, width, height)) return
             opacity = (alpha.coerceAtMost(1f) * 255).roundToInt()
             if (row.columns == 1) canvas.list(item, width, height, first, last, selected, row.thumbnails, picture)
-            else canvas.tile(item, width, height, selected, row, picture)
+            else {
+                // In a narrow strip, centring the new file can push its parent
+                // off the left edge before we hand over the highlight. Let the
+                // glyph and title stay inside the shrinking visible portion.
+                val inset = if (opening && row.strip != null) (-x).coerceIn(0f, .52f * width) else 0f
+                canvas.tile(item, width, height, selected, row, picture, inset)
+            }
         } finally {
             canvas.restoreToCount(save)
         }
@@ -222,6 +228,7 @@ internal class CatalogPainter(
 
     private fun Canvas.tile(
         item: CatalogTile, w: Float, h: Float, selected: Boolean, row: SectionRow.Content, picture: Bitmap?,
+        inset: Float,
     ) {
         if (item is Item && item.depth != 0) {
             val band = if (item.depth % 2 == 1) p.nesting
@@ -232,6 +239,10 @@ internal class CatalogPainter(
         target(9 * dp, 9 * dp, w - 18 * dp, h - 18 * dp, 24 * dp, selected,
             if (nested) p.nested else p.card, if (item is Item && item.expanded) p.accent else p.line)
 
+        if (inset > 0f) {
+            clipRect(inset, 0f, w - 16 * dp, h)
+            translate(if (p.light || row.compact || row.thumbnails) inset / 2 else inset, 0f)
+        }
         if (row.compact || row.thumbnails) {
             cover(item, row, picture, w, h, selected)
             return

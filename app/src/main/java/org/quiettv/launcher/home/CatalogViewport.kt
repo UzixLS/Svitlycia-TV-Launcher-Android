@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -24,6 +26,36 @@ import androidx.lifecycle.repeatOnLifecycle
 import org.quiettv.launcher.R
 import org.quiettv.launcher.prefs.SectionView
 import org.quiettv.launcher.thumbnails.ThumbnailLoader
+
+/** A moving grid tile can slide beneath a neighbour. Exclude its whole slot,
+ * including the gap at the rounded edge, so two labels never share pixels. */
+private fun android.graphics.Canvas.excludeFront(
+    frame: CatalogFrame, index: Int, width: Float, t: Float,
+    left: Float, top: Float, right: Float, bottom: Float,
+) {
+    for (i in index + 1 until frame.files.size) {
+        val front = frame.files[i]
+        val height = front.cell.height.toFloat()
+        val x = front.x(t)
+        val y = front.y(t)
+        val wrap = front.continuation(x)
+        if (wrap == 0 && (y + height <= top || y >= bottom)) continue
+        val clip = front.clip(t)
+        if (clip.empty) continue
+        val step = width / front.cell.row.columns
+        for (piece in 0..(if (wrap == 0) 0 else 1)) {
+            val px = x * step + piece * wrap * width
+            val py = y - piece * wrap * height
+            val x0 = px + step * clip.left
+            val x1 = px + step * clip.right
+            val y0 = py + height * clip.top
+            val y1 = py + height * clip.bottom
+            if (x1 > left && x0 < right && y1 > top && y0 < bottom) {
+                clipOutRect(x0, y0, x1, y1)
+            }
+        }
+    }
+}
 
 /**
  * File rows share a single display list. A held key only changes the selected key and, at
@@ -78,10 +110,14 @@ internal fun CatalogViewport(
     }
     LaunchedEffect(frame) {
         if (frame.fraction < 1f) {
+            // Directory enumeration and building the navigation index can
+            // consume more than a frame. Never charge that time to the reveal.
+            val began = if (frame.anchor != null) withFrameNanos { it } else frame.startedAtNanos
             while (frame.fraction < 1f) {
                 withFrameNanos { now ->
-                    val t = ((now - frame.startedAtNanos) / (frame.duration * 1_000_000f)).coerceIn(0f, 1f)
-                    frame.fraction = maxOf(frame.fraction, 1f - (1f - t) * (1f - t))
+                    val t = ((now - began) / (frame.duration * 1_000_000f)).coerceIn(0f, 1f)
+                    val eased = if (frame.anchor != null) t * t * (3f - 2f * t) else 1f - (1f - t) * (1f - t)
+                    frame.fraction = maxOf(frame.fraction, eased)
                 }
             }
         }
@@ -93,10 +129,7 @@ internal fun CatalogViewport(
                 val shown = navigator.frame
                 val t = shown.fraction
                 val key = shown.files.lastOrNull {
-                    val width = size.width.toFloat() / it.cell.row.columns
-                    val dx = point.x - it.x(t) * width
-                    val dy = point.y - it.y(t)
-                    !it.leaving && dx >= 0f && dx < width && dy >= 0f && dy < it.cell.height
+                    it.contains(point.x * it.cell.row.columns / size.width, point.y, t)
                 }?.cell?.key
                 if (key != null) onPick(key)
             }
@@ -104,26 +137,46 @@ internal fun CatalogViewport(
             // Observe memory-cache completion in the draw phase only.
             @Suppress("UNUSED_EXPRESSION")
             thumbnails.revision
-            val active = selection.value
             val t = frame.fraction
+            val active = frame.highlighted(selection.value, t)
             drawIntoCanvas { output ->
                 val canvas = output.nativeCanvas
-                for (motion in frame.files) {
+                for ((index, motion) in frame.files.withIndex()) {
                     val cell = motion.cell
                     val file = cell.tile ?: continue
                     val y = motion.y(t)
                     val height = cell.height.toFloat()
-                    val focused = !motion.leaving && cell.key == active
+                    val focused = cell.key == active && (!motion.leaving || frame.anchor != null && t < 1f)
                     val opacity = if (focused) 1f else motion.alpha(t) * frame.layout.sections.opacity(cell.key, active)
-                    if (opacity <= 0f || y >= size.height || y + height <= 0f) continue
+                    if (opacity <= 0f) continue
+                    val mask = motion.clip(t)
+                    if (mask.empty) continue
                     val row = cell.row as SectionRow.Content
                     val columns = row.columns
                     val width = size.width / columns
                     val x = motion.x(t)
-                    if (x + 1 <= 0f || x >= columns) continue
-                    val picture = if (row.thumbnails) thumbnails.peek(file) else null
-                    painter.paint(canvas, file, x * width, y, width, height, row, picture,
-                        row.first, row.last, focused, opacity)
+                    val wrap = motion.continuation(x)
+                    for (piece in 0..(if (wrap == 0) 0 else 1)) {
+                        val tx = x * width + piece * wrap * size.width
+                        val ty = y - piece * wrap * height
+                        val left = tx + width * mask.left
+                        val right = tx + width * mask.right
+                        val top = ty + height * mask.top
+                        val bottom = ty + height * mask.bottom
+                        if (left >= size.width || right <= 0f || top >= size.height || bottom <= 0f) continue
+                        val picture = if (row.thumbnails) thumbnails.peek(file) else null
+                        val save = canvas.save()
+                        try {
+                            if (!canvas.clipRect(left, top, right, bottom)) continue
+                            if (t < 1f && frame.anchor != null && !cell.inStrip && columns > 1) {
+                                canvas.excludeFront(frame, index, size.width, t, left, top, right, bottom)
+                            }
+                            painter.paint(canvas, file, tx, ty, width, height, row, picture,
+                                row.first, row.last, focused, opacity, frame.anchor != null && t < 1f)
+                        } finally {
+                            canvas.restoreToCount(save)
+                        }
+                    }
                 }
             }
         }
@@ -181,7 +234,15 @@ internal fun CatalogViewport(
                         val t = frame.fraction
                         translationX = motion.x(t) * size.width
                         translationY = motion.y(t)
-                        alpha = if (!hidden && motion.cell.key == selection.value) 1f else motion.alpha(t)
+                        alpha = motion.alpha(t)
+                    }.drawWithContent {
+                        val mask = motion.clip(frame.fraction)
+                        if (!mask.empty) {
+                            clipRect(size.width * mask.left, size.height * mask.top,
+                                size.width * mask.right, size.height * mask.bottom) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
                     }.then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier),
                 ) {
                     if (action) {

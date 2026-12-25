@@ -5,18 +5,23 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.prefs.SectionView
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Coordinates of the visible window are independent of LazyColumn focus and measurement. */
 internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) {
     private val edges = IntArray(sections.rows.size + 1)
+    private val headings = HashMap<String, Int>()
     val step: Int
 
     init {
         var tallest = 0
         with(geometry) {
             for (i in 1 until sections.rows.size) {
+                val section = sections.rows[i]
+                if (section is SectionRow.Heading || section is SectionRow.Media ||
+                    section is SectionRow.Favorites && section.strip != null) {
+                    headings[section.lazyKey] = i
+                }
                 val heightPx = when (val row = sections.rows[i]) {
                     is SectionRow.Content -> heightFor(row).also { tallest = maxOf(tallest, it) }
                     SectionRow.Header -> 0
@@ -42,6 +47,7 @@ internal class CatalogLayout(val sections: Sections, val geometry: RowGeometry) 
 
     fun top(row: Int) = edges[row]
     fun height(row: Int) = edges[row + 1] - edges[row]
+    internal fun locate(key: String) = sections.nav.locate(key) ?: headings[key]?.let { Cell(it, 0) }
     val contentHeight get() = edges.last()
 
     fun centeredOrigin(row: Int, viewport: Int): Int {
@@ -94,21 +100,7 @@ internal class Placement(
     val column: Float, val y: Float, val height: Int, val favorite: Int = -1,
 ) {
     val file get() = tile as? Item
-}
-
-internal class Travel(
-    val cell: Placement, private val x0: Float, private val y0: Float,
-    private val x1: Float, private val y1: Float, private val fromAlpha: Float, val leaving: Boolean,
-) {
-    fun x(t: Float) = x0 + (x1 - x0) * t
-    fun y(t: Float) = y0 + (y1 - y0) * t
-    // Retire outgoing captions in the first ~28 ms. Their replacements start moving
-    // immediately but become legible only once the old text has left the same pixels.
-    fun alpha(t: Float) = when {
-        leaving -> fromAlpha * (1f - 4f * t).coerceAtLeast(0f)
-        fromAlpha == 0f -> ((t - .12f) * 1.6f).coerceIn(0f, 1f)
-        else -> fromAlpha + (1f - fromAlpha) * t
-    }
+    val inStrip get() = row.strip != null && (row is SectionRow.Content || favorite >= 0)
 }
 
 /**
@@ -119,12 +111,13 @@ internal class CatalogFrame(
     val layout: CatalogLayout, val origin: Int, val viewport: Int,
     previous: CatalogFrame? = null, val anchor: String? = null,
     val offsets: Map<String, Int> = emptyMap(),
+    val selected: String? = null, fromSelected: String? = null,
 ) {
     // Measure from the input event, not the next recomposition. Repeated keys
     // may replace a window before its LaunchedEffect gets a second frame.
     val startedAtNanos = System.nanoTime()
     val duration = when {
-        anchor != null -> 184
+        anchor != null -> 260
         previous != null && previous.fraction < 1f -> 88
         else -> 122
     }
@@ -135,54 +128,63 @@ internal class CatalogFrame(
 
     init {
         val visible = layout.visible(origin, viewport, offsets)
-        val old = previous?.cells?.associateByTo(LinkedHashMap()) { it.cell.key }
-        val step = layout.step.toFloat()
-        val pan = if (previous == null || anchor != null) 0f else
-            (origin - previous.origin).toFloat().coerceIn(-step * 1.5f, step * 1.5f)
-        val t = previous?.fraction ?: 1f
-        val incoming = ArrayList<Travel>(visible.size)
-        val entries = ArrayList<Travel>(visible.size * 2)
-        for (cell in visible) {
-            val last = old?.remove(cell.key)
-            val matched = last != null && abs(last.y(t) - cell.y) <= maxOf(step * 2.5f, viewport.toFloat())
-            val strip = cell.row.strip?.takeIf { cell.row is SectionRow.Content || cell.favorite >= 0 }
-            val offset = when {
-                previous == null -> 0f
-                strip != null && anchor != null -> 0f
-                anchor != null -> -step * .43f
-                else -> pan
-            }
-            val y0 = if (matched) last!!.y(t) else cell.y + offset
-            val x0 = when {
-                matched -> last!!.x(t)
-                strip == null || previous == null -> cell.column
-                anchor != null -> cell.column - .5f
-                else -> {
-                    val distance = (offsets[strip] ?: 0) - (previous.offsets[strip] ?: 0)
-                    cell.column + distance.coerceIn(-1, 1)
+        cells = if (previous == null) {
+            visible.map { Travel(it, it.column, it.y, it.column, it.y) }
+        } else {
+            val t = previous.fraction
+            // Exclude the opposite representation when a user changes a view setting.
+            // Neither chrome nor semantics may see duplicate identities.
+            val live = previous.cells.filterNot { it.leaving }
+            val old = if (t >= 1f) live else {
+                val retiring = previous.cells.filter {
+                    it.leaving && (anchor != null || previous.anchor != null || it.cell.inStrip) &&
+                        it.clip(t).area * it.cell.height >= 1f && it.y(t) < previous.viewport &&
+                        it.y(t) + it.cell.height > 0f
                 }
+                // Earlier exits are behind the newest ones. Never accumulate
+                // an unbounded chain on a sequence of interrupted openings.
+                live + retiring.takeLast(maxOf(live.size, visible.size))
             }
-            val alpha = when {
-                previous == null -> 1f
-                matched -> last!!.alpha(t)
-                anchor == null -> 1f
-                else -> 0f
-            }
-            val travel = Travel(cell, x0, y0, cell.column, cell.y, alpha, false)
-            incoming.add(travel)
+            val types = visible.associate { it.key to it.inStrip }
+            val compatible = old.filter { (types[it.cell.key] ?: it.cell.inStrip) == it.cell.inStrip }
+            val main = VerticalMotion(previous, layout, origin, viewport, anchor, visible, live)
+            val vertical = main.plan(visible.filterNot { it.inStrip }, compatible.filterNot { it.cell.inStrip })
+            val strips = stripMotion(previous, layout, origin, offsets, anchor,
+                visible.filter { it.inStrip }, compatible.filter { it.cell.inStrip })
+            val rows = if (anchor != null || previous.anchor != null && t < 1f) listReveal(vertical) else vertical
+            rows + strips.map { main.alignStrip(it) }
         }
-        // Never keep a chain of old layouts, even under very fast held keys.
-        old?.values?.forEach { last ->
-            if (!last.leaving && last.alpha(t) > 0) {
-                val y = last.y(t)
-                val to = if (anchor == null) y - pan else if (last.cell.row.strip != null) y else y - step * .4f
-                entries.add(Travel(last.cell, last.x(t), y, last.x(t), to, last.alpha(t), true))
-            }
-        }
-        entries.addAll(incoming)
-        cells = entries
-        chrome = entries.filter { it.cell.tile == null }
-        files = entries.filter { it.cell.tile != null }
+        chrome = cells.filter { it.cell.tile == null }
+        files = cells.filter { it.cell.tile != null }
+    }
+
+    // Capture only the painted key. Holding the previous frame would retain
+    // every preceding layout when the same folder is opened repeatedly.
+    private val previousFocus = if (anchor == null || previous == null) null else
+        (fromSelected ?: previous.selected)?.let { previous.highlighted(it, previous.fraction) }
+
+    private fun Travel.exposed(t: Float): Float {
+        val box = clip(t)
+        if (box.empty) return 0f
+        val top = y(t)
+        val height = cell.height
+        val bottom = minOf(viewport.toFloat(), top + box.bottom * height)
+        val visibleHeight = (bottom - maxOf(0f, top + box.top * height)).coerceAtLeast(0f)
+        val left = x(t)
+        val right = minOf(cell.row.columns.toFloat(), left + box.right)
+        return (right - maxOf(0f, left + box.left)).coerceAtLeast(0f) * visibleHeight / height
+    }
+
+    /** Hand over the highlight once the destination can be read. A closing
+     * folder can still be outside the viewport when the first frame is drawn. */
+    fun highlighted(active: String, t: Float): String {
+        if (anchor == null || t >= 1f || active != selected) return active
+        val next = files.firstOrNull { !it.leaving && it.cell.key == active } ?: return active
+        val entering = next.exposed(t)
+        if (entering >= .91f) return active
+        val from = previousFocus ?: anchor
+        val prior = files.firstOrNull { it.cell.key == from } ?: return active
+        return if (prior.exposed(t) > entering) from else active
     }
 
     fun shownY(key: String) = cells.firstOrNull { it.cell.key == key && !it.leaving }
@@ -202,10 +204,13 @@ internal fun CatalogFrame.visibleThumbnails(active: String): Pair<List<CatalogTi
         val cell = motion.cell
         val row = cell.row as? SectionRow.Content ?: continue
         if (!row.thumbnails || motion.leaving || motion.alpha(t) <= 0f) continue
+        val mask = motion.clip(t)
+        if (mask.empty) continue
         if (cell.column < 0 || cell.column >= row.columns || cell.y >= viewport || cell.y + cell.height <= 0) continue
         val x = motion.x(t)
         val y = motion.y(t)
-        if (x + 1 <= 0 || x >= row.columns || y >= viewport || y + cell.height <= 0) continue
+        if (x + mask.right <= 0 || x + mask.left >= row.columns ||
+            y + cell.height * mask.top >= viewport || y + cell.height * mask.bottom <= 0) continue
         val tile = cell.tile ?: continue
         when (tile) {
             is Program -> if (row.compact) posters.add(tile.key)
