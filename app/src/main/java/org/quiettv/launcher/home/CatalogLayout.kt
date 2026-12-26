@@ -2,6 +2,7 @@ package org.quiettv.launcher.home
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.prefs.SectionView
@@ -131,10 +132,27 @@ internal class CatalogFrame(
         previous != null && previous.fraction < 1f -> 88
         else -> 122
     }
-    var fraction by mutableFloatStateOf(if (previous == null && !shortcutTransition) 1f else 0f)
-    val cells: List<Travel>
-    val chrome: List<Travel>
-    val files: List<Travel>
+    private var progress by mutableFloatStateOf(if (previous == null && !shortcutTransition) 1f else 0f)
+    var fraction: Float
+        get() = progress
+        set(value) {
+            // Until the last tick, interrupted reveals need the exiting cells.
+            // Afterwards even one old heading or sibling list can pin a whole drive.
+            if (value >= 1f && cells.any { it.leaving }) {
+                cells = cells.filterNot { it.leaving }
+                if (files.any { it.leaving }) files = files.filterNot { it.leaving }
+                if (chrome.any { it.leaving }) chrome = chrome.filterNot { it.leaving }
+            }
+            progress = value
+        }
+    var cells: List<Travel>
+        private set
+    // Unlike the canvas, chrome is consumed in composition. Recompose only
+    // when an outgoing row is removed, never on every tick.
+    var chrome by mutableStateOf<List<Travel>>(emptyList())
+        private set
+    var files: List<Travel>
+        private set
 
     init {
         val visible = layout.visible(origin, viewport, offsets)
