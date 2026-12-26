@@ -29,6 +29,7 @@ import org.quiettv.launcher.channels.validPackage
 import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.iptv.IptvCatalog
+import org.quiettv.launcher.iptv.IptvInterval
 import org.quiettv.launcher.iptv.IptvPolicy
 import org.quiettv.launcher.network.NetworkOptions
 import org.quiettv.launcher.prefs.Accent
@@ -860,7 +861,7 @@ private fun validate(data: BackupData) {
     require(data.playlists.map { it.id }.distinct().size == data.playlists.size)
     for (playlist in data.playlists) {
         require(profileId.matches(playlist.id) && label(playlist.label) && IptvCatalog.validLabel(playlist.label))
-        require(playlist.intervalHours in setOf(0, 1, 6, 12, 24, 72, 168))
+        require(IptvInterval.fromHours(playlist.intervalHours) != null)
         require(validText(playlist.url) && IptvPolicy.start(playlist.url) != null)
     }
     data.wallpaper?.let(::validatePng)

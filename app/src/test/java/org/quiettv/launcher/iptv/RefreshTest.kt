@@ -133,9 +133,17 @@ class RefreshTest {
         }
     }
 
+    @Test fun refreshOptionsKeepTheStoredHoursAndMenuOrder() {
+        val hours = listOf(0, 1, 6, 12, 24, 72, 168)
+        assertEquals(hours, IptvInterval.entries.map { it.hours })
+        for (interval in IptvInterval.entries) assertSame(interval, IptvInterval.fromHours(interval.hours))
+        for (invalid in listOf(-1, 2, 36, 169, Int.MAX_VALUE)) assertNull(IptvInterval.fromHours(invalid))
+    }
+
     @Test fun dueOnlyWhenRequired() {
         assertFalse(isDue(0, 0, Long.MAX_VALUE))
-        for (interval in listOf(1, 6, 12, 24, 72, 168)) {
+        for (option in IptvInterval.entries - IptvInterval.MANUAL) {
+            val interval = option.hours
             val deadline = interval * 3_600_000L + 1
             assertTrue(isDue(interval, 0, 1))
             assertFalse(isDue(interval, 1, deadline - 1))

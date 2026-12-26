@@ -18,6 +18,7 @@ import kotlinx.coroutines.*
 import org.quiettv.launcher.R
 import org.quiettv.launcher.iptv.ChannelCheck
 import org.quiettv.launcher.iptv.IptvError
+import org.quiettv.launcher.iptv.IptvInterval
 import org.quiettv.launcher.iptv.IptvPreset
 import org.quiettv.launcher.iptv.IptvRef
 import java.time.Instant
@@ -41,7 +42,7 @@ private class PlaylistDraft(source: IptvRef?) {
     val id = source?.id.orEmpty()
     var name by mutableStateOf(source?.label.orEmpty())
     var url by mutableStateOf<String?>(null)
-    var interval by mutableIntStateOf(source?.intervalHours ?: 24)
+    var interval by mutableIntStateOf(source?.intervalHours ?: IptvInterval.DAILY.hours)
     var hide by mutableStateOf(source?.hideUnavailable ?: false)
 }
 
@@ -102,14 +103,14 @@ private fun PlaylistInput(field: PlaylistField, draft: PlaylistDraft, dismiss: (
     }
 }
 
-private fun period(hours: Int) = when (hours) {
-    0 -> R.string.iptv_manual
-    1 -> R.string.iptv_hourly
-    6 -> R.string.iptv_six
-    12 -> R.string.iptv_twelve
-    72 -> R.string.iptv_three_days
-    168 -> R.string.iptv_week
-    else -> R.string.iptv_daily
+private fun period(hours: Int) = when (IptvInterval.fromHours(hours)) {
+    IptvInterval.MANUAL -> R.string.iptv_manual
+    IptvInterval.HOURLY -> R.string.iptv_hourly
+    IptvInterval.SIX_HOURS -> R.string.iptv_six
+    IptvInterval.TWELVE_HOURS -> R.string.iptv_twelve
+    IptvInterval.DAILY, null -> R.string.iptv_daily
+    IptvInterval.THREE_DAYS -> R.string.iptv_three_days
+    IptvInterval.WEEKLY -> R.string.iptv_week
 }
 
 private fun issue(error: IptvError): Int = when (error) {
@@ -343,7 +344,8 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
             }
             if (enabling == null) options += Choice("save", t(R.string.iptv_save)) { save() }
         }
-        IptvPage.INTERVAL -> for (hours in listOf(0, 1, 6, 12, 24, 72, 168)) {
+        IptvPage.INTERVAL -> for (interval in IptvInterval.entries) {
+            val hours = interval.hours
             options += Choice(hours.toString(), t(period(hours)), tick = draft.interval == hours) {
                 draft.interval = hours
                 go(IptvPage.EDIT)

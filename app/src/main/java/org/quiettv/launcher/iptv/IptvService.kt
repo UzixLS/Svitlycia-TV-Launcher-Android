@@ -195,7 +195,7 @@ internal class IptvService(
     ): String {
         loaded.await()
         require(preset == null || id.isEmpty() && url == null)
-        require(intervalHours in setOf(0, 1, 6, 12, 24, 72, 168))
+        require(IptvInterval.fromHours(intervalHours) != null)
         val name = label.trim()
         require(IptvCatalog.validLabel(name))
         return writable.withLock {

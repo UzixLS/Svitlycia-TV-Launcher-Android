@@ -26,6 +26,7 @@ import org.quiettv.launcher.channels.ChannelCard
 import org.quiettv.launcher.channels.AppChannel
 import org.quiettv.launcher.channels.ChannelRows
 import org.quiettv.launcher.favorites.*
+import org.quiettv.launcher.iptv.IptvInterval
 import org.quiettv.launcher.network.NetworkOptions
 import org.quiettv.launcher.prefs.Accent
 import org.quiettv.launcher.prefs.Backdrop
@@ -482,6 +483,16 @@ class BackupCodecTest {
         }
     }
 
+    @Test fun playlistIntervalsRoundTripAsHoursIncludingManualRefresh() {
+        for (interval in IptvInterval.entries) {
+            val settings = BackupData(Preferences(), playlists = listOf(playlist(interval = interval.hours)))
+            val zip = settings.use { BackupCodec.encode(it, open) }
+            BackupCodec.decode(zip, open).use {
+                assertEquals(interval.hours, it.playlists.single().intervalHours)
+            }
+        }
+    }
+
     @Test fun onlyValidManualSourcesCanBeRestored() {
         val p = Preferences()
         for (bad in listOf(
@@ -491,6 +502,7 @@ class BackupCodecTest {
             BackupData(p, listOf(share(address = "smb://nas.example/video/../other"))),
             BackupData(p, listOf(share(guest = true))),
             BackupData(p, playlists = listOf(playlist(interval = -1))),
+            BackupData(p, playlists = listOf(playlist(interval = 2))),
             BackupData(p, playlists = listOf(playlist("file:///data/example"))),
             BackupData(p, playlists = listOf(playlist("https://user:pass@tv.example.org/list"))),
             BackupData(p, playlists = listOf(playlist("http://127.0.0.1/"))),
