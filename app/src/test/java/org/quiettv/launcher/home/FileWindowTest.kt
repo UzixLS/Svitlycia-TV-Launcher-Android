@@ -154,6 +154,22 @@ class FileWindowTest {
         assertNavigationMatchesFlatIndex(replaced)
     }
 
+    @Test fun changedContentWithStableKeysReplacesAllDataAndLaterReorderMovesFocus() {
+        val first = disk.copy(entries = List(160) { file.copy(id = "movie-$it") })
+        val target = Item.keyOf(source, "movie-125")
+        val revised = first.copy(entries = first.entries.map { it.copy(title = "Revised", modified = 2L) })
+        for (view in SectionView.entries) {
+            val original = sections(volumes = listOf(first), view = view)
+            val next = sections(original, listOf(revised), view = view)
+            assertSame(revised.entries[125], next.file(target)!!.entry)
+            assertSame(revised.entries, next.file(target)!!.siblings)
+            assertEquals(original.nav.locate(target), next.nav.locate(target))
+            val moved = sections(next, listOf(revised.copy(entries = revised.entries.reversed())), view = view)
+            assertNotEquals(next.nav.locate(target), moved.nav.locate(target))
+            assertNavigationMatchesFlatIndex(moved)
+        }
+    }
+
     @Test fun columnCountAndThumbnailChangesUpdateRowsWithoutReplacingTheFiles() {
         val large = disk.copy(entries = List(140) { file.copy(id = "movie-$it") })
         val target = Item.keyOf(source, "movie-136")

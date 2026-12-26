@@ -301,7 +301,8 @@ class Sections(
                 continue
             }
             val open = expanded[id].orEmpty()
-            val old = previous?.windows?.get(id)?.takeIf {
+            val prior = previous?.windows?.get(id)
+            val old = prior?.takeIf {
                 it.entries === drive.entries && it.open == open && it.limit == limit
             }
             val items = old?.items ?: Catalog.items(drive, open, limit ?: Int.MAX_VALUE)
@@ -329,9 +330,13 @@ class Sections(
                         }
                     }
                 }
-                val positions = if (index) buildMap<String, Cell>(window.slots) {
+                // A playlist refresh can replace every record without moving a single channel.
+                // Reuse only key coordinates, never the old entries or their sibling lists.
+                val positions = if (!index) null else prior?.positions?.takeIf {
+                    prior.rows.size == rows.size && rows.indices.all { i -> rows[i].keys == prior.rows[i].keys }
+                } ?: buildMap<String, Cell>(window.slots) {
                     rows.forEachIndexed { y, row -> row.keys.forEachIndexed { x, key -> put(key, Cell(y, x)) } }
-                } else null
+                }
                 FileWindow(drive.entries, open, limit, items, view, columns, thumbnails, rows, positions)
             }
             windows[id] = files
