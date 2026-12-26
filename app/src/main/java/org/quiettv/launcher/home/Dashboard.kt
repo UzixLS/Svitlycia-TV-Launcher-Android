@@ -305,8 +305,7 @@ internal fun FavoriteCard(
     val fill = when {
         list -> p.panel
         !p.light -> p.card
-        index % 2 == 0 -> Color(0xFFE7EDE4)
-        else -> Color(0xFFF3E7CE)
+        else -> Color(0xFFE7EDE4)
     }
     Row(
         face.height(size.dp)
