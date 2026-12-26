@@ -35,6 +35,25 @@ internal data class IptvSnapshot(
     fun keepsVerification(address: String, enabled: Boolean): Boolean =
         enabled && address == url && hideUnavailable && verified
 
+    /** The edit is committed before the next download. Only the same source may reuse a list. */
+    fun edited(
+        name: String, address: String, intervalHours: Int, hideUnavailable: Boolean,
+        pending: IptvSnapshot? = null,
+    ): IptvSnapshot {
+        if (address != url) return IptvSnapshot(id, name, address, intervalHours, hideUnavailable)
+        // Turning checks off can publish a newer download without waiting for its remaining probes.
+        val latest = pending?.takeIf {
+            !hideUnavailable && it.id == id && it.url == url && it.hideUnavailable &&
+                it.lastSuccessMs > lastSuccessMs && it.channels.isNotEmpty()
+        } ?: this
+        return copy(
+            label = name, intervalHours = intervalHours, hideUnavailable = hideUnavailable,
+            lastSuccessMs = latest.lastSuccessMs, channels = latest.channels,
+            hidden = if (hideUnavailable) hidden else emptySet(),
+            verified = keepsVerification(address, hideUnavailable),
+        )
+    }
+
     override fun toString() = "IptvSnapshot(<redacted>)"
 }
 

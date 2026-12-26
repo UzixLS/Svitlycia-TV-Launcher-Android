@@ -116,9 +116,18 @@ internal class CatalogNavigator(
                 }
             }
         }
-        if (cursor.fullSection == FAVORITES_SECTION &&
-            sections.favorites.size <= (sections.settings.limits[FAVORITES_SECTION] ?: Int.MAX_VALUE)) {
-            cursor.fullSection = null
+        cursor.fullSection = sections.expandedLimit
+        // A refresh or a shorter preview can move the selected file past "More".
+        // Prefer its original key to a neighbour; use the neighbour only after removal.
+        val volume = cursor.selectedVolume
+        if (volume != null && volume != RECENT_SECTION && cursor.pending == null &&
+            cursor.selected !in sections.nav && sections.revealTarget(moreKey(volume)) != null) {
+            val expanded = build(cursor.paths, volume)
+            if (cursor.selected in expanded.nav) {
+                cursor.fullSection = volume
+                cursor.followStart = false
+                return expanded
+            }
         }
         cursor.recent?.let { position ->
             val key = sections.recentAt(position.id, position.index)
@@ -182,7 +191,11 @@ internal class CatalogNavigator(
 
     private fun resolveSelection(sections: Sections): String {
         val active = cursor.selected
-        if (cursor.followStart && cursor.paths.isEmpty()) return sections.start
+        // A newly discovered earlier section still wins at startup. Within an
+        // already loaded drive, keep the same file when its first row changes.
+        if (cursor.followStart && cursor.paths.isEmpty() &&
+            (sections.file(active) == null || sections.row(sections.start)?.sectionId != cursor.selectedVolume)
+        ) return sections.start
         if (active in sections.nav) return active
         cursor.favorite?.let { return sections.favoriteAt(it.id, it.index) }
         cursor.recent?.let { return sections.recentAt(it.id, it.index) }
@@ -289,8 +302,8 @@ internal class CatalogNavigator(
             }
         }
         cursor.paths = paths
-        cursor.fullSection = full
         layout = prepared ?: CatalogLayout(build(paths, full), geometry)
+        cursor.fullSection = layout.sections.expandedLimit
     }
 
     private fun present(

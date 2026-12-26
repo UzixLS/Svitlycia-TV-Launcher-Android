@@ -177,6 +177,25 @@ class MediaAccessTest {
         }
     }
 
+    @Test fun seekingFourGiBForwardChangesTheContentEvenAtTheSameLowAddress() {
+        val boundary = 1L shl 32
+        val stream = MediaInput(boundary + 4096, Closeable {}) { position, bytes, offset, length ->
+            val count = minOf(length, 3)
+            repeat(count) { i ->
+                val address = position + i
+                bytes[offset + i] = if (address < boundary) 0x11 else 0x22
+            }
+            count
+        }
+        fun read(at: Long): ByteArray = ByteArray(8).also { result ->
+            assertEquals(8, stream.read(at, result.size, result) { true })
+        }
+        assertArrayEquals(ByteArray(8) { 0x11 }, read(64))
+        assertArrayEquals(ByteArray(8) { 0x22 }, read(boundary + 64))
+        assertArrayEquals(byteArrayOf(17, 17, 17, 17, 34, 34, 34, 34), read(boundary - 4))
+        assertArrayEquals(ByteArray(8) { 0x11 }, read(64))
+    }
+
     @Test fun seekAndShortReadsAreExactAboveFourGiBAndAtEof() {
         val base = 5_000_000_000L
         val stream = MediaInput(base + 7, Closeable {}) { position, buffer, offset, length ->

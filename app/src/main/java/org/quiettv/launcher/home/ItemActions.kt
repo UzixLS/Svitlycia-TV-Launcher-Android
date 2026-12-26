@@ -8,11 +8,44 @@ import android.text.format.Formatter
 import androidx.core.net.toUri
 import org.quiettv.launcher.R
 import org.quiettv.launcher.channels.AppChannel
+import org.quiettv.launcher.channels.ChannelCard
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.openwith.OpenMediaGrant
 import org.quiettv.launcher.player.clock
 import org.quiettv.launcher.prefs.Preferences
+
+/** Navigation keys can outlive a file or a publisher's program. Keep only a
+ * short-lived identity between key-down and tap/hold, never a catalogue tree.
+ * If a newer snapshot is waiting for composition, check that source as well. */
+internal fun CatalogNavigator.pressIdentity(
+    drives: List<Volume>, pendingDrives: List<Volume>? = null, pendingFeeds: List<AppChannel>? = null,
+): String? {
+    val key = current.value
+    val program = structure.program(key)
+    if (program != null) {
+        fun identity(card: ChannelCard) = fingerprint(key, card.sourcePackage, card.activityName, card.dataUri)
+        val pressed = identity(program.card)
+        if (pendingFeeds != null) {
+            val fresh = pendingFeeds.singleOrNull { it.key == program.channel }?.cards
+                ?.singleOrNull { it.key == program.card.key } ?: return null
+            if (identity(fresh) != pressed) return null
+        }
+        return pressed
+    }
+    val file = structure.file(key) ?: return key // Shortcuts already have content-bound keys.
+    val disk = drives.singleOrNull { it.id == file.volume } ?: return null
+    fun identity(volume: Volume, entry: Entry) =
+        fingerprint(key, volume.sourceToken, entryTarget(volume.id, entry), entry.uri?.toString().orEmpty())
+    val pressed = identity(disk, file.entry)
+    if (pendingDrives != null) {
+        val fresh = pendingDrives.singleOrNull { it.id == file.volume && it.status == VolumeStatus.READY }
+            ?: return null
+        val entry = fresh.visibleSiblings(file.parents).singleOrNull { it.id == file.entry.id } ?: return null
+        if (identity(fresh, entry) != pressed) return null
+    }
+    return pressed
+}
 
 /** The original, live target remains separate from the opaque persisted shortcut. */
 internal class ItemActions(

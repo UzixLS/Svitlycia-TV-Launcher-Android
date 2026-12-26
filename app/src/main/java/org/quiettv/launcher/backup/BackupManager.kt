@@ -94,7 +94,7 @@ internal class BackupManager(
                     wallpaper = Wallpaper(app).export(BackupCodec.MAX_WALLPAPER_BYTES)
                     image(wallpaper).recycle()
                 }
-                val titles = channels(prefs).filterKeys { it in prefs.channels }
+                val titles = exportChannelNames(prefs, channels(prefs))
                 BackupCodec.encode(BackupData(prefs, shares, playlists, wallpaper, titles), password)
             } finally {
                 for (share in shares) share.password.fill(0.toChar())

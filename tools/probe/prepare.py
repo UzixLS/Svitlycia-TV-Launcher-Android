@@ -58,6 +58,7 @@ def prepare(root, target, revision):
         volumes = Probe.volumes
     }
     fun fixtureCount(count: Int) { volumes = Probe.fixture(count) }
+    fun pause() = Unit
     fun resume() = Unit
     fun home() = Unit
 
@@ -69,7 +70,16 @@ def prepare(root, target, revision):
     Probe.track(navigator)""")
         patch(viewport, "val canvas = output.nativeCanvas", """val canvas = output.nativeCanvas
                 Probe.startFrame()""")
-        patch(viewport, "row.first, row.last, !motion.leaving && file.key == active, opacity)\n                }", """
+        modern = "for ((index, motion) in frame.files.withIndex())" in viewport.read_text(encoding="utf-8")
+        if modern:
+            patch(viewport, "                            painter.paint(canvas, file, tx, ty,",
+                  "                            if (!motion.leaving) Probe.cell(cell.key, ty)\n"
+                  "                            painter.paint(canvas, file, tx, ty,")
+            tail = "                    }\n                }\n            }\n        }\n\n        // Retain full accessible names"
+            patch(viewport, tail, tail.replace("            }\n        }\n\n",
+                  "                Probe.finishFrame(canvas, size.width, geometry)\n            }\n        }\n\n"))
+        else:
+            patch(viewport, "row.first, row.last, !motion.leaving && file.key == active, opacity)\n                }", """
                         row.first, row.last, !motion.leaving && file.key == active, opacity)
                     if (!motion.leaving) Probe.cell(file.key, y)
                 }

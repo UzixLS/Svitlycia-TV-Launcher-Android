@@ -208,14 +208,10 @@ internal class IptvService(
             val key = old?.id ?: preset?.newId() ?: UUID.randomUUID().toString()
             require(old != null || key !in sessions)
             val replace = old == null || address != old.url
-            val checking = current?.pending?.snapshot?.takeUnless { replace || hideUnavailable }
             val reload = replace || hideUnavailable && old?.hideUnavailable != true ||
                 current?.task != null && current.pending == null
-            val value = IptvSnapshot(key, name, address, intervalHours, hideUnavailable,
-                checking?.lastSuccessMs ?: old?.lastSuccessMs ?: 0L,
-                checking?.channels ?: old?.channels.orEmpty(),
-                if (hideUnavailable) old?.hidden.orEmpty() else emptySet(),
-                verified = old?.keepsVerification(address, hideUnavailable) == true)
+            val value = old?.edited(name, address, intervalHours, hideUnavailable, current?.pending?.snapshot)
+                ?: IptvSnapshot(key, name, address, intervalHours, hideUnavailable)
             withContext(NonCancellable) {
                 withContext(Dispatchers.IO) { store.save(value) }
                 val session = current ?: Session(value)

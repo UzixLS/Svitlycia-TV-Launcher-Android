@@ -12,7 +12,7 @@ adb -s <verified-device> shell am start -W -n org.quiettv.launcher.playbackprobe
 adb -s <verified-device> logcat -d --pid=<probe-pid> -s QuietTVProbe:I
 ```
 
-The test uses the app's player with a covered secure video surface and a PCM sink that consumes buffers without playback. Audio focus, bookmarks, passthrough and audio offload are disabled. It verifies decoding, not speaker output or perceived synchronization. Inspect the selected tracks, decoder counters, time progression, decoded PCM byte count and first video frame before and after the seek. A 25-second timeout ends the sample automatically. Probe code and its temporary manifest are outside the application's source sets.
+The test uses the app's player with a covered secure video surface and a PCM sink that consumes buffers without playback. Audio focus, bookmarks, passthrough and audio offload are disabled. It verifies decoding, not speaker output or perceived synchronization. Inspect the selected tracks, decoder counters, time progression, decoded PCM byte count and first video frame before and after the seek. At a seek, the probe clears the first-frame flag. Require a new `firstFrame sought=true` event after the seek, progress at the expected position and increasing render counters. The periodic `first` value describes only the current phase. A 25-second timeout ends the sample automatically. Probe code and its temporary manifest are outside the application's source sets.
 
 ## Track controls
 

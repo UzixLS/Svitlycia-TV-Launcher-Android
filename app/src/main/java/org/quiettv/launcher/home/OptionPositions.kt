@@ -39,6 +39,12 @@ internal data class OptionPosition(
         locate(selection)?.takeIf { it in 0 until count } ?: index.coerceIn(0, (count - 1).coerceAtLeast(0))
 }
 
+/** A delayed layout may replace a missing (or initially unset) selection,
+ * but it must never move a still-valid selection made by a newer key press. */
+internal inline fun canApplyOptionFocus(
+    rendered: String, selected: String?, locate: (String) -> Int?,
+): Boolean = selected == null || selected == rendered || locate(selected) == null
+
 internal data class OptionRestore(val index: Int, val window: OptionWindow)
 
 /** Preserve the fraction of a cut-off row rather than the old physical pixel count. */

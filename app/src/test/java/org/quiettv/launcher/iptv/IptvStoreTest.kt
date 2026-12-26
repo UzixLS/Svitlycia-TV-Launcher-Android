@@ -22,6 +22,40 @@ class IptvStoreTest {
         setOf("b"),
     )
 
+    @Test fun changingAddressNeverPublishesOldChannelsWhenTheNewDownloadFails() {
+        val old = source.copy(verified = true)
+        val pending = old.copy(lastSuccessMs = 1300, channels = old.channels.reversed(),
+            hidden = emptySet(), verified = false)
+        for (replacement in listOf("https://other.invalid/new", old.url + "?v=2")) {
+            for (check in listOf(true, false)) {
+                val value = old.edited("Another", replacement, 6, check, pending)
+                // The edit reaches storage before the refresh starts. On failure it survives a restart.
+                val saved = IptvRecord.open(id, IptvRecord.seal(value, secret), secret)
+                val failed = saved.reference(null, false, RefreshProgress(error = IptvError.NETWORK))
+                assertEquals(0, failed.loaded)
+                assertFalse(failed.previous)
+                assertEquals(IptvSnapshot(id, "Another", replacement, 6, check), saved)
+            }
+        }
+    }
+
+    @Test fun sameAddressKeepsTheLastGoodResultAndCanAcceptItsPendingListWhenChecksStop() {
+        val old = source.copy(verified = true)
+        val pending = old.copy(lastSuccessMs = 1300, channels = old.channels.reversed(),
+            hidden = emptySet(), verified = false)
+        val renamed = old.edited("Another", old.url, 6, true, pending)
+        assertEquals(old.copy(label = "Another", intervalHours = 6), renamed)
+        assertTrue(renamed.reference(null, false, RefreshProgress(error = IptvError.NETWORK)).previous)
+        val disabled = old.edited("Another", old.url, 6, false, pending)
+        assertEquals(pending.copy(label = "Another", intervalHours = 6, hideUnavailable = false), disabled)
+        val expected = renamed.copy(hideUnavailable = false, hidden = emptySet(), verified = false)
+        assertEquals(expected, old.edited("Another", old.url, 6, false))
+        for (unrelated in listOf(pending.copy(url = "https://other.invalid/list"),
+            pending.copy(id = "deadbeef-0000-4000-8000-0123456789ac"), pending.copy(lastSuccessMs = 1100))) {
+            assertEquals(expected, old.edited("Another", old.url, 6, false, unrelated))
+        }
+    }
+
     @Test fun allPlaybackFieldsAndHiddenChannelsRoundTripInOriginalOrder() {
         val record = IptvRecord.seal(source, secret)
         assertEquals(source, IptvRecord.open(id, record, secret))

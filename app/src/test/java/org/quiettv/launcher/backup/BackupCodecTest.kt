@@ -24,6 +24,7 @@ import org.quiettv.launcher.data.Volume
 import org.quiettv.launcher.data.VolumeStatus
 import org.quiettv.launcher.channels.ChannelCard
 import org.quiettv.launcher.channels.AppChannel
+import org.quiettv.launcher.channels.ChannelRows
 import org.quiettv.launcher.favorites.*
 import org.quiettv.launcher.network.NetworkOptions
 import org.quiettv.launcher.prefs.Accent
@@ -439,6 +440,45 @@ class BackupCodecTest {
         )) failure(BackupError.INVALID) { BackupCodec.encode(BackupData(invalid), password) }
         failure(BackupError.INVALID) {
             BackupCodec.encode(BackupData(p, channelNames = mapOf(row to "Demo")), password)
+        }
+    }
+
+    @Test fun aProviderTitleWithAUrlDoesNotBlockExportOrRelaxImport() {
+        val rows = ChannelRows { "Example" }
+        rows.channel(10, "org.example.app", "TYPE_PREVIEW", "Learn at https://example.invalid", "news")
+        val feed = rows.result().single()
+        val p = Preferences(channels = setOf(feed.key), accent = Accent.INDIGO)
+        val names = mapOf(feed.key to feed.title)
+        val data = BackupData(p, channelNames = exportChannelNames(p, names))
+        val zip = BackupCodec.encode(data, open)
+        BackupCodec.decode(zip, open).use {
+            assertEquals(p, it.preferences)
+            assertTrue(it.channelNames.isEmpty())
+        }
+        for (caption in listOf("News?token=sample", "Guide access_token=sample", "Bearer example")) {
+            assertTrue(exportChannelNames(p, mapOf(feed.key to caption)).isEmpty())
+        }
+        // A supplied archive cannot use this omission rule to bypass label validation.
+        val raw = text(p).decodeToString()
+        val edited = raw.replace("\"channelNames\": {}", "\"channelNames\": {\"${feed.key}\": \"${feed.title}\"}")
+        assertNotEquals(raw, edited)
+        failure(BackupError.INVALID) { BackupCodec.decode(standard("settings.json" to edited.toByteArray()), open) }
+    }
+
+    @Test fun anUnselectedNamesakeMakesANumericChannelAmbiguousAtExport() {
+        val otherRow = "channel:org.example.demo:row:42"
+        val uniqueRow = "channel:org.example.demo:row:66"
+        val otherPublisher = "channel:org.example.other:row:42"
+        val p = Preferences(channels = setOf(row, channel, uniqueRow))
+        val available = mapOf(row to "News", otherRow to "News", channel to "World",
+            uniqueRow to "Sport", otherPublisher to "Sport")
+        val titles = exportChannelNames(p, available)
+        assertEquals(mapOf(channel to "World", uniqueRow to "Sport"), titles)
+        val zip = BackupCodec.encode(BackupData(p, channelNames = titles), open)
+        BackupCodec.decode(zip, open).use {
+            val mapped = mapProfile(it, available - row, emptySet(), emptySet(), 0)
+            assertEquals(1, mapped.summary.missingChannels)
+            assertEquals(setOf(channel, uniqueRow), mapped.preferences.channels)
         }
     }
 

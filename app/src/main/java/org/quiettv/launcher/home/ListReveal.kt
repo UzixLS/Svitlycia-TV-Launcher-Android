@@ -18,6 +18,12 @@ internal fun listReveal(paths: List<Travel>): List<Travel> {
         if (h <= 0f || rows.any { it.cell.height.toFloat() != h }) return
         val open = rows.any { !it.leaving }
         val ordered = rows.sortedBy { it.y(if (open) 1f else 0f) }
+        // A second OK can expand a nested folder before its parent settles.
+        // Its children already occupy slots between these siblings. Keep the
+        // individual trajectories instead of packing the siblings over them.
+        if (open && ordered.indices.any { i ->
+                ordered[i].cell.y != ordered.first().cell.y + h * i
+            }) return
         fun edge(t: Float): Float {
             val first = ordered.firstOrNull { !it.clip(t).empty } ?: ordered.first()
             return first.y(t) + first.clip(t).top * h

@@ -88,8 +88,10 @@ class PlaybackProbeActivity : Activity(), AnalyticsListener {
         ) {
             val step = minOf(60_000L, (engine.duration - engine.currentPosition) / 2)
             log("seek from=${engine.currentPosition} delta=$step")
-            session.seek(step)
+            // The first frame before the seek cannot satisfy the post-seek check.
             sought = true
+            firstFrame = false
+            session.seek(step)
         }
         handler.postDelayed(::sample, 1000)
     }

@@ -760,6 +760,22 @@ private fun validText(value: String): Boolean {
 private fun label(value: String) = value.isNotBlank() && validText(value) && "://" !in value &&
     !value.startsWith("intent:", true) && "#Intent;" !in value
 
+private val credentialInTitle = Regex(
+    """(?i)(?:^|[\s?&;])(?:access_token|auth|token|password|passwd|secret|signature|key|пароль|токен)\s*[:=]|\bbearer\s+""",
+)
+private fun validChannelTitle(title: String) = title.length <= 1027 && label(title)
+
+/** Titles are optional hints. A numeric row must be unique among all of its publisher's
+ * channels, including the ones the user has left disabled. Never export those other names. */
+internal fun exportChannelNames(p: Preferences, available: Map<String, String>): Map<String, String> {
+    fun identity(id: String, title: String) = id.substringAfter(':').substringBefore(':') to title
+    val counts = available.entries.groupingBy { (id, name) -> identity(id, name) }.eachCount()
+    return available.filter { (id, name) ->
+        id in p.channels && validChannelTitle(name) && !credentialInTitle.containsMatchIn(name) &&
+            (":row:" !in id || counts[identity(id, name)] == 1)
+    }
+}
+
 private fun validApp(id: String): Boolean {
     val owner = id.substringBefore('/')
     val activity = id.substringAfter('/', "")
@@ -830,7 +846,7 @@ private fun validate(data: BackupData) {
     require(sections.limits.all { (key, count) -> validSection(key) && count in 1..MAX_SECTION_LIMIT })
     require(FAVORITES_SECTION !in sections.thumbnails && sections.thumbnails.all(::validSection))
     require(p.channels.all(::validChannel))
-    require(data.channelNames.all { (id, name) -> id in p.channels && name.length <= 1027 && label(name) })
+    require(data.channelNames.all { (id, name) -> id in p.channels && validChannelTitle(name) })
     require(data.networks.map { it.options.id }.distinct().size == data.networks.size)
     for (network in data.networks) {
         val options = network.options

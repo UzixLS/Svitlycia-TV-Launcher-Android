@@ -311,6 +311,17 @@ class Sections(
     val nav = Navigation(rows.map { it.keys })
     val strips = rows.filter { it.strip != null }.associateBy { it.strip!! }
 
+    /** A full window needs a Back step only while its root would still be clipped. */
+    internal val expandedLimit = fullSection?.takeIf { id ->
+        val limit = settings.limits[id]?.takeIf { it in 1..MAX_SECTION_LIMIT } ?: return@takeIf false
+        val count = when (id) {
+            FAVORITES_SECTION -> favorites.size
+            RECENT_SECTION -> recent.size
+            else -> programs[id]?.size ?: volumes.singleOrNull { it.id == id }?.entries?.size ?: 0
+        }
+        count > limit
+    }
+
     fun row(key: String) = nav.locate(key)?.let { rows[it.row] }
 
     fun favorite(key: String): FavoriteItem? {

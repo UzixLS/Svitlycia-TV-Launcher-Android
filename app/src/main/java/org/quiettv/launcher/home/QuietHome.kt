@@ -298,8 +298,12 @@ fun QuietHome(
             }
         }
         LaunchedEffect(browsing) { if (browsing) menuFocus.requestFocus() }
-        val onConfirm by rememberUpdatedState<(String, Boolean) -> Unit> { key, held ->
-            if (browsing && navigator.current.value == key) {
+        val onConfirm by rememberUpdatedState<(String, Boolean) -> Unit> { pressed, held ->
+            if (browsing && pressed == navigator.pressIdentity(
+                    drives, model.volumes.takeUnless { it === snapshot }, model.selectedChannels.takeUnless { it === feeds },
+                )
+            ) {
+                val key = navigator.current.value
                 if (held) {
                     lookup.cancel()
                     val recentItem = navigator.structure.recent(key)
@@ -339,9 +343,11 @@ fun QuietHome(
                     val file = navigator.structure.file(current)
                     val supports = navigator.structure.favorite(current) != null || navigator.structure.recent(current) != null ||
                         navigator.structure.program(current) != null || file != null && !file.close && file.status == null
-                    if (supports) hold.begin(event, { onConfirm(current, false) }, { onConfirm(current, true) },
-                        feedbackId = navigator.structure.favorite(current)?.id)
-                    else activate(current)
+                    if (supports) {
+                        val pressed = navigator.pressIdentity(drives) ?: return true
+                        hold.begin(event, { onConfirm(pressed, false) }, { onConfirm(pressed, true) },
+                            feedbackId = navigator.structure.favorite(current)?.id)
+                    } else activate(current)
                 }
                 Key.KEYCODE_DPAD_RIGHT, Key.KEYCODE_DPAD_LEFT, Key.KEYCODE_DPAD_DOWN, Key.KEYCODE_DPAD_UP -> {
                     lookup.cancel()

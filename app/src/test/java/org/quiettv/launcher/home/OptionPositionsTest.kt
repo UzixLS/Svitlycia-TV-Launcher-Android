@@ -11,6 +11,27 @@ class OptionPositionsTest {
 
     private val parent = OptionPosition(rows[13], 13, rows[7], 7, 23, 90)
 
+    @Test fun delayedLayoutCannotUndoAnyOfThreeQuickStepsInEitherDirection() {
+        val choices = rows.take(6)
+        var selected: String? = null
+        fun layout(rendered: String) {
+            if (canApplyOptionFocus(rendered, selected) { choices.indexOf(it).takeIf { i -> i >= 0 } }) {
+                selected = rendered
+            }
+        }
+        layout(choices.first())
+        assertEquals(choices.first(), selected)
+        for (index in listOf(1, 2, 3, 2, 1, 0)) {
+            val earlier = requireNotNull(selected)
+            selected = choices[index]
+            layout(earlier)
+            assertEquals(choices[index], selected)
+        }
+        selected = "removed"
+        layout(choices.last())
+        assertEquals(choices.last(), selected)
+    }
+
     @Test fun nestedPagesKeepIndependentSelectionAndPartialTopRowsForOneOpenSession() {
         val session = OptionPositions()
         val quick = OptionPosition("SETTINGS", 2, "APPS", 0, 0, 90)

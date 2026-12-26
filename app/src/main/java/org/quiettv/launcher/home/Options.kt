@@ -163,7 +163,7 @@ private fun OptionList(
 
     LaunchedEffect(Unit) { requester.requestFocus() }
     LaunchedEffect(positions, current, index, pixels, viewport) {
-        if (current == null) return@LaunchedEffect
+        if (current == null || !canApplyOptionFocus(current, selected, ::position)) return@LaunchedEffect
         previousIndex = index
         if (selected != current) selected = current
         if (viewport == 0) return@LaunchedEffect
