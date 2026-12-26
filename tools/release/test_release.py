@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs
+from zipfile import ZipFile
 
 import release
 
@@ -75,25 +76,24 @@ class Publishing(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.api = Releases()
-        for plan in [STABLE, NIGHTLY]:
-            for name in plan.files:
-                (self.folder / name).write_bytes(name.encode())
+        for name in STABLE.files:
+            (self.folder / name).write_bytes(name.encode())
 
     def publish(self, plan=STABLE):
         release.publish(self.api, plan, self.folder)
 
-    def test_nightly_never_latest_and_no_repeat(self):
-        self.api.target = None
-        self.publish(NIGHTLY)
-        self.assertEqual(NIGHTLY.tag, "nightly-" + COMMIT)
-        self.assertIn("nightly", NIGHTLY.files[0])
-        self.assertTrue(self.api.record["prerelease"])
-        self.assertFalse(self.api.record["draft"])
-        self.assertEqual(self.api.record["make_latest"], "false")
-        self.assertEqual(self.api.changes[-1], ("PATCH", "/releases/17"))
-        self.api.changes.clear()
-        self.publish(NIGHTLY)
-        self.assertFalse(self.api.changes)
+    def test_both_archives_must_match_the_build_even_with_fixed_filenames(self):
+        for changed in [None, *NIGHTLY.files[1:]]:
+            with self.subTest(stale=changed):
+                for name in NIGHTLY.files[1:]:
+                    with ZipFile(self.folder / name, "w") as archive:
+                        archive.writestr("source.txt", b"fixture")
+                        archive.comment = b"f" * 40 if name == changed else COMMIT.encode("ascii")
+                if changed:
+                    with self.assertRaisesRegex(ValueError, "Wrong revision"):
+                        release.verify_archives(self.folder, NIGHTLY)
+                else:
+                    release.verify_archives(self.folder, NIGHTLY)
 
     def test_manual_edits_and_completed_assets_survive_a_rebuild(self):
         self.publish()
@@ -165,19 +165,21 @@ class Publishing(unittest.TestCase):
         self.assertIsNone(self.api.record)
 
     def test_missing_source_archive_prevents_publication(self):
-        (self.folder / NIGHTLY.files[2]).unlink()
+        (self.folder / STABLE.files[2]).unlink()
         with self.assertRaises(ValueError):
-            self.publish(NIGHTLY)
+            self.publish()
         self.assertFalse(self.api.changes)
 
-    def test_corrupted_digest_does_not_publish_nightly(self):
-        release.find_draft(self.api, NIGHTLY)
-        name = NIGHTLY.files[0]
-        release.add_asset(self.api, "/releases/17", NIGHTLY, self.folder / name, None)
+    def test_corrupted_digest_stops_version_draft(self):
+        release.find_draft(self.api, STABLE)
+        name = STABLE.files[0]
+        release.add_asset(self.api, "/releases/17", STABLE, self.folder / name, None)
         self.api.assets[name]["digest"] = None
+        self.api.changes.clear()
         with self.assertRaises(ValueError):
-            self.publish(NIGHTLY)
+            self.publish()
         self.assertTrue(self.api.record["draft"])
+        self.assertFalse(self.api.changes)
 
     @patch("release.subprocess.run")
     @patch("release.git")

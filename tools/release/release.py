@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan a release, then resume a bot-owned draft without replacing uploaded files."""
+"""Publish a rolling nightly or prepare a reviewable version draft."""
 
 import argparse
 from dataclasses import dataclass
@@ -13,6 +13,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from zipfile import BadZipFile, ZipFile
 
 
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
@@ -36,11 +37,11 @@ class Plan:
 
     @property
     def tag(self):
-        return f"nightly-{self.commit}" if self.nightly else f"v{self.version}"
+        return "nightly" if self.nightly else f"v{self.version}"
 
     @property
     def base(self):
-        label = f"{self.version}-nightly-{self.commit[:12]}" if self.nightly else self.version
+        label = "nightly" if self.nightly else self.version
         return f"Svitlycia-{label}"
 
     @property
@@ -48,6 +49,8 @@ class Plan:
         return [self.base + suffix for suffix in (".apk", "-source.zip", "-dependencies.zip")]
 
     def label(self, name):
+        if self.nightly:
+            return f"{name} ({self.version}, {self.commit})"
         return f"{name} ({self.commit[:12]})"
 
 
@@ -123,15 +126,23 @@ def pages(api, path):
 
 
 def published(api, plan):
+    if plan.nightly:
+        current_head(api, plan)
+        record = nightly_record(api)
+        if not record or record["draft"] or identify(record) != plan:
+            return False
+        path = f"/releases/{int(record['id'])}"
+        if len(files_at(api, path)) != 4:
+            return False  # Finish interrupted cleanup in the write-enabled job.
+        verify_live(api, path, plan)
+        return True
     release = api(f"/releases/tags/{plan.tag}", missing_ok=True)
     return bool(release and not release["draft"])
 
 
 def check_tag(api, plan):
     ref = api(f"/git/ref/tags/{plan.tag}", missing_ok=True)
-    if ref is None:
-        require(plan.nightly, "Version tag was deleted.")
-        return
+    require(ref is not None, "Version tag was deleted.")
     obj = ref["object"]
     # Both lightweight and annotated tags are valid.
     for _ in range(8):
@@ -146,15 +157,14 @@ def owned_draft(release, plan):
     # The tag itself is checked separately, including before final publication.
     target = release.get("target_commitish") or ""
     exact = target == plan.commit
-    if not exact and not plan.nightly and not re.fullmatch(r"[a-f0-9]{40}", target):
+    if not exact and not re.fullmatch(r"[a-f0-9]{40}", target):
         exact = plan.commit in (release.get("body") or "") or any(
             a["name"] in plan.files and a.get("label") == plan.label(a["name"])
             and a["uploader"]["login"] == BOT for a in release.get("assets", [])
         )
     require(release["draft"] and not release.get("immutable")
             and release["author"]["login"] == BOT and release["tag_name"] == plan.tag
-            and exact
-            and (not plan.nightly or release["prerelease"]),
+            and exact,
             "Refusing to modify a published, foreign or mismatched release.")
 
 
@@ -165,15 +175,11 @@ def find_draft(api, plan):
         owned_draft(matches[0], plan)
         return matches[0]
     name = f"Svitlycia TV Launcher {plan.version}"
-    if plan.nightly:
-        name += f" · Nightly {plan.commit[:12]}"
-    text = "Nightly preview. " if plan.nightly else ""
-    text += f"Built from {plan.commit}. Download the APK for Android TV 8.0 or later."
+    text = f"Built from {plan.commit}. Download the APK for Android TV 8.0 or later."
     text += "\n\nSHA256SUMS covers the APK, project source and dependency sources."
     release = api("/releases", "POST", {
         "tag_name": plan.tag,
-        **({"target_commitish": plan.commit} if plan.nightly else {}),
-        "name": name, "body": text, "draft": True, "prerelease": plan.nightly,
+        "name": name, "body": text, "draft": True, "prerelease": False,
     })
     owned_draft(release, plan)
     return release
@@ -208,6 +214,249 @@ def add_asset(api, path, plan, file, previous):
     return checksum
 
 
+def current_head(api, plan):
+    branch = urllib.parse.quote(os.environ["GITHUB_REF_NAME"], safe="/")
+    head = api("/git/ref/heads/" + branch)["object"]
+    require(head["type"] == "commit" and head["sha"] == plan.commit,
+            "Stale nightly. Start a fresh run from the default branch.")
+
+
+def nightly_ref(api):
+    ref = api("/git/ref/tags/nightly", missing_ok=True)
+    if ref is None:
+        return None
+    require(ref["object"]["type"] == "commit", "Refusing to move an annotated nightly tag.")
+    return ref["object"]["sha"]
+
+
+def details(plan):
+    return {
+        "name": f"Nightly · Svitlycia TV Launcher {plan.version} · {plan.commit[:12]}",
+        "body": ("Preview build for Android TV 8.0 or later.\n\n"
+                 f"Version **{plan.version}** · Built from {plan.commit}.\n\n"
+                 "Download the signed APK and both source archives. Verify the three files with "
+                 "`sha256sum --check SHA256SUMS`.\n\n"
+                 f"<!-- svitlycia-nightly-v1 {plan.version} {plan.commit} -->"),
+        "prerelease": True, "make_latest": "false",
+    }
+
+
+def identify(record):
+    text = (record.get("body") or "").replace("\r\n", "\n")
+    match = re.search(r"<!-- svitlycia-nightly-v1 (" + VERSION + r") ([a-f0-9]{40}) -->\Z", text)
+    require(match and record["author"]["login"] == BOT and record["prerelease"]
+            and not record.get("immutable") and record["tag_name"] == "nightly",
+            "Refusing to edit a foreign, stable or immutable release.")
+    version, sha = match.groups()
+    plan = Plan(sha, version, True)
+    expected = details(plan)
+    require(text == expected["body"] and record["name"] == expected["name"],
+            "Nightly release notes or title have been edited.")
+    return plan
+
+
+def nightly_record(api):
+    records = [r for r in pages(api, "/releases") if r["tag_name"] == "nightly"]
+    require(len(records) <= 1, "Conflicting nightly releases.")
+    if not records:
+        require(not nightly_ref(api), "An unmanaged nightly tag already exists.")
+        return None
+    record = records[0]
+    plan = identify(record)
+    if record["draft"]:
+        require(record["target_commitish"] == plan.commit and not nightly_ref(api),
+                "Conflicting nightly draft or tag.")
+    else:
+        require(nightly_ref(api), "The nightly tag is missing.")
+    return record
+
+
+def manifest(checks):
+    return "".join(f"{sha}  {name}\n" for name, sha in checks.items()).encode("ascii")
+
+
+def complete(assets, plan):
+    files = {a["name"]: a for a in assets}
+    require(len(files) == len(assets) and set(files) == {*plan.files, "SHA256SUMS"},
+            "Incomplete nightly asset set.")
+    expected = manifest({name: digest(files[name], plan) for name in plan.files})
+    require(digest(files["SHA256SUMS"], plan) == hashlib.sha256(expected).hexdigest(),
+            "Invalid nightly SHA256SUMS.")
+    return files
+
+
+def asset_plan(asset):
+    """Recognize only our own canonical files and recoverable transaction names."""
+    label = asset.get("label") or ""
+    match = re.fullmatch(r"([^ ]+) \((" + VERSION + r"), ([a-f0-9]{40})\)", label)
+    require(match and asset["uploader"]["login"] == BOT, "Foreign nightly asset.")
+    name, version, sha = match.groups()
+    plan = Plan(sha, version, True)
+    require(name in [*plan.files, "SHA256SUMS"] and asset["name"] in
+            (name, f"candidate-{sha}-{name}", f"previous-{sha}-{name}"),
+            "Unexpected nightly filename or label.")
+    return plan, name
+
+
+def rename(api, asset, name):
+    changed = api(f"/releases/assets/{int(asset['id'])}", "PATCH",
+                  {"name": name, "label": asset["label"]})
+    require(changed["name"] == name and changed["digest"] == asset["digest"]
+            and changed["id"] == asset["id"], "Asset rename failed.")
+
+
+def remove(api, assets):
+    for asset in assets:
+        api(f"/releases/assets/{int(asset['id'])}", "DELETE")
+
+
+def files_at(api, path):
+    return list(pages(api, path + "/assets"))
+
+
+def check_inventory(api, path, expected):
+    # Download counters and timestamps can legitimately change during the swap.
+    def identity(a):
+        return (a["id"], a["name"], a["label"], a["uploader"]["login"],
+                a["state"], a["size"], a["digest"])
+
+    require(sorted(map(identity, files_at(api, path))) == sorted(map(identity, expected)),
+            "Nightly asset inventory changed during publication.")
+
+
+def verify_live(api, path, plan):
+    record = api(path)
+    require(not record["draft"] and identify(record) == plan
+            and nightly_ref(api) == plan.commit, "Nightly changed during publication.")
+    return complete(files_at(api, path), plan)
+
+
+def recover(api, path):
+    """The tag is the commit point. Before it moves, restore the previous files.
+    After it moves, finish updating metadata. This also handles a lost HTTP reply.
+    """
+    record = api(path)
+    old = identify(record)
+    tag = nightly_ref(api)
+    require(tag and not record["draft"], "Cannot recover a missing nightly.")
+    live, spare = [], []
+    for asset in files_at(api, path):
+        owner, name = asset_plan(asset)
+        if owner.commit == tag:
+            require(not asset["name"].startswith("candidate-"), "Unexpected candidate for live tag.")
+            live.append((asset, name, owner))
+        else:
+            spare.append((asset, name, owner))
+    require(live, "The nightly tag moved outside the workflow.")
+    active = live[0][2]
+    complete([dict(a, name=n) for a, n, _ in live], active)
+    if old != active:
+        require(all(a["name"] == n for a, n, _ in live)
+                and all(a["name"].startswith("previous-") for a, _, _ in spare),
+                "Unrecognized nightly tag change.")
+        complete([dict(a, name=n) for a, n, _ in spare], old)
+        api(path, "PATCH", details(active))
+    else:
+        for asset, name, owner in spare:
+            if asset["name"] == name:
+                rename(api, asset, f"candidate-{owner.commit}-{name}")
+        for asset, name, _ in live:
+            if asset["name"] != name:
+                rename(api, asset, name)
+    require(nightly_ref(api) == tag and identify(api(path)) == active, "Nightly changed.")
+    remove(api, [a for a, _, _ in spare])
+    verify_live(api, path, active)
+    return active
+
+
+def stage(api, path, plan, directory, prefix):
+    checks, uploads = {}, []
+    for name in [*plan.files, "SHA256SUMS"]:
+        file = directory / name
+        if name == "SHA256SUMS":
+            require(not file.is_symlink(), "Invalid checksum path.")
+            file.write_bytes(manifest(checks))
+        with file.open("rb") as stream:
+            checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+        params = urllib.parse.urlencode({"name": prefix + name, "label": plan.label(name)},
+                                        quote_via=urllib.parse.quote)
+        asset = api(f"{path}/assets?{params}", "POST", file=file)
+        require(asset["name"] == prefix + name and digest(dict(asset, name=name), plan) == checksum,
+                "Invalid nightly upload.")
+        uploads.append(asset)
+        checks[name] = checksum
+    return uploads
+
+
+def initial(api, plan, directory, record):
+    current_head(api, plan)
+    metadata = {**details(plan), "target_commitish": plan.commit}
+    if not record:
+        record = api("/releases", "POST", {**metadata, "tag_name": plan.tag, "draft": True})
+    path = f"/releases/{int(record['id'])}"
+    old = identify(record)
+    require(record["draft"], "Not the first nightly draft.")
+    partial = files_at(api, path)
+    require(all(asset_plan(a)[0] == old and a["name"] in [*old.files, "SHA256SUMS"]
+                for a in partial), "Unexpected files in first nightly draft.")
+    remove(api, partial)
+    if old != plan:
+        api(path, "PATCH", metadata)
+    staged = stage(api, path, plan, directory, "")
+    complete(staged, plan)
+    check_inventory(api, path, staged)
+    draft = api(path)
+    require(identify(draft) == plan and draft["draft"] and
+            draft["target_commitish"] == plan.commit and not nightly_ref(api), "Draft changed.")
+    current_head(api, plan)
+    # Publishing the first draft creates the single lightweight tag at this exact commit.
+    api(path, "PATCH", {**metadata, "draft": False})
+    verify_live(api, path, plan)
+
+
+def replace_nightly(api, path, previous, plan, directory):
+    def check_previous():
+        record = api(path)
+        require(not record["draft"] and identify(record) == previous
+                and nightly_ref(api) == previous.commit, "Nightly changed during upload.")
+
+    old = verify_live(api, path, previous)
+    prefix = f"candidate-{plan.commit}-"
+    try:
+        pending = stage(api, path, plan, directory, prefix)
+        check_inventory(api, path, [*old.values(), *pending])
+        candidates = complete([dict(a, name=a["name"].removeprefix(prefix)) for a in pending], plan)
+        check_previous()
+        current_head(api, plan)
+        backups = []
+        for name, new in candidates.items():
+            previous_name = f"previous-{previous.commit}-{name}"
+            rename(api, old[name], previous_name)
+            rename(api, new, name)
+            backups.append(dict(old[name], name=previous_name))
+        check_inventory(api, path, [*backups, *candidates.values()])
+        current_head(api, plan)
+        check_previous()
+        api("/git/refs/tags/nightly", "PATCH", {"sha": plan.commit, "force": True})
+        require(recover(api, path) == plan, "Tag was not updated.")
+    except Exception:
+        recover(api, path)
+        raise
+
+
+def publish_nightly(api, plan, directory):
+    current_head(api, plan)
+    record = nightly_record(api)
+    if not record or record["draft"]:
+        initial(api, plan, directory, record)
+    else:
+        path = f"/releases/{int(record['id'])}"
+        active = recover(api, path)
+        if plan != active:
+            replace_nightly(api, path, active, plan, directory)
+    print(f"Nightly is ready at {plan.commit}.")
+
+
 def publish(api, plan, directory):
     if published(api, plan):
         print("Already published. Leaving the release untouched.")
@@ -215,6 +464,8 @@ def publish(api, plan, directory):
     for name in plan.files:
         file = directory / name
         require(file.is_file() and not file.is_symlink() and file.stat().st_size > 0, f"Missing {name}.")
+    if plan.nightly:
+        return publish_nightly(api, plan, directory)
     check_tag(api, plan)
     release = find_draft(api, plan)
     path = f"/releases/{int(release['id'])}"
@@ -225,7 +476,7 @@ def publish(api, plan, directory):
     checks = {}
     for name in plan.files:
         checks[name] = add_asset(api, path, plan, directory / name, assets.get(name))
-    text = "".join(f"{sha}  {name}\n" for name, sha in checks.items()).encode("ascii")
+    text = manifest(checks)
     require(not sums.is_symlink(), "Invalid checksum path.")
     sums.write_bytes(text)
     checks[sums.name] = add_asset(api, path, plan, sums, assets.get(sums.name))
@@ -235,12 +486,15 @@ def publish(api, plan, directory):
             "Release assets changed during verification.")
     check_tag(api, plan)
     owned_draft(api(path), plan)
-    if plan.nightly:
-        require(set(checks) == set(final), "Unexpected assets in the nightly draft.")
-        api(path, "PATCH", {"draft": False, "prerelease": True, "make_latest": "false"})
-        print(f"Published {plan.tag} as a prerelease.")
-    else:
-        print(f"Draft for {plan.tag} is ready for human review.")
+    print(f"Draft for {plan.tag} is ready for human review.")
+
+
+def verify_archives(directory, plan):
+    # Nightly filenames intentionally carry no revision. Both exporters embed
+    # their exact checkout SHA in the archive comment.
+    for name in plan.files[1:]:
+        with ZipFile(directory / name) as archive:
+            require(archive.comment == plan.commit.encode("ascii"), f"Wrong revision in {name}.")
 
 
 def main():
@@ -251,7 +505,7 @@ def main():
     api = GitHub()
     if args.command == "plan":
         skip = published(api, plan)
-        if not skip:
+        if not skip and not plan.nightly:
             check_tag(api, plan)
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"skip={str(skip).lower()}", f"commit={plan.commit}", f"version={plan.version}",
@@ -259,11 +513,12 @@ def main():
         print(f"{plan.tag} already published." if skip else f"Build {plan.tag} from {plan.commit}.")
     else:
         require(plan.commit == os.environ["BUILD_COMMIT"], "Tag changed after planning.")
+        verify_archives(Path("bundle"), plan)
         publish(api, plan, Path("bundle"))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, OSError, BadZipFile, subprocess.CalledProcessError) as error:
         sys.exit(f"Release failed: {error}")

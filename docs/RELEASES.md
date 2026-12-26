@@ -1,18 +1,34 @@
 # Android releases
 
-The **Android releases** workflow signs a universal APK for Android TV 8.0 and later. Both channels use the same release certificate and Android package.
+The **Android releases** workflow signs a universal APK for Android TV 8.0 and later. Nightly and versioned builds use the same Android package and release certificate.
 
 | Trigger | Result |
 | --- | --- |
-| Daily at 02:17 UTC, or a manual run with the tag field empty | A **prerelease** for the default branch commit, never marked Latest. An existing nightly for the same commit is skipped. |
-| Push a new version tag such as `v1.2.3` | A **draft** for that tag. Review it in Releases and publish it yourself. |
-| Manual run with an existing version tag | Create or resume that draft. Published releases stay untouched. |
+| Daily at 02:17 UTC or a manual run with an empty tag field | Updates the **Nightly** prerelease when the default branch has a new commit. |
+| A new version tag such as `v1.2.3` | Creates a **draft** for manual review and publication. |
+| A manual run with an existing version tag | Creates or resumes its draft. Published versions stay untouched. |
+
+## Nightly downloads
+
+The [Nightly prerelease](https://github.com/UzixLS/Svitlycia-TV-Launcher-Android/releases/tag/nightly) has four files with permanent names.
+
+| File | Contents |
+| --- | --- |
+| `Svitlycia-nightly.apk` | Signed preview build |
+| `Svitlycia-nightly-source.zip` | App sources and build scripts for the exact commit |
+| `Svitlycia-nightly-dependencies.zip` | Dependency sources, including both FFmpeg revisions |
+| `SHA256SUMS` | SHA-256 checksums of the three downloads |
+
+Download all four into one directory and run `sha256sum --check SHA256SUMS` there to verify the set. Keep both source archives with the APK when redistributing it.
+
+After each successful update, `nightly` points to the exact commit used for the APK. The APK keeps the version from Gradle, so two builds can have the same version number. Use the commit ID on the release page to tell them apart. Nightly is never marked **Latest**.
 
 ## One-time setup
 
-1. Enable GitHub Actions. Protect the default branch and restrict who can create or move `v*` tags. Allow the built-in `GITHUB_TOKEN` to dispatch workflows and manage releases. No personal access token is needed.
-2. In **Settings → Environments**, create **`release-signing`**. Under **Deployment branches and tags**, select **Selected branches and tags**. Add just the default **branch** by its exact name, for example `main`. Do not add a tag rule. Keep signing secrets in this environment only. A required reviewer will also pause nightly signing.
-3. Choose a long-lived Android release keystore. Keep an encrypted backup and store the passwords separately. An existing app needs its original release identity. A new key cannot update a developer-signed installation in place. Back up the app settings before switching.
+1. Enable GitHub Actions. Protect the default branch and restrict who can create or move `v*` tags. Allow the built-in `GITHUB_TOKEN` to dispatch workflows and manage releases.
+2. Allow the workflow to update the `nightly` tag and replace its release files. Immutable releases and rules that block updates to this tag prevent rolling updates.
+3. In **Settings → Environments**, create **`release-signing`**. Under **Deployment branches and tags**, select **Selected branches and tags**. Add only the default branch by its exact name (`master` here). Keep signing secrets in this environment. A required reviewer will also pause nightly signing.
+4. Choose a long-lived Android release keystore. Keep an encrypted backup and store the passwords separately. An existing app needs its original release identity. A new key cannot update a developer-signed installation in place. Back up the app settings before switching.
 
 ### Windows example for a new signing identity
 
@@ -43,19 +59,26 @@ With the GitHub CLI signed in, replace `OWNER/REPO` with the exact repository na
 
 Keep the encoded value below GitHub's 48 KB secret limit. Base64 provides no confidentiality. Never use an Android debug key.
 
+## Update Nightly
+
+1. Go to **Actions → Android releases → Run workflow**, select the default branch and leave the tag field empty. Use this option if the scheduled run is delayed.
+2. Check the **publish** job and confirm that the commit on the Nightly page matches the workflow run. Runs for an already published commit are skipped. The workflow rejects stale reruns to keep older builds from replacing newer ones.
+
+Only one Nightly run can publish at a time. The workflow checks the new files before replacing the previous set in the same prerelease. GitHub updates assets, release details and tags in separate API calls. A download can briefly be unavailable or belong to a different build during the switch. If verification fails, wait for the run to finish and download all four files again.
+
+If the switch fails, the workflow tries to restore the previous set. After an interrupted run, start a fresh run from the default branch to recover automatically. If permissions block recovery or the files cannot be matched to a single build, inspect the run logs, tag and asset checksums before making any manual changes.
+
 ## Prepare a version
 
-1. Increase `versionCode` and set `versionName` in `app/build.gradle.kts`, then merge the changes into the default branch. Use three numeric components, for example `1.2.3`. Nightlies retain the source version and include the short commit ID in the APK filename.
+1. Increase `versionCode` and set `versionName` in `app/build.gradle.kts`, then merge the changes into the default branch. Use three numeric components, for example `1.2.3`.
 2. Push a new `v1.2.3` tag pointing at that commit. The **Request version draft** workflow starts **Android releases** on the default branch. The tag must be reachable from that branch and match both Gradle and the APK manifest.
-3. To retry or use an older tag, go to **Actions → Android releases → Run workflow**, select the default branch and enter the existing tag. **Leaving the field empty publishes a nightly.**
+3. To run this manually, go to **Actions → Android releases → Run workflow**, select the default branch and enter the existing version tag.
 4. In **Releases**, verify the files, edit the draft notes and choose **Publish release** when ready. The workflow never publishes a version draft.
 
-Each release includes a signed APK, a project source ZIP, a dependency source ZIP with both FFmpeg revisions, and `SHA256SUMS`. Keep both archives with the APK. In the download directory run `sha256sum --check SHA256SUMS` to verify the three files.
+For `v1.2.3`, the file prefix is `Svitlycia-1.2.3`. Use the same checksum command as for Nightly. If an upload stops, retry with the same tag. Completed files and draft notes are preserved. The workflow stops for review if it finds a conflicting file, a draft owned by someone else or a moved tag.
 
-## Checks and recovery
+## Build checks
 
 - A read-only Ubuntu job uses JDK 21 and the [Android build setup](BUILD.md). It runs `:app:assembleRelease :app:testDebugUnitTest :app:lintRelease`. A separate runner signs the APK. Only the final job has permission to write release assets.
-- Each nightly uses `nightly-<full commit SHA>`. The workflow leaves earlier releases and their tags in place and supports immutable releases. GitHub may delay scheduled runs or disable them after 60 days of inactivity in a public repository.
-- If an upload stops, rerun from the default branch with the same tag. The workflow keeps completed assets, uses their actual GitHub SHA-256 digests and leaves your draft notes intact. It can replace an empty, unfinished upload from its own draft. A foreign draft, moved tag or conflicting asset stops the workflow for review.
 - When runtime dependencies change, inspect `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` and update the reviewed source pins in `tools/release/sources.py`. A mismatch or unavailable source prevents publication. See [build and licensing details](BUILD.md).
 - To exercise publication logic offline, run `python3 -m unittest discover -s tools/release` with Python 3.12. This creates no tags, releases or signing keys.

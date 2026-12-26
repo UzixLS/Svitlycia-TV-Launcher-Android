@@ -13,7 +13,7 @@
 
 ## Get started
 
-1. [Build and install the APK](docs/BUILD.md) on **Android TV 8.0 or later**. You can try Svitlycia from the app drawer before choosing it as your Home app.
+1. [Download the Nightly APK](https://github.com/UzixLS/Svitlycia-TV-Launcher-Android/releases/download/nightly/Svitlycia-nightly.apk) for **Android TV 8.0 or later**. See the [release notes and checksums](https://github.com/UzixLS/Svitlycia-TV-Launcher-Android/releases/tag/nightly). After installing this preview, try it from the app drawer before choosing Svitlycia as your Home app.
 2. Connect a USB drive and allow access to the media you want to see. To add an SMB share, open **⋮ → Launcher settings → Network folders**.
 3. Press **OK** to expand a folder, then select a video, song or photo to open it in the built-in player. **Back** returns you to the same file.
 
