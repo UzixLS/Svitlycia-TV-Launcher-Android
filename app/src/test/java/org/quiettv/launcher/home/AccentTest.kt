@@ -15,24 +15,58 @@ class AccentTest {
         return (maxOf(a, b) + .05f) / (minOf(a, b) + .05f)
     }
 
-    @Test fun previousProfilesUseTheOriginalColorsAndStoredNamesAreStable() {
+    @Test fun missingAndSavedDefaultFollowTheThemeWithoutChangingOtherSavedChoices() {
         assertEquals(Accent.DEFAULT, Preferences().accent)
         assertEquals(Accent.DEFAULT, Accent.stored(null))
         assertEquals(Accent.DEFAULT, Accent.stored("missing"))
         for (value in Accent.entries) assertEquals(value, Accent.stored(value.name))
 
+        for (light in listOf(true, false)) {
+            for (stored in listOf(null, "DEFAULT", "missing")) {
+                assertEquals(Palette(light).accent, Palette(light, Accent.stored(stored)).accent)
+            }
+            val standard = Palette(light)
+            for (manual in listOf(Accent.RED, Accent.AMBER)) {
+                val chosen = Palette(light, Accent.stored(manual.name))
+                assertNotEquals(standard.accent, chosen.accent)
+                assertNotEquals(standard.focusStart, chosen.focusStart)
+                assertNotEquals(standard.focusEnd, chosen.focusEnd)
+            }
+        }
+    }
+
+    @Test fun standardFocusUsesEmbroideryRedByDayAndWarmWindowGoldAtNight() {
         val day = Palette(true)
-        assertEquals(Color(0xFF175144), day.accent)
-        assertEquals(Color(0xFF125847), day.focusStart)
-        assertEquals(Color(0xFF0B493E), day.focusEnd)
-        assertEquals(Color(0xFF003B2F), day.focusLine)
+        assertEquals(Color(0xFF9A0017), day.accent)
+        assertEquals(Color(0xFFB4001A), day.focusStart)
+        assertEquals(Color(0xFF8B0017), day.focusEnd)
+        assertEquals(Color(0xFF680012), day.focusLine)
         assertEquals(Color.White, day.focusText)
         val night = Palette(false)
-        assertEquals(Color(0xFF94DAFF), night.accent)
-        assertEquals(Color(0xFFC9F5FF), night.focusStart)
-        assertEquals(Color(0xFF79C7FF), night.focusEnd)
-        assertEquals(Color(0xFFE6FBFF), night.focusLine)
+        assertEquals(Color(0xFFFED04C), night.accent)
+        assertEquals(Color(0xFFFEE16E), night.focusStart)
+        assertEquals(Color(0xFFFEC92F), night.focusEnd)
+        assertEquals(Color(0xFFFFF3BC), night.focusLine)
         assertEquals(Color(0xFF062239), night.focusText)
+    }
+
+    @Test fun standardOutlineStandsOutOnNestedBandsAndFavoriteLabelsSurviveTheirDecoration() {
+        for (p in listOf(Palette(true), Palette(false))) {
+            // CatalogPainter surrounds the focus with a solid stroke on alternating depth bands.
+            val evenBand = if (p.light) Color(0xFFD8B98D) else Color(0xFF6D69A6)
+            val favoriteTiles = if (p.light) listOf(Color(0xFFE7EDE4), Color(0xFFF3E7CE)) else listOf(p.card)
+            for (background in favoriteTiles + listOf(p.nesting, evenBand)) {
+                assertTrue(contrast(p.focusLine, background) >= 3f)
+                assertTrue(contrast(p.focusStart, background) >= 3f)
+                assertTrue(contrast(p.focusEnd, background) >= 3f)
+            }
+            for (tile in favoriteTiles) assertTrue(contrast(p.accent, tile) >= 4.5f)
+            // A decorative ring may pass behind text on a selected favorite.
+            for (edge in listOf(p.focusStart, p.focusEnd)) {
+                val decorated = p.focusText.copy(alpha = .085f).compositeOver(edge)
+                assertTrue(contrast(p.focusText, decorated) >= 4.5f)
+            }
+        }
     }
 
     @Test fun allInteractiveColorsRemainDistinctAndReadableOnBothThemes() {

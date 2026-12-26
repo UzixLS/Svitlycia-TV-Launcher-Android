@@ -12,6 +12,10 @@ Version 0.1.19 introduces the name **Svitlycia TV Launcher** and a new icon. The
 
 The package, service components, Keystore entries, encrypted storage identifiers, IPTV request headers, JNI symbols and development flags keep their existing technical identifiers. A different signing key requires a separate migration and cannot update a production installation in place.
 
+## Accent and theme
+
+Under **Settings → Accent color**, the default selection follows the theme. It uses embroidery red with white text in the light theme and window yellow with dark text in the dark theme. System mode follows Android. Choosing a specific color, such as Red, keeps that hue in both themes. Version 0.1.20 preserves the saved choice, the background, and the original playback controls.
+
 ## Section limits and navigation
 
 **Settings → Sections → choose a section → Item limit** controls how many items appear before the Expand action. Favorites, drives, network shares, playlists and app channels each start without a limit. Choose a value from 1 to 9,999 per section with the left and right arrows, then confirm with OK. Folders and IPTV groups each count as one top-level item. Their children and the Expand action never count against the limit. The limit can be changed independently of the layout. With hidden items, the last few visible tiles fade toward Expand. The selected tile stays legible. Expand selects the first hidden item. Entering a folder opens the complete section so that the folder remains accessible. Leaving the section collapses it, while returning from a file or card keeps the selection. Navigation aims for the screen center within the available scroll range. In a horizontal row, left and right move along it and up and down go straight to adjacent sections. Rows keep complete tiles visible.

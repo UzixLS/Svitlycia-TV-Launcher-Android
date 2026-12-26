@@ -42,10 +42,12 @@ private fun Color.tone(target: Float): Color {
 
 private fun Accent.colors(light: Boolean): FocusColors {
     val hue = when (this) {
+        // The embroidery red in drawable-nodpi/svitlycia_mark.png is darkened for white text.
+        // The night accent and highlight use the two yellows of the illuminated window.
         Accent.DEFAULT -> return if (light) {
-            FocusColors(Color(0xFF175144), Color(0xFF125847), Color(0xFF0B493E), Color(0xFF003B2F))
+            FocusColors(Color(0xFF9A0017), Color(0xFFB4001A), Color(0xFF8B0017), Color(0xFF680012))
         } else {
-            FocusColors(Color(0xFF94DAFF), Color(0xFFC9F5FF), Color(0xFF79C7FF), Color(0xFFE6FBFF))
+            FocusColors(Color(0xFFFED04C), Color(0xFFFEE16E), Color(0xFFFEC92F), Color(0xFFFFF3BC))
         }
         Accent.BLUE -> Color(0xFF1370FF)
         Accent.CYAN -> Color(0xFF00B3E5)
