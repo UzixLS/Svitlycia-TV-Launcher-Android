@@ -81,18 +81,20 @@ internal object Probe {
         model.update(model.prefs.copy(grid = grid, mode = if (light) Mode.LIGHT else Mode.DARK))
         activity.lifecycleScope.launch {
             delay(3400)
-            fun event(code: Int, repeat: Int = 0, name: String = "") {
+            fun event(code: Int, name: String = "", holdStart: Long? = null, repeat: Int = 0) {
                 val t = now()
                 if (name.isNotEmpty()) {
                     sample?.let { log("coalesced ${it.name}") }
                     sample = Sample(name, t, focus)
                 }
-                activity.dispatchKeyEvent(KeyEvent(t,t,KeyEvent.ACTION_DOWN,code,repeat))
-                if (repeat == 0) activity.dispatchKeyEvent(KeyEvent(t,t,KeyEvent.ACTION_UP,code,0))
-            }
-            fun endHold(code: Int) {
-                val t = now()
-                activity.dispatchKeyEvent(KeyEvent(t,t,KeyEvent.ACTION_UP,code,0))
+                activity.dispatchKeyEvent(KeyEvent(holdStart ?: t, t, KeyEvent.ACTION_DOWN, code, repeat))
+                if (holdStart == null) {
+                    activity.dispatchKeyEvent(KeyEvent(t, now(), KeyEvent.ACTION_UP, code, 0))
+                } else if (navigator.current.value == focus) {
+                    // A fractional step is not waiting for a new frame.
+                    sample = null
+                    log("noMove $name")
+                }
             }
             val down = KeyEvent.KEYCODE_DPAD_DOWN
             val right = KeyEvent.KEYCODE_DPAD_RIGHT
@@ -113,11 +115,14 @@ internal object Probe {
                         event(down, name = "tap$it")
                         delay(380)
                     }
-                    repeat(16) {
-                        event(down, repeat = it + 1, name = "hold$it")
-                        delay(95)
+                    val holdStart = now()
+                    event(down, "hold0", holdStart)
+                    delay(305)
+                    repeat(49) {
+                        event(down, "hold${it + 1}", holdStart, repeat = it + 1)
+                        delay(40)
                     }
-                    endHold(down)
+                    activity.dispatchKeyEvent(KeyEvent(holdStart, now(), KeyEvent.ACTION_UP, down, 0))
                     delay(600)
                 }
                 // Advance in batches. Measure geometry only after the final row has been drawn.

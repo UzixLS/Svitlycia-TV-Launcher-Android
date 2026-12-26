@@ -42,7 +42,7 @@ Start a fresh run for each combination. The standard sequence opens A, navigates
 - `eventToCommitMs` measures the time from synthetic key dispatch on the UI thread to the frame-commit callback for the new selection. Remote transmission, ADB latency and physical display scan-out are outside this interval. Compare runs on the same display and build type. Count `coalesced` events separately.
 - `commits` contains marker coordinates for submitted frames. A six-pixel magenta stripe marks the target row. PixelCopy reads a one-pixel-wide vertical strip of the synthetic window. `pixels` contains the observed row coordinates. No image is saved.
 - `stable=true` means the stripe stayed at its initial Y coordinate for all sampled frames. The launcher can intentionally recenter the selection. If `stable=false`, compare the trajectory, final focus and expected layout. A missing marker can mean the row left the viewport. The probe assumes the regular header height in each theme.
-- Repeated events use a fresh key-down timestamp on each dispatch. Use a physical remote to check continuous acceleration, reversal and the final step on release.
+- A hold starts with one key-down, waits 305 ms, sends 49 repeats about 40 ms apart and ends with one key-up. All events share the same down time. `noMove` indicates an event without a selection change, such as a fractional step during acceleration. Exclude it from latency samples. Use a physical remote to check device-specific timing and reversals.
 
 Remove the probe you installed when finished.
 
