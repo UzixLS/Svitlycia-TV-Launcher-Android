@@ -62,8 +62,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+      - name: Ensure Android SDK packages
+        run: bash pipeline/tools/release/android-sdk.sh build
       - name: Build, test and collect matching sources
         working-directory: project
         env:
@@ -104,7 +104,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: sdkmanager "build-tools;36.0.0"
+      - name: Ensure Android signing tools
+        run: bash tools/release/android-sdk.sh sign
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.build.outputs.artifact }}
