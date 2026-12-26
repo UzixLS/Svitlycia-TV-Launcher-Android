@@ -70,7 +70,7 @@ To test local video without audio output, audio focus or bookmark updates, use `
 
 The `local` variant uses release settings with debugging disabled. Both `local` and `debug` use the Android debug signing configuration. If `.local/debug.keystore` exists, the build uses it as the debug keystore. Keep private keys outside version control.
 
-All variants use the package ID `org.quiettv.launcher`. An update must have a compatible signing identity. Back up your [settings](BACKUP.md) before changing signing keys or uninstalling the app. For distribution, configure your own [release signing](https://developer.android.com/studio/publish/app-signing). The repository contains no release keys.
+All variants use the package ID `org.quiettv.launcher`. An update must have a compatible signing identity. Back up your [settings](BACKUP.md) before changing signing keys or uninstalling the app. For distribution, configure your own [release signing](https://developer.android.com/studio/publish/app-signing). The repository contains no release keys. See [Android releases](RELEASES.md) for signing setup, nightly builds and version drafts on GitHub Actions.
 
 ## Dependencies and sources
 
