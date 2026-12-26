@@ -1,5 +1,10 @@
 package org.quiettv.launcher.home
 
+import org.quiettv.launcher.data.Kind
+import org.quiettv.launcher.data.Volume
+import org.quiettv.launcher.favorites.FavoriteItem
+import org.quiettv.launcher.prefs.Preferences
+
 internal enum class ShortcutOrigin { FAVORITES, RECENT, MENU }
 
 internal enum class FavoriteAction { OPEN, LOCATE, RESTART }
@@ -9,10 +14,39 @@ internal class FavoriteRequest(
     val id: String, val action: FavoriteAction, val origin: ShortcutOrigin = ShortcutOrigin.FAVORITES,
 )
 
+internal sealed interface ShortcutDestination
+
 internal class FavoriteJumpRequest(
     val volume: String, val entry: String, val parents: List<String>, val id: String, val folder: Boolean,
     val origin: ShortcutOrigin = ShortcutOrigin.FAVORITES,
-)
+) : ShortcutDestination {
+    fun visiblePath(prefs: Preferences): Pair<String, Set<String>>? =
+        if ((folder || origin != ShortcutOrigin.FAVORITES) && (prefs.hidden.isNotEmpty() || volume in prefs.hiddenVolumes))
+            volume to (parents + entry).toSet() else null
+}
+
+internal class ShortcutPlayback(val file: Item) : ShortcutDestination
+internal data object UnsupportedFile : ShortcutDestination
+
+/** History locates a file. A favorite plays it. A station plays from either location.
+ * Only queues that can advance to another item need to filter the source again. */
+internal fun FavoriteRequest.destination(
+    target: FavoriteItem, visible: () -> List<Volume>,
+): ShortcutDestination? {
+    val entry = target.entry ?: return null
+    val volume = target.volume ?: return null
+    val locate = action == FavoriteAction.LOCATE
+    if (locate || entry.kind == Kind.FOLDER || origin != ShortcutOrigin.FAVORITES && !volume.isPlaylist()) {
+        return FavoriteJumpRequest(volume, entry.id, target.parents, target.id, entry.kind == Kind.FOLDER && !locate, origin)
+    }
+    if (entry.kind == Kind.OTHER) return UnsupportedFile
+    val queue = if (volume.isPlaylist() || entry.kind == Kind.AUDIO || entry.kind == Kind.PHOTO) {
+        val siblings = visible().firstOrNull { it.id == volume }?.visibleSiblings(target.parents)
+        // A hidden shortcut itself stays playable. Never include unrelated hidden media.
+        siblings?.takeIf { list -> list.any { it.id == entry.id } }
+    } else null
+    return ShortcutPlayback(Item(volume, entry, target.parents, queue ?: listOf(entry)))
+}
 
 /**
  * Owned by the UI thread. Cancellation invalidates both network callbacks and a jump awaiting

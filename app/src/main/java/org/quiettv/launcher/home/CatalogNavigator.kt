@@ -84,6 +84,12 @@ internal class CatalogNavigator(
     private val build: (Map<String, List<String>>, String?) -> Sections,
 ) {
     private var layout = CatalogLayout(initialSections(), geometry)
+    // A navigator is scoped to one immutable catalogue, settings and geometry.
+    // Keep one parent index only while browsing its child, never a frame or cursor.
+    private class Parent(
+        val volume: String, val paths: Map<String, List<String>>, val full: String?, val layout: CatalogLayout,
+    )
+    private var parentLayout: Parent? = null
     private var viewport = cursor.lastFrame?.takeIf { it.layout.geometry == geometry }?.viewport
         ?: (930 * geometry.density).roundToInt()
     var frame by mutableStateOf(initialFrame())
@@ -129,22 +135,21 @@ internal class CatalogNavigator(
                 return expanded
             }
         }
-        cursor.recent?.let { position ->
-            val key = sections.recentAt(position.id, position.index)
-            if (key !in sections.nav && sections.revealTarget(moreKey(RECENT_SECTION)) != null) {
-                cursor.fullSection = RECENT_SECTION
-                return build(cursor.paths, RECENT_SECTION)
-            }
-        }
-        val favorite = cursor.favorite ?: return sections
-        val key = sections.favoriteAt(favorite.id, favorite.index)
-        // A reordering operation can move the selected card beyond the preview.
-        // Expand before building the first frame so it never blinks at the top.
-        if (key !in sections.nav && sections.revealTarget(moreKey(FAVORITES_SECTION)) != null) {
-            cursor.fullSection = FAVORITES_SECTION
-            return build(cursor.paths, FAVORITES_SECTION)
-        }
-        return sections
+        val reveal = sections.hiddenShortcutSection() ?: return sections
+        cursor.fullSection = reveal
+        return build(cursor.paths, reveal)
+    }
+
+    // Both rows restore an identity or its nearest successor. Pick that key
+    // before comparing it with the preview, so removal can also reveal a row.
+    private fun Sections.hiddenShortcutSection(): String? {
+        val history = cursor.recent
+        val position = history ?: cursor.favorite ?: return null
+        val id = if (history != null) RECENT_SECTION else FAVORITES_SECTION
+        if (revealTarget(moreKey(id)) == null) return null
+        val key = if (history != null) recentAt(position.id, position.index)
+            else favoriteAt(position.id, position.index)
+        return id.takeIf { key !in nav }
     }
 
     private fun initialFrame(): CatalogFrame {
@@ -223,6 +228,7 @@ internal class CatalogNavigator(
     private fun set(key: String, resetColumn: Boolean = true) {
         beforeMove = cursor.selected
         val destination = layout.sections.row(key)?.sectionId
+        if (parentLayout?.volume != destination) parentLayout = null
         val previous = cursor.fullSection ?: layout.sections.row(cursor.selected)?.sectionId
         if (previous != null && previous != destination &&
             (previous == cursor.fullSection ||
@@ -287,11 +293,32 @@ internal class CatalogNavigator(
         }
     }
 
+    // A horizontal row can contain thousands of cells. Bound both the index
+    // and its generated strings, including keys made from deeply nested paths.
+    private fun canKeepParent(): Boolean {
+        var keys = 12_288
+        var chars = 512 * 1024
+        if (layout.sections.rows.size > keys) return false
+        for (row in layout.sections.rows) {
+            keys -= row.keys.size
+            if (keys < 0) return false
+            for (i in row.keys.indices) {
+                chars -= row.keys[i].length
+                if (chars < 0) return false
+            }
+        }
+        return true
+    }
+
     private fun rebuild(
         paths: Map<String, List<String>>, full: String? = cursor.fullSection,
-        prepared: CatalogLayout? = null,
+        prepared: CatalogLayout? = null, opening: String? = null,
     ) {
         if (cursor.paths == paths && cursor.fullSection == full) return
+        val saved = parentLayout?.takeIf { it.paths == paths && it.full == full }
+        parentLayout = if (opening != null && canKeepParent()) {
+            Parent(opening, cursor.paths, cursor.fullSection, layout)
+        } else null
         cursor.fullSection?.takeIf { it != full }?.let(::forgetSelection)
         for ((volume, old) in cursor.paths) if (volume.isNetworkSection()) {
             val keep = paths[volume].orEmpty()
@@ -302,7 +329,7 @@ internal class CatalogNavigator(
             }
         }
         cursor.paths = paths
-        layout = prepared ?: CatalogLayout(build(paths, full), geometry)
+        layout = prepared ?: saved?.layout ?: CatalogLayout(build(paths, full), geometry)
         cursor.fullSection = layout.sections.expandedLimit
     }
 
@@ -503,8 +530,9 @@ internal class CatalogNavigator(
         if (key !in structure.nav) return
         val (path, target) = node.toggle()
         val paths = if (path.isEmpty()) cursor.paths - node.volume else cursor.paths + (node.volume to path)
-        rebuild(paths)
         val opening = !node.close && !node.expanded
+        val directChild = opening && node.parents == cursor.paths[node.volume].orEmpty()
+        rebuild(paths, opening = node.volume.takeIf { directChild })
         val destination = if (opening) geometry.childTarget(layout, key, node.firstChildFileKey(), target, viewport)
             else target
         // A visible folder temporarily shows all siblings. The viewer may then

@@ -1,6 +1,7 @@
 package org.quiettv.launcher.home
 
 import org.quiettv.launcher.channels.AppChannel
+import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.NowPlaying
 import org.quiettv.launcher.data.TvApp
 import org.quiettv.launcher.data.Volume
@@ -195,7 +196,15 @@ class Sections(
     sources: Map<String, TvApp> = emptyMap(),
     fullSection: String? = null,
     val recent: List<FavoriteItem> = emptyList(),
+    previous: Sections? = null,
 ) {
+    // Reuse only immutable file data. Rows, headings and navigation belong to this
+    // snapshot and must never retain the previous Sections or its layout.
+    private class FileWindow(
+        val entries: List<Entry>, val open: List<String>,
+        val limit: Int?, val items: List<Item>,
+    )
+    private val windows = HashMap<String, FileWindow>()
     private val programs = mutableMapOf<String, List<Program>>()
     private val reveals = mutableMapOf<String, String>()
     private val fades = mutableMapOf<String, Float>()
@@ -288,7 +297,12 @@ class Sections(
                 add(SectionRow.Message(status, drive.id))
                 continue
             }
-            val items = Catalog.items(drive, expanded[id].orEmpty(), limit ?: Int.MAX_VALUE)
+            val open = expanded[id].orEmpty()
+            val files = previous?.windows?.get(id)?.takeIf {
+                it.entries === drive.entries && it.open == open && it.limit == limit
+            } ?: FileWindow(drive.entries, open, limit, Catalog.items(drive, open, limit ?: Int.MAX_VALUE))
+            windows[id] = files
+            val items = files.items
             val window = SectionWindow(id, maxOf(items.size, drive.entries.size), limit)
             if (window.clipped) {
                 reveals[moreKey(id)] = Item.keyOf(id, drive.entries[window.visible].id)

@@ -101,7 +101,10 @@ fun QuietHome(
         val geometry = RowGeometry(density, p.fontScale, if (p.grid) columns else 1, light)
         val navigator = remember(favorites, playing, drives, geometry, access, p.sections, channels, sources, historyRow) {
             CatalogNavigator(cursor, geometry, model::expandNetwork) { expanded, full ->
-                Sections(favorites, playing, drives, expanded, columns, access, p.sections, p.grid, channels, sources, full, historyRow)
+                Sections(
+                    favorites, playing, drives, expanded, columns, access, p.sections, p.grid, channels, sources, full,
+                    historyRow, previous = cursor.lastFrame?.layout?.sections,
+                )
             }
         }
         LaunchedEffect(navigator) { navigator.refresh() }
@@ -162,8 +165,6 @@ fun QuietHome(
                     else -> favorites
                 }
                 val target = targets.firstOrNull { it.id == request.id && it.state == FavoriteState.READY }
-                val entry = target?.entry
-                val volume = target?.volume
                 when {
                     target == null -> toast(if (history) R.string.recent_unavailable else R.string.action_unavailable)
                     target.app != null -> if (!openApp(owner, target.app.id)) toast(R.string.unavailable)
@@ -171,24 +172,20 @@ fun QuietHome(
                         if (!model.playCard(target.card)) toast(R.string.unavailable)
                         else if (!history) model.record(link)
                     }
-                    entry == null || volume == null -> toast(R.string.action_unavailable)
-                    request.action == FavoriteAction.LOCATE || entry.kind == Kind.FOLDER ||
-                        history && !volume.isPlaylist() -> {
-                        val folder = entry.kind == Kind.FOLDER && request.action != FavoriteAction.LOCATE
-                        // A hidden folder may be entered via its shortcut for this visit only.
-                        keep = if ((folder || history) && (prefs.hidden.isNotEmpty() || volume in prefs.hiddenVolumes))
-                            volume to (target.parents + entry.id).toSet() else null
-                        lookup.defer(request, FavoriteJumpRequest(volume, entry.id, target.parents, target.id, folder, request.origin))
-                    }
-                    entry.kind == Kind.OTHER -> toast(R.string.other_detail)
                     else -> {
-                        val visible = (if (!fresh && keep == null) drives else Favorites.visible(all, prefs))
-                            .firstOrNull { it.id == volume }
-                        val siblings = visible?.visibleSiblings(target.parents).orEmpty()
-                        // A hidden shortcut itself stays playable. Do not silently include
-                        // unrelated hidden media in an audio/photo/live queue.
-                        val playlist = siblings.takeIf { list -> list.any { it.id == entry.id } } ?: listOf(entry)
-                        queue(Item(volume, entry, target.parents, playlist), true, request.action == FavoriteAction.RESTART, history)
+                        val destination = request.destination(target) {
+                            if (!fresh && keep == null) drives else Favorites.visible(all, prefs)
+                        }
+                        when (destination) {
+                            is FavoriteJumpRequest -> {
+                                // Reveal a hidden ancestor only for this visit.
+                                keep = destination.visiblePath(prefs)
+                                lookup.defer(request, destination)
+                            }
+                            is ShortcutPlayback -> queue(destination.file, true, request.action == FavoriteAction.RESTART, history)
+                            UnsupportedFile -> toast(R.string.other_detail)
+                            null -> toast(R.string.action_unavailable)
+                        }
                     }
                 }
             } catch (cancelled: CancellationException) {
