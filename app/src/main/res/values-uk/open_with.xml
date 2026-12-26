@@ -1,0 +1,8 @@
+<resources>
+    <string name="action_open_with">Відкрити за допомогою</string>
+    <string name="open_with_hint">Виберіть програму для цього файлу. Програма за замовчуванням не зміниться.</string>
+    <string name="open_with_none">Немає встановлених програм для цього типу файлів.</string>
+    <string name="open_with_error">Не вдалося відкрити файл у вибраній програмі.</string>
+    <string name="open_with_unavailable">Файл недоступний. Перевірте диск або мережеву папку.</string>
+    <string name="open_with_loading">Перевіряємо доступ до файлу… Назад — скасувати.</string>
+</resources>

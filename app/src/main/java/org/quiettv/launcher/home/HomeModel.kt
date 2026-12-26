@@ -14,6 +14,7 @@ import org.quiettv.launcher.channels.AppChannel
 import org.quiettv.launcher.channels.ChannelCard
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.network.NetworkCatalog
+import org.quiettv.launcher.openwith.ExternalViewer
 import org.quiettv.launcher.favorites.FavoriteLink
 import org.quiettv.launcher.favorites.Favorites
 import org.quiettv.launcher.recent.RecentHistory
@@ -42,6 +43,7 @@ fun mediaAccess(context: Context): Access {
 }
 
 class HomeModel(private val app: Application) : AndroidViewModel(app) {
+    internal val externalViewer = ExternalViewer(app)
     private val store = PreferenceStore(app)
     internal val network = NetworkCatalog(app, viewModelScope)
     internal val iptv = PlaylistJobs.service(app)
@@ -145,6 +147,7 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        externalViewer.revoke()
         iptv.playing(false)
         iptv.foreground(false)
     }
@@ -161,6 +164,7 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun resume() {
+        externalViewer.revoke()
         iptv.foreground(true)
         feeds.foreground(true)
         val old = access

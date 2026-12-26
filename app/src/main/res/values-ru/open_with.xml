@@ -1,0 +1,8 @@
+<resources>
+    <string name="action_open_with">Открыть с помощью</string>
+    <string name="open_with_hint">Выберите приложение для этого файла. Приложение по умолчанию не изменится.</string>
+    <string name="open_with_none">Нет установленных приложений для этого типа файлов.</string>
+    <string name="open_with_error">Не удалось открыть файл в выбранном приложении.</string>
+    <string name="open_with_unavailable">Файл недоступен. Проверьте диск или сетевую папку.</string>
+    <string name="open_with_loading">Проверяем доступ к файлу… Назад — отменить.</string>
+</resources>

@@ -1,0 +1,8 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
+    <string name="action_open_with">Open with</string>
+    <string name="open_with_hint">Choose an app for this file. Your default app will stay the same.</string>
+    <string name="open_with_none">No installed app can open this type of file.</string>
+    <string name="open_with_error">The selected app could not open this file.</string>
+    <string name="open_with_unavailable">The file is unavailable. Check the drive or network folder.</string>
+    <string name="open_with_loading">Checking the file… Press Back to cancel.</string>
+</resources>

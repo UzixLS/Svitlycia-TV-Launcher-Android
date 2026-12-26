@@ -10,6 +10,7 @@ import org.quiettv.launcher.R
 import org.quiettv.launcher.channels.AppChannel
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.favorites.*
+import org.quiettv.launcher.openwith.OpenMediaGrant
 import org.quiettv.launcher.player.clock
 import org.quiettv.launcher.prefs.Preferences
 
@@ -22,11 +23,34 @@ internal class ItemActions(
     val isApp get() = item.kind == FavoriteKind.APP
     val title get() = Favorites.safeTitle(item.title).ifBlank { link?.title ?: "…" }
     val playlistId get() = (item.volume ?: link?.source)?.takeIf { it.isPlaylist() }?.removePrefix("iptv:")
+    val canOpenWith get() = allowsExternalOpen { OpenMediaGrant.mime(it) != null }
     val canLocate get() = inFavorites && when (item.kind) {
         FavoriteKind.VIDEO, FavoriteKind.AUDIO, FavoriteKind.PHOTO, FavoriteKind.OTHER -> true
         FavoriteKind.FOLDER, FavoriteKind.IPTV_CHANNEL, FavoriteKind.IPTV_GROUP ->
             item.parents.isNotEmpty() || link?.route?.isNotEmpty() == true
         else -> false
+    }
+
+    /** Deciding which commands to show must not open the file or wake a network share. */
+    internal fun allowsExternalOpen(supported: (Entry) -> Boolean): Boolean {
+        val kind = when (item.kind) {
+            FavoriteKind.VIDEO -> Kind.VIDEO
+            FavoriteKind.AUDIO -> Kind.AUDIO
+            FavoriteKind.PHOTO -> Kind.PHOTO
+            else -> return false
+        }
+        val volume = item.volume ?: return false
+        if (!item.available || !volume.isNetworkSection() && !volume.startsWith("usb:")) return false
+        if (inFavorites || inHistory) {
+            if (link == null || link.id != id || link.kind != item.kind ||
+                link.source != sourceId(volume) || !link.valid()) return false
+            // A saved SMB file may be inside a branch which has not been listed yet.
+            // The original file is resolved again before any app is offered a read grant.
+            if (item.state == FavoriteState.UNLOADED) return volume.isNetworkSection() && item.entry == null
+        }
+        val file = item.entry ?: return false
+        return item.state == FavoriteState.READY && file.kind == kind && file.live == null &&
+            file.status == VolumeStatus.READY && supported(file)
     }
 
     fun source(channels: List<AppChannel>): String {

@@ -12,6 +12,18 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
     <queries>
         <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="content" android:mimeType="video/*"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="content" android:mimeType="audio/*"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="content" android:mimeType="image/*"/>
+        </intent>
+        <intent>
             <action android:name="android.intent.action.GET_CONTENT"/>
             <data android:mimeType="*/*"/>
         </intent>
@@ -44,6 +56,11 @@
         tools:targetApi="33"
         android:localeConfig="@xml/locales"
         android:supportsRtl="true">
+        <provider
+            android:name=".openwith.ReadOnlyMediaProvider"
+            android:authorities="${applicationId}.openmedia"
+            android:exported="false"
+            android:grantUriPermissions="true"/>
         <service android:name=".iptv.PlaylistJobService"
             android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <activity android:name=".MainActivity" android:exported="true"

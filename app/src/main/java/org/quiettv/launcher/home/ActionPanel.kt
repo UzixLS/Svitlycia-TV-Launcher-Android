@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -22,7 +23,7 @@ internal fun Volume.visibleSiblings(parents: List<String>): List<Entry> {
     return files
 }
 
-private enum class ActionPage { MENU, INFO, MOVE, HIDE }
+private enum class ActionPage { MENU, INFO, MOVE, HIDE, OPEN_WITH }
 
 @Composable
 internal fun ActionPanel(
@@ -59,6 +60,7 @@ internal fun ActionPanel(
     BackHandler { closePage() }
     key(page) {
         when (page) {
+            ActionPage.OPEN_WITH -> OpenWithPage(model, target, onCancel = ::closePage, dismiss = dismiss)
             ActionPage.INFO -> {
                 val detail = remember(target) { target.info(context, model.selectedChannels) }
                 Options(target.title, listOf(Choice("back", t(R.string.go_back)) { closePage() }),
@@ -88,6 +90,13 @@ internal fun ActionPanel(
                 if (recorded && !target.inHistory) {
                     rows += Choice("start", t(R.string.action_restart), symbol = Icons.Rounded.Replay) {
                         action(FavoriteAction.RESTART)
+                    }
+                }
+                if (target.canOpenWith) {
+                    rows += Choice("open_with", t(R.string.action_open_with), next = true,
+                        symbol = Icons.AutoMirrored.Rounded.OpenInNew) {
+                        selected = "open_with"
+                        page = ActionPage.OPEN_WITH
                     }
                 }
                 if (saved || item.app != null || target.link != null) {

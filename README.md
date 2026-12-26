@@ -6,6 +6,12 @@ Svitlycia is a remote-first Android TV home screen and an ordinary TV app. It li
 
 [Памятка для пульта на русском](docs/remote.ru.md) · [Backup and restore](docs/BACKUP.md)
 
+## Open a file with another app
+
+Hold **OK** on video, audio or an image on USB or SMB, including Favorites and Recently opened, then choose **Open with**. The chosen **ACTION_VIEW** handler receives one temporary read grant. A normal press, the Android default app, built-in playback positions and launcher history are unchanged. IPTV, folders, companion files and app feeds are excluded.
+
+The non-exported provider binds a fresh URI to the selected package and UID, validates the Android grant and exposes a seekable read-only proxy descriptor from API 26. The viewer can request file size, type and a sanitized filename. The URI carries neither the source address nor the title. No persistent, write, tree or prefix grant is issued. Returning to Svitlycia revokes access, with an additional 12-hour limit. The receiving app controls its own buffers and may retain data it has read. Choose a trusted viewer that supports Android content URIs.
+
 ## Upgrading from QuietTV
 
 Version 0.1.19 introduces the name **Svitlycia TV Launcher** and a new icon. The header uses **Svitlycia** or **Світлиця**. The Android package remains `org.quiettv.launcher`. Install the update over the previous version using the same signing key to keep the current profile, Android permissions and Home assignment. Keep the existing app installed. Old ZIP backups remain readable, including password-protected files. No conversion or migration of media is required.
