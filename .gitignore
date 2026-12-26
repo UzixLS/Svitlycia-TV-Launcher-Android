@@ -1,16 +1,39 @@
+# Android Studio and local build output
 /.gradle/
 /.kotlin/
-**/build/
-/local.properties
 /.idea/
+**/build/
+**/.cxx/
+**/externalNativeBuild/
 *.iml
-*.keystore
-*.jks
 *.apk
 *.aab
+*.idsig
 *.log
-/externalNativeBuild/
-/.cxx/
+*.hprof
+
+# Local SDK, dependency mirrors and signing material
+/.local/
+local.properties
+keystore.properties
+signing.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.key
+*.pem
+.env
+.env.*
+!.env.example
+
+# Backups and private media lists
+*.zip
+*.m3u
+*.m3u8
+
+# Development tools and desktop files
+__pycache__/
+*.pyc
 .DS_Store
 Thumbs.db
-/.local/

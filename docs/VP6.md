@@ -1,51 +1,64 @@
-# Native legacy playback
+# Native playback and FFmpeg sources
 
-The same FFmpeg build serves the narrow legacy [container and codec combinations](LEGACY.md) and VP6 Flash. All candidates use the same Media3 playback session, player surface, audio clock and controls.
+The [Android build](BUILD.md) packages four prebuilt copies of `libquietvp6.so` from [app/src/main/jniLibs](../app/src/main/jniLibs/). The module supports VP6 Flash Video and selected [older containers and codecs](LEGACY.md). The [Media3 audio extension](DECODER.md) is a separate library with its own FFmpeg revision.
 
-## VP6 Flash playback
+## Source for the bundled libraries
 
-Svitlycia ships an additional video decoder for On2 VP6 in a Flash Video file. This is the FLV video tag with codec ID 4. It does not execute Flash content. MPEG-4 AVC in FLV and unrelated containers keep their original Media3 path. Neither Flash Player nor a second media player is required.
+The JNI bridge and [build script](../native/vp6/build.sh) are in [native/vp6](../native/vp6/). They use the unmodified **[FFmpeg 8.1.4 source archive](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz)**.
 
-The [FLV adapter](../app/src/main/java/org/quiettv/launcher/player/FlvVp6.kt) peeks at the first video tag and handles VP6F packets and the associated MP3 or AAC audio. It passes the crop byte as initialization data. The [seek map](../app/src/main/java/org/quiettv/launcher/player/FlvVp6Seek.kt) validates candidate keyframes near the target and falls back to earlier known positions. Byte probing uses the same read-only storage interface as the player, including the saved SMB profile. Seeking requires a known stream length and a duration from metadata or valid trailing tags. Very long gaps between keyframes can slow down a seek.
+| File | SHA-256 |
+| --- | --- |
+| `ffmpeg-8.1.4.tar.xz` | `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac` |
 
-Media3 still controls the player, clock, playlist, subtitle and audio tracks, video surface and seeking. Media3 prefers an available Android VP6F decoder. The bundled renderer accepts only unencrypted VP6F when the platform offers no usable decoder or initialization fails before the first frame. [FFmpeg](https://ffmpeg.org/) decodes one packet at a time through the [JNI bridge](../native/vp6/vp6.c), which draws the visible frame to the player surface. Per-packet memory is bounded. Supported frame dimensions are 1 to 2048 pixels per side. The video tag payload is limited to 4 MiB. Software performance depends on resolution and CPU. VP6 with alpha and screen capture streams are outside this adapter. A separate extractor handles Sorenson Spark. Thumbnail generation is separate and still depends on Android codecs.
+You can also download the [detached signature](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz.asc) and [release key](https://ffmpeg.org/ffmpeg-devel.asc) directly. Check the key fingerprint against [FFmpeg’s release verification instructions](https://ffmpeg.org/download.html) before verifying the signature.
 
-## Decoder portability
+## Rebuild or relink the native module
 
-Check support per track, never by the device name. A supported platform decoder can use hardware or software. When Media3 exposes no suitable VP6F decoder, the bundled renderer works without the vendor codec. Confirm this by returning an empty list for the VP6F MIME type in a test-only MediaCodecSelector, while leaving audio selection unchanged. Test decoded frames and PCM from the normal source after startup and both directions of seek. Svitlycia enables Media3 decoder fallback for eligible Android audio and video tracks. A failed initialization tries the next suitable system candidate. For unencrypted VP6F video, if all candidates fail to initialize before a frame has been rendered, Svitlycia additionally prepares the same source and position on the same player with the native renderer. This happens at most once per open. The next open restores the original selector. There is no forced codec change on a network failure, damaged sample, DRM error or arbitrary failure in the middle of playback.
+Use a fresh checkout for this procedure. The final copy step replaces the four libraries in that checkout.
 
-Verify both cases in an isolated instrumentation build. Advertise one, then two test VP6F candidates using a MediaCodecSelector. Make the test adapter factory reject those specific candidates before initialization. Check their order, one initialization error after exhausting candidates, one renderer switch, decoded frames, muted PCM, pause, resume and seek. Check that the player and source remain identical. Unit tests cover the retry gate, reset and exclusions.
+1. Install Android NDK r27d (`27.3.13750724`) using the SDK Manager. Use Bash, GNU Make, tar with xz support, a host C compiler and GNU core utilities. On Windows, use an MSYS2 UCRT64 shell. Choose absolute paths without spaces.
+2. Place the original `ffmpeg-8.1.4.tar.xz` in a separate directory. Set `SOURCE_DIR` to the absolute path of that directory. Set `ANDROID_NDK_ROOT` to the NDK installation. For a side-by-side SDK install, use `export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.3.13750724"`.
+3. Run this from the Svitlycia repository root. The first checksum verifies the **existing** libraries against the repository manifest. The second verifies the upstream source archive.
 
-The bundled FFmpeg audio extension is available for supported compressed tracks. Hardware passthrough, DRM, exact container support and the system video codec list remain device-dependent. A VP6F decoder cannot be reused as a general decoder for MPEG-4 Part 2, MPEG-2, AVC or HEVC. Additional software codecs need separate delayed-frame handling, tests for reordering, supported pixel formats, color, seeking and end-of-stream, plus memory and CPU measurements on low-power devices. Preserve a working hardware path for ordinary files.
-
-## Rebuilding the shared objects
-
-The four libraries in `app/src/main/jniLibs` allow an ordinary Gradle build without a native toolchain. To modify, relink or audit them use these upstream components.
-
-- [FFmpeg 8.1.4 source](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) from the [release site](https://ffmpeg.org/download.html), SHA-256 `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac`.
-- [Android NDK r27d](https://github.com/android/ndk/wiki/Unsupported-Downloads#r27d) (27.3.13750724), using its LLVM toolchain for Android API 26. The Windows archive used for this build matched the size and published SHA-1 in Google's repository manifest. Android SDK and Gradle are only needed for assembling the APK.
-- Bash, GNU Make, tar, xz, a host C compiler and standard Unix utilities. The original build used MSYS2 with UCRT64 GCC on Windows. Use short paths without spaces. Use clean output directories if you change flags, NDK or FFmpeg versions.
-
-From the project directory, set ANDROID_NDK_ROOT to the unzipped NDK. Set SOURCE_DIR to the directory containing the FFmpeg source archive, signature and key in the companion package. The release signature is verifiable with the [FFmpeg signing key](https://ffmpeg.org/ffmpeg-devel.asc). Confirm fingerprint `FCF986EA15E6E293A5644F10B4322F04D67658D8` against the published release instructions.
-
-```sh
-sha256sum "$SOURCE_DIR/ffmpeg-8.1.4.tar.xz"
-tar -xf "$SOURCE_DIR/ffmpeg-8.1.4.tar.xz" -C "$SOURCE_DIR"
-export FFMPEG_ROOT="$SOURCE_DIR/ffmpeg-8.1.4"
-export VP6_OUTPUT="$PWD/native/vp6/build"
+```bash
+set -eu
+sha256sum --check native/vp6/SHA256SUMS
+(
+  cd "$SOURCE_DIR"
+  echo '8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac  ffmpeg-8.1.4.tar.xz' | sha256sum --check -
+)
+work=$(mktemp -d)
+tar -xf "$SOURCE_DIR/ffmpeg-8.1.4.tar.xz" -C "$work"
+export FFMPEG_ROOT="$work/ffmpeg-8.1.4"
+export VP6_OUTPUT="$work/build"
 for abi in armeabi-v7a arm64-v8a x86 x86_64
 do
-  bash native/vp6/build.sh "$abi" || exit 1
-  mkdir -p "app/src/main/jniLibs/$abi"
+  bash native/vp6/build.sh "$abi"
+done
+for abi in armeabi-v7a arm64-v8a x86 x86_64
+do
   cp "$VP6_OUTPUT/lib/$abi/libquietvp6.so" "app/src/main/jniLibs/$abi/"
 done
-./gradlew :app:assembleLocal :app:testDebugUnitTest :app:lintLocal
 ```
 
-Check `ffbuild/config.mak` for the enabled decoders and `native/vp6/build.sh` for all compiler, linker and configure flags. The stripped libraries have a minimum ELF segment alignment of 16 KiB. No binary-identical rebuild across platforms is assumed. Use your own app signing identity on a separate test profile when exercising a modified build.
+To test a change to FFmpeg, edit the extracted source after verifying it and before running the build loop. Use an empty `VP6_OUTPUT` directory when changing the toolchain or configure flags. The script reuses an existing `ffbuild/config.mak`. You can set `JOBS` to limit parallel Make jobs and `HOST_CC` to choose a host compiler.
 
-## Source and notices
+Follow [Build and test](BUILD.md#build-and-test) to package the replacement libraries. Binary hashes can vary across toolchains. If you publish modified libraries, update [SHA256SUMS](../native/vp6/SHA256SUMS) and provide the matching modified source and build instructions.
 
-The decoder uses unmodified [FFmpeg sources](https://ffmpeg.org/legal.html), LGPL 2.1 or later. The module links selected decoders, five callback-only demuxers and audio format conversion from static libavcodec, libavformat, libswresample and libavutil. Protocol handlers, native network support, programs and optional GPL and nonfree components are disabled. The Android NDK Clang assembler enables optimized FFmpeg routines on ARM. Both x86 targets build without assembly. The JNI library is built from the bridge source and these archives, with the FFmpeg symbols kept private. The Svitlycia combined distribution is GPLv3. See [notices](../app/src/main/assets/licenses/VP6.txt), [FFmpeg license](../app/src/main/assets/licenses/FFmpeg-LGPL-2.1.txt) and the project LICENSE. The independent [Jellyfin audio decoder](DECODER.md) is unchanged.
+## What the library does
 
-Distribute the matching Svitlycia source and `Svitlycia-0.1.22-vp6-source.zip` with the APK, alongside the audio, SMB and image source packages. The VP6 package contains the pristine upstream tarball with its detached signature and public key, the bridge, build script, licenses and file digests. The complete sources let recipients rebuild with a different library version and relink the JNI module.
+The script statically links selected parts of `libavcodec`, `libavformat`, `libswresample` and `libavutil` into one Android shared object per ABI. It targets Android API 26 with 16 KiB ELF segment alignment. FFmpeg receives bytes through read-only callbacks. The build disables network access and file protocols and leaves optional GPL and nonfree components disabled.
+
+- [vp6.c](../native/vp6/vp6.c) decodes VP6F packets and draws frames on the Android surface.
+- [legacy_demux.c](../native/vp6/legacy_demux.c) handles selected ASF, AVI, FLV, MPEG program stream and Ogg inputs.
+- [legacy_video.c](../native/vp6/legacy_video.c) handles the additional software video codecs.
+
+For VP6F in FLV, the [container reader](../app/src/main/java/org/quiettv/launcher/player/FlvVp6.kt) checks the first video tag for codec ID 4. It handles the VP6 crop byte and MP3 or AAC audio. Media3 keeps the playback clock, tracks and controls. The launcher prefers a suitable Android decoder. If none is available, or if all candidates fail to initialize before the first frame, the player can use the native decoder for unencrypted VP6F. The retry after initialization failure is limited to once per open.
+
+The module accepts VP6F frames up to 2048 pixels per side and video packets up to 4 MiB. The [seek map](../app/src/main/java/org/quiettv/launcher/player/FlvVp6Seek.kt) needs a known file length and usable timing information. Long gaps between keyframes can slow down seeking. The reader does not run Flash programs or support VP6 with alpha.
+
+## Licensing
+
+The JNI code uses [GPL-3.0-only](../LICENSE). The linked FFmpeg components use [LGPL-2.1-or-later](../app/src/main/assets/licenses/FFmpeg-LGPL-2.1.txt). Keep the [FFmpeg notice](../app/src/main/assets/licenses/VP6.txt), upstream source, license texts and relinking instructions available with the libraries. See [FFmpeg’s licensing guidance](https://ffmpeg.org/legal.html).
+
+If you publish a copy of the prebuilt libraries, including in a source repository, offer the matching sources from the same download location. Include the upstream tarball, the [native source directory](../native/vp6/), this guide, license texts and any local modifications. Identify the exact revision. For an APK, also provide the [other components used by the app](BUILD.md#if-you-redistribute-a-build).

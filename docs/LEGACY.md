@@ -25,7 +25,7 @@ The read-only input must have a known length and support random access. The cust
 
 The allow-list in LegacySignature.kt checks stream headers and codec IDs. The FFmpeg configuration may include additional decoder dependencies. Those do not automatically enable other inputs. Encrypted streams are outside these routes. The adapters never modify the original media.
 
-For high bit depth AVC, require a matching SPS in bounded Annex B initialization data and a local file or SMB session. Ordinary AVC, HEVC and live channels keep their previous route. The software decoder uses at most three threads and accepts planar YUV 4:2:0 or 10-bit 4:2:0 and 4:4:4. It converts SDR to the 8-bit RGB output surface. HDR transfer functions and protected content are excluded. Both dimensions must be at most 2048 pixels. The speed of software decoding depends on resolution and CPU capacity.
+For high bit depth AVC, require a matching SPS in bounded Annex B initialization data and a local file or SMB session. Ordinary AVC, HEVC and live channels use the standard playback path. The software decoder uses at most three threads and accepts planar YUV 4:2:0 or 10-bit 4:2:0 and 4:4:4. It converts SDR to the 8-bit RGB output surface. HDR transfer functions and protected content are excluded. Both dimensions must be at most 2048 pixels. The speed of software decoding depends on resolution and CPU capacity.
 
 OGM support covers the recognized MPEG-4 video plus MP3 or Vorbis tracks. Embedded OGM text streams and DVD menus are outside the adapter. A raw CDXA disc is eligible only inside its RIFF envelope with matching duplicated mode-2 fields and an MPEG-1 sequence header. No disc is mounted.
 
@@ -43,8 +43,26 @@ Other limitations include malformed headers, missing indexes, split or incomplet
 
 SD AVC in AVI may use decode-order timestamps even when the codec outputs pictures in display order. For an observed hardware decoder family, the adapter uses the original time slots when output buffer timestamps are permuted. It resets on flush, unknown timestamps and large gaps. This does not change timestamps of ordinary AVC in MP4 or Matroska, nor the existing MPEG-4 Part 2 VOP handling. The Matroska exception above is limited to a plain AVC track with unambiguous three-byte prefixes. Protected tracks, lacing on that video track and ambiguous packets are excluded.
 
-## Checking a change
+## Indexes and timing
+
+### AVI
+
+For multipart AVI on a local drive, the player can read OpenDML indexes across RIFF/AVIX segments. The index must describe one video track and no more than 1.4 million packets. Multiple audio tracks are supported. If an index is invalid or references an external source, the standard extractor may stop at the end of the first segment.
+
+The AVI reader checks the container signature before trying elementary stream formats. It handles MPEG Layer II headers, word-aligned stream names and AC-3, MP2 or MP3 audio frames split across chunks. For MPEG-4 Part 2, the player can correct timestamps when a hardware decoder emits B pictures in display order with decode-order timestamps. Packed streams containing multiple pictures per chunk retain their original timing.
+
+### Matroska
+
+If Media3 knows the duration of a local file but cannot seek, the player checks the segment and its first two clusters. A finite, structurally valid segment with increasing timestamps allows a sparse in-memory map. A seek scans at most 12 MiB for cluster headers. Files with irregular cluster spacing may take longer to seek.
+
+When the last cue falls at least 25 seconds short of the declared length, a background check can verify the video and audio endpoints. It reads at most 2 MiB at the start and 6 MiB at the end of the file. The later endpoint takes precedence. Uncertain results and movies with external audio keep the original duration.
+
+### Decoder selection
+
+On devices where the preferred AVC decoder is `c2.amlogic.avc.decoder`, the player can prioritize a compatible software decoder for unprotected SD video up to 21 fps. The original candidates remain available if initialization fails. HD video, protected content and streams with an unknown frame rate keep their default order.
+
+## Testing playback
 
 Run the unit tests for LegacySignature, LegacyCursor, LegacyVideoTiming, High10Avc, DvdTimeline, ClassicMov, VfwAvc, ThreeByteAvc, AviAvcFrames, SparkKey and FlvAvc together with the existing media tests. Rebuild the native libraries when changing the C sources and verify the checked-in SHA-256 values.
 
-For device checks, use an isolated instrumentation harness with a read-only source and no history updates. Feed the regular playback chain into an image reader that closes each frame and a PCM sink that consumes bytes without audio output. Record first frame, count, timing, position, audio bytes, container and decoder errors. Seek to half the declared duration and near the end. Treat missing positions or missing expected streams separately from a successful start. For discontinuous VOBs, follow the clock, frame count and audio across a known boundary. Repeat on ordinary AVC, MPEG-4 Part 2, VP6F and other existing paths. Decoder counters alone cannot verify perceptual audio/video synchronization.
+For device checks, use an [isolated playback build](../tools/playback/README.md) or the [batch test harness](../tools/media-probe/README.md) with a read-only source and no history updates. Feed the regular playback chain into an image reader that closes each frame and a PCM sink that consumes bytes without audio output. Record first frame, count, timing, position, audio bytes, container and decoder errors. Seek to half the declared duration and near the end. Treat missing positions or missing expected streams separately from a successful start. For discontinuous VOBs, follow the clock, frame count and audio across a known boundary. Repeat on ordinary AVC, MPEG-4 Part 2, VP6F and other existing paths. Decoder counters alone cannot verify perceptual audio/video synchronization.

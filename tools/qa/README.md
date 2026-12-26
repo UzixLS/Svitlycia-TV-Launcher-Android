@@ -1,10 +1,25 @@
-# TV regression checks
+# Android TV regression checks
 
-Run the standard Gradle unit tests and Android Lint from the project root. Key regression suites are `MediaAccessTest`, `GestureCatalogTest`, `BackupCodecTest`, `IptvStoreTest` and `IptvCheckpointTest`. Run the following device checks with a separate application ID, a verified idle test device and a synthetic profile. Never attach a viewer's sources, select a default handler, or collect actual media in test artifacts. Stop only the lab processes, remove their packages and release the lab's own port forwarding at the end.
+Run the [JVM tests and Android Lint](../../docs/BUILD.md) from the repository root before testing on a device.
 
-## Distinguishable seekable files
+```sh
+sh gradlew :app:testDebugUnitTest :app:lintLocal
+```
 
-Use Python 3.10+ and FFmpeg with lavfi and libx264. Pick a **new directory** on a local disk that supports sparse files.
+In Windows PowerShell use `.\gradlew.bat` instead of `sh gradlew`. The following checks complement the automated suites. Use an idle test device or emulator and a synthetic profile. Keep test files and reports outside the checkout.
+
+| Area | Automated coverage | Device check |
+| --- | --- | --- |
+| Navigation | `GestureCatalogTest`, `OptionPositionsTest`, `SectionLimitsTest` | [D-pad events and folder motion](../probe/README.md) |
+| Files and playback | `MediaAccessTest`, `OpenWithTest`, `TransportKeysTest` | [USB playback](../playback/README.md) and [SMB playback](../media-probe/README.md) |
+| Wallpaper | `PictureSelectionTest`, `WallpaperTest` | [Picker, orientation and slow reads](../wallpaper/README.md) |
+| Restore and refresh | `BackupCodecTest`, `ProfileMappingTest`, `IptvStoreTest`, `IptvCheckpointTest` | [Storage and recovery](#storage-and-recovery) |
+
+The manual scenarios below require test fixtures you supply. The generator provides two videos. It does not start a file server, install a receiver or modify the launcher.
+
+## Two same-named videos larger than 4 GiB
+
+Use Python 3.10 or later, FFmpeg with `lavfi` and `libx264`, and a local filesystem that supports sparse files. Choose a new directory.
 
 ```sh
 python -B tools/qa/sparse_movies.py ../qa-sparse
@@ -12,24 +27,55 @@ ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration
 ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration ../qa-sparse/B/Duo.mp4
 ```
 
-The pair uses synthetic H.264 frames, 320 × 180, 24 fps, 90 seconds and no sound. Each file has three independent 30-second chunks beginning at 64 KiB, 4 GiB + 256 KiB and 5 GiB. Logical length is 5,385,486,336 bytes per file. Inspect the reported allocation. Avoid copying or archiving the files because a tool can expand sparse ranges.
+Each video contains 2,160 silent H.264 frames at 320 × 180, 24 fps and 90 seconds. The three 30-second chunks start at 64 KiB, 4 GiB + 256 KiB and 5 GiB. Logical length is 5,385,486,336 bytes per file. Check the reported allocated space. Copying or archiving a sparse file can expand it to its full logical size.
 
-1. Serve just that directory over an isolated, read-only SMB2/3 fixture on the computer's loopback interface. Bind an unused port only. For Android use `adb -s <verified-device> reverse --no-rebind tcp:<lab-port> tcp:<lab-port>` after checking `reverse --list`. Add the test share to the isolated launcher. Use folders A and B, each containing a file named Duo.mp4. Populate both favorites and recent shortcuts. Verify alternate A/B selection via the shortcuts as well as directly from the folders.
-2. Hold OK, select **Open with** and use a separate test viewer with no storage or network permissions. Verify a single temporary Android read grant for the opaque URI. Check that the URI contains no source path and that the display name is Duo.mp4. Write, prefix, sibling and child access must not be granted. A canceled chooser returns to the context menu. If the share becomes unavailable before confirmation the recipient must not open.
-3. On the granted read descriptor use `Os.lseek` and `Os.read` for exactly 64 bytes at each marker in the order **3, 0, 2, 4, 1, 3, 0**. At the zero-based index i in `MARKS` expect the byte pair **[1, i]** for A or **[2, i]** for B, repeated 32 times. Positions 0 and 3 differ by exactly 2³². Check the stat size, an independent cursor, a read at EOF and a decoded video frame at 64 seconds. Compare A and B on the same hardware. Decoder color conversion can vary by device.
-4. After Back, verify selection, revocation of the read grant, refusal to reopen, and refusal to read a fresh offset on a descriptor retained before dismissal. Test the normal built-in path separately. Confirm video advancement after a seek using a new frame and timestamp changes.
-5. For a mutation control, use an isolated copy of the `MediaAccess` reader only. Mask its read position to the low 32 bits and rerun `MediaAccessTest`. The distinct-region check must fail. Discard that copy. The shipping build must use the unchanged 64-bit path.
+### Open with
 
-## Navigation and updates
+1. Serve only the generated directory through a read-only SMB 2 or 3 share bound to the host's loopback interface. Pick an unused port. If you use ADB forwarding, replace `SERIAL` and `PORT` below. Check existing mappings before creating a new one.
 
-* Open a stable chooser with at least four test recipients. Send three separate Down key presses in a burst, then three Up presses. Repeat at least 20 times. Check each highlighted row against the last delivered event, including when a key arrives between rendering a row and running its scroll effect. The fourth row and first row must alternate. Also check isolated arrows, held arrows and removal of the current row. Never issue OK in the script without checking the actual recipient.
-* Supply 1,250 synthetic files with a three-item section limit. In list, tiles and both horizontal views select the third item. Insert one entry before it. Its stable key must remain selected and visible. Go to another section and return. The three-item limit must apply again. Open Expand, remove the limit and press Back once. The first entry must be focused.
-* Open a folder with two child folders, then open the first child before the outer animation settles. Test with 90 ms between OK events. Let the view settle. The close row, both files and the next folder must occupy distinct positions. Scroll through the boundary and back. Check the final Y of each retained cell against the layout.
-* Hold OK. After 90 ms replace the selected file at the same path with an entry of a different size and modification time. Releasing after 950 ms must leave the new target unopened, without its context menu. As a control, change a different item while holding OK. The selected item's menu must still open. Repeat with a TV Provider row whose target has changed.
-* For other media and wallpaper checks use the isolated [playback](../playback/README.md), [navigation](../probe/README.md), [wallpaper](../wallpaper/README.md) and [batch playback](../media-probe/README.md) instructions.
+   ```sh
+   adb -s SERIAL reverse --list
+   adb -s SERIAL reverse --no-rebind tcp:PORT tcp:PORT
+   ```
+
+2. In the test launcher, add the share at `127.0.0.1:PORT/SHARE`. Replace `SHARE` with its test name. Open both videos in the built-in player and pin both to favorites. Alternate between A and B from their folders, favorites and recent items. In recent items, OK locates the file first.
+3. Hold OK, select **Open with** and choose a test viewer without network or storage permissions. Confirm a single temporary Android read grant for the opaque URI shared in both the intent data and ClipData. The URI must contain no original path. Check for the display name `Duo.mp4` and the expected size. Write, read-write, prefix, persistable, sibling and child access must be unavailable.
+4. Cancel the chooser and check that focus returns to the file menu. In a separate attempt make the share unavailable before confirming the viewer. The recipient must stay closed.
+5. On a successful grant, use `Os.lseek` and `Os.read` to read 64 bytes at each marker in the order **3, 0, 2, 4, 1, 3, 0**. At marker index `i` the expected byte pair is `[1, i]` for A or `[2, i]` for B, repeated 32 times. Markers 0 and 3 share their low 32 bits and differ by exactly 4 GiB.
+
+   | Marker | Offset |
+   | --- | --- |
+   | 0 | 16 MiB |
+   | 1 | 2 GiB |
+   | 2 | 4 GiB |
+   | 3 | 4 GiB + 16 MiB |
+   | 4 | File length minus 64 bytes |
+
+6. Compare the descriptor size, two independent read positions, an EOF read and a decoded frame at 64 seconds. Compare A and B on the same hardware because decoder color conversion varies by device.
+7. Return with Back. Check the highlighted file, revocation of the grant, refusal to reopen and refusal to read a fresh offset on a retained descriptor. Try the built-in player again. After seeking, verify both a new frame and advancing timestamps.
+
+For a negative control, modify a disposable copy of `MediaInput.read` to truncate the read position to 32 bits. Rerun `MediaAccessTest`. The test `seekingFourGiBForwardChangesTheContentEvenAtTheSameLowAddress` must fail. Discard the modified copy.
+
+## Navigation and live updates
+
+| Scenario | Expected result |
+| --- | --- |
+| With four or more stable viewer choices, send three separate Down presses in a burst, then three Up presses. Repeat 20 times, including presses while the list scrolls. | Focus alternates between the fourth and first rows. Check the actual recipient before pressing OK. Repeat with isolated presses, held arrows and removal of the focused row. |
+| In a 1,250-item section with a limit of three, select item three. Insert a row above it. Repeat in list, tiles and both horizontal views. | The original item remains visible and focused. Leave and return to check that the limit applies again. Expand, remove the limit and press Back once. Focus moves to the first item. |
+| Open a folder with two child folders. Open the first child before the outer animation settles, with 90 ms between OK events. | The close row, both files and next folder settle into separate positions. Scroll through the boundary and back. Check the final Y of each retained cell against the layout. |
+| Hold OK for 950 ms. After 90 ms replace the file at the same path with a different size and modification time. Repeat with a TV provider row whose target has changed. | Neither the replacement nor its menu opens. Changing a different item while holding OK must still open the selected item's menu. |
+| Scroll a settings list, open a submenu and return with Back. Repeat after changing a value and after removing the selected item. | The selected entry and visible window are restored when possible. A remaining neighbor receives focus if the item disappears. |
 
 ## Storage and recovery
 
-Check [backup](../../docs/BACKUP.md) mapping with two identically titled channels under one publisher, including one disabled channel. The numeric row must never silently select the other channel. A valid publisher ID must survive omission of an unsafe optional label. Check cancellation and wrong-password handling on synthetic archives only.
+**[Backup and restore](../../docs/BACKUP.md).** Use synthetic archives. Test two identically titled channels under one publisher, including one disabled channel. A reused numeric row must never silently select the other channel. A valid publisher ID must survive omission of an unsafe optional label. Check cancellation, wrong-password retry and the restored settings after restart.
 
-For [IPTV](../../docs/IPTV.md), simulate an initial success followed by an unavailable server. Retry the same address, rename the playlist, and change its refresh interval. The last successful channels should remain. Change the address and fail its first refresh. There must be no playable channel, stale verification result or success date from the previous source, including after restart. Never poll a public playlist as part of this test.
+**[IPTV](../../docs/IPTV.md).** Use a controlled test provider. After an initial success, make the server unavailable. Retry the same address, rename the playlist and change the refresh interval. The last successful channels should remain. Change the address and fail its first refresh. Verify that no playable channel, verification result or success date from the previous source survives, including after restart.
+
+## Clean up
+
+Stop the fixture server, remove its test profile and uninstall only the test packages you installed. Remove just the forwarding rule you created.
+
+```sh
+adb -s SERIAL reverse --remove tcp:PORT
+```

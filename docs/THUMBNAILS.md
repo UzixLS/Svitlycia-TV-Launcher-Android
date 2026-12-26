@@ -1,19 +1,30 @@
-# Thumbnail behavior and distribution
+# Thumbnails
 
-Thumbnails are disabled by default and opt in per removable volume, SMB share or app channel. The foreground dashboard supplies visible entries in focus order. Leaving a section cancels its pending requests. Opening a menu or player also stops the work. Returning can reuse the 16 MiB memory cache. Failed requests wait 30 seconds before a new display attempt. No files are created on the media source.
+Open **Menu → Launcher settings → Sections**, select a section and turn on **Thumbnails**. Choose separately for each removable drive, SMB share, IPTV playlist, app channel and **Recently opened**. Thumbnails start off. Favorites use their own icons.
 
-## App artwork
+Only visible items request previews. Moving past an item quickly can skip the request. Opening a menu or player stops new work. When you return, Svitlycia can reuse images from its 16 MiB memory cache. It waits at least 30 seconds before trying a failed image again. The launcher writes no thumbnail files to the source or a disk cache.
 
-Only the two Android TV Provider image fields are considered. A channel can offer its own exported content provider, its own Android resource or a public HTTPS URL on port 443. The compact view prefers the poster. Other views prefer the thumbnail. When a source is unavailable, the launcher keeps the app icon or video symbol. Enabling this feature may contact the image server or its CDN. The server sees the device's network address and the requested image URL. No authentication, cookies, referrer, telemetry, account credentials or disk cache are used.
+## What appears
 
-Only public DNS destinations are accepted. Connections use the platform trust store with hostname verification, direct sockets and a second check of the peer before sending the request. Each of up to three redirects is validated independently. Private hosts, HTTP fallbacks, hidden credentials and mismatched providers are rejected. The loader limits received artwork to 3 MiB and checks the content type, image signature, dimensions and sampling. Websites requiring an account, proxy, headers or access to a private network may show an icon instead.
+| Item | Image source |
+| --- | --- |
+| Photo | A scaled copy with its aspect ratio preserved |
+| Video | A nearby keyframe around one second into the video, on Android 8.1 or later |
+| Audio | Artwork embedded in the file |
+| App channel | The publishing app’s poster in **Compact row**, or its thumbnail in other layouts, with the other image as a fallback |
+| IPTV station | A public HTTPS logo from its playlist |
+| Recently opened | Artwork from the matching current item, when available |
 
-## Removable storage and SMB
+Folders and items without usable artwork keep their icons. Android supplies video frames and embedded audio artwork. A file can play in the built-in player even when Android cannot extract its preview.
 
-Images are sampled from sources up to 8 MiB. The decoded thumbnail is scaled to at most 480 pixels on the long edge. Video frame extraction uses the Android scaled frame API from Android 8.1. Android 8.0 keeps the video icon. Embedded audio covers and supported video formats depend on platform extractors and decoders. This is separate from the in-app playback engine.
+## Removable storage and network shares
 
-SMB file playback continues to support the original 64-bit seekable reader. An additional budget applies only to video and audio thumbnail requests. At most 3 MiB and at most 75% of each file can be requested, including transport read-ahead. For heavily indexed, unsupported or slow files the icon may remain.
+Photo files and embedded covers up to 8 MiB can be decoded. Previews fit within 480 pixels on their longest edge. When reading video or audio over [SMB](SMB.md), the preview reader requests at most 3 MiB or 75% of the file, whichever is smaller. This includes read-ahead. Slow or heavily indexed files may keep their icons. The limit applies only to previews.
 
-## Dependencies
+## App artwork and network privacy
 
-[OkHttp Android 5.4.0](https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp-android/5.4.0/) and [Okio JVM 3.17.0](https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.17.0/) are unmodified Apache-2.0 dependencies. See [notices](../app/src/main/assets/licenses/Thumbnails.txt) and the [license text](../app/src/main/assets/licenses/smb/Apache-2.0.txt). The separate Svitlycia-0.1.22-image-sources.zip contains source JARs, dependency metadata, the Apache license and checksums for the added dependencies. Supply it with the matching Svitlycia source and the SMB and decoder companion archives.
+An app channel can supply an Android resource, a readable exported content provider owned by the publishing app, or a public HTTPS image. Enabling remote artwork lets the image host or its CDN see the device’s network address and requested URL. A URL may contain parameters supplied by the publisher.
+
+The image client uses Android’s TLS trust store, hostname verification and direct connections on port 443. It checks DNS answers and the connected peer, and validates up to three redirects individually. It rejects private network destinations and HTTP. Requests carry no cookies, authentication headers or referrer. Providers requiring a proxy, sign-in or special headers may show an icon instead.
+
+App artwork and IPTV logos have a 3 MiB limit. The loader checks the declared image type when present, the file signature and the decoded dimensions. See the [loader and transport](../app/src/main/java/org/quiettv/launcher/thumbnails/) and [thumbnail tests](../app/src/test/java/org/quiettv/launcher/thumbnails/) for details. The [build guide](BUILD.md) lists networking dependencies and their licenses.

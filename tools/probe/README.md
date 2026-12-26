@@ -1,19 +1,53 @@
-# Repeatable TV navigation check
+# D-pad navigation and folder animation
 
-Use an Android TV test device on API 29 or later. This probe is built outside the application source set. It uses a separate package, has no HOME category and no media permissions, and has no access to the actual catalog. The artificial folders contain labels only. No test manifests or measurement callbacks ship in a Svitlycia APK.
+Measure how quickly a selection reaches a committed frame and how the contents of a folder move when it opens or closes. The probe builds a separate Android app with artificial folders and labels. It requests no media permissions and cannot become the default home screen.
 
-1. From this Git checkout create a fresh disposable directory with `python tools/probe/prepare.py HEAD ../quiettv-test`. For the historical baseline substitute revision `8d8c5f4`. The original repository must stay in place while the test directory builds. Both directories use the same local build configuration.
-2. In the new directory use `gradlew :app:assembleLocal` for both versions. On Linux and macOS run `sh gradlew`. Consult the main README for offline builds.
-3. Check that the selected emulator or TV has no unrelated `org.quiettv.launcher.probe` installation. Install the probe APK on that device only. Never replace a package of unknown origin.
-4. Launch the explicit activity. Use `--ez grid true` for tiles, `--ez light true` for the light theme, and optionally `--ei count 10000` for a large folder or `--ei count 3` for a short one.
+## Run a sample
+
+Use a hardware-accelerated Android TV test device or emulator running Android 10 (API 29) or later. Follow the [build guide](../../docs/BUILD.md) and start in a trusted Git checkout. The preparation script creates a new directory from a commit. Keep the checkout available while building the copy.
 
 ```sh
-adb -s <verified-device> shell am start -S -W -n org.quiettv.launcher.probe/org.quiettv.launcher.MainActivity --ez grid false --ei count 500
-adb -s <verified-device> logcat -d -s QTVProbe:I
+python -B tools/probe/prepare.py HEAD ../svitlycia-navigation
+cd ../svitlycia-navigation
+sh gradlew :app:assembleLocal
 ```
 
-5. Wait for the run marker `done`. Read the output from that process only. The first folder expands, single taps and held-key repeats move within it, page jumps reach the adjacent folder and OK opens it. On opening the second folder the before and after Y values must match. A six-pixel test stripe is placed at the top of the marker row. After each submitted frame, the fixture samples a one-pixel-wide strip of its own synthetic window with Android PixelCopy. The marker must be present at that same coordinate, and the focus must land inside that folder. Only numeric results are retained. The test UI never contains user media. Repeat with tiles, both themes and small and large inputs. Remove your own probe after the run.
+In Windows PowerShell use `.\gradlew.bat` in place of `sh gradlew`. Replace `SERIAL` with the test device serial. Check that the exact probe package is absent before installing. Use an isolated test device because the test activity accepts explicit launches.
 
-`eventToCommitMs` starts immediately before dispatching a synthetic Android key event on the UI thread, and ends at the frame-commit callback for the corresponding Compose selection. It includes the app and rendering work, not IR transmission, ADB latency or panel scan-out. The synthetic held sequence tests individual repeats, not physical button timing. Rapid input can coalesce. Report omitted samples separately. Both versions should use the same build type and device. Keep recordings separate from timing runs.
+```sh
+adb -s SERIAL shell pm list packages -u org.quiettv.launcher.probe
+adb -s SERIAL install app/build/outputs/apk/local/app-local.apk
+adb -s SERIAL shell am start -S -W -n org.quiettv.launcher.probe/org.quiettv.launcher.MainActivity --ez grid false --ei count 500
+adb -s SERIAL shell pidof org.quiettv.launcher.probe
+```
 
-Use `--ez extended true --ei count 503` with the current probe for the additional anchoring cases. The fixture positions the target near the upper edge or middle, then sends OK or Back through the real activity. The sequence exercises both directions, a non-first row and nested folders. Check every line with `stable=`.
+Use the returned process ID for `PID`. Wait for `done` or a line beginning with `fail` in the run's messages.
+
+```sh
+adb -s SERIAL logcat -d --pid=PID -s QTVProbe:I
+```
+
+| Launch option | Coverage |
+| --- | --- |
+| `--ez grid true` | Tiles instead of a list |
+| `--ez light true` | Light theme instead of dark |
+| `--ei count 3` | Short folder |
+| `--ei count 10000` | Maximum folder size. Runs with at least 500 items include a series of single and repeated key events |
+| `--ez extended true --ei count 503` | Additional positions near the edge and middle, nested folders, changes of direction and Back |
+
+Start a fresh run for each combination. The standard sequence opens A, navigates to B, opens it, goes back and reopens it. Check that focus moves to a child of the selected folder and returns to the parent after Back.
+
+## Interpret the log
+
+- `eventToCommitMs` measures the time from synthetic key dispatch on the UI thread to the frame-commit callback for the new selection. Remote transmission, ADB latency and physical display scan-out are outside this interval. Compare runs on the same display and build type. Count `coalesced` events separately.
+- `commits` contains marker coordinates for submitted frames. A six-pixel magenta stripe marks the target row. PixelCopy reads a one-pixel-wide vertical strip of the synthetic window. `pixels` contains the observed row coordinates. No image is saved.
+- `stable=true` means the stripe stayed at its initial Y coordinate for all sampled frames. The launcher can intentionally recenter the selection. If `stable=false`, compare the trajectory, final focus and expected layout. A missing marker can mean the row left the viewport. The probe assumes the regular header height in each theme.
+- Repeated events use a fresh key-down timestamp on each dispatch. Use a physical remote to check continuous acceleration, reversal and the final step on release.
+
+Remove the probe you installed when finished.
+
+```sh
+adb -s SERIAL uninstall org.quiettv.launcher.probe
+```
+
+See the [regression checklist](../qa/README.md) for section limits, nested folders and changes during a long press.

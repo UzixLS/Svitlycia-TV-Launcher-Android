@@ -1,0 +1,22 @@
+Svitlycia TV Launcher uses Jellyfin's Media3 FFmpeg audio decoder.
+The Android archive org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1
+includes libffmpegJNI.so. The upstream components retain their own licenses.
+
+Jellyfin AndroidX Media3 build and packaging
+GNU General Public License, version 3. See GPL-3.0.txt.
+https://github.com/jellyfin/jellyfin-androidx-media/tree/84ef4b7201a9e1edfc699c31acbc505511a4af1f
+
+AndroidX Media3 FFmpeg extension
+Copyright (C) 2016 The Android Open Source Project
+Copyright (C) 2019 The Android Open Source Project
+Copyright (C) 2020 The Android Open Source Project
+Copyright 2021 The Android Open Source Project
+Apache License, version 2.0. See smb/Apache-2.0.txt.
+https://github.com/androidx/media/tree/b7bbc6e2bc3e45ff3ed99884c114c50f03bba5c9/libraries/decoder_ffmpeg
+
+FFmpeg
+Copyright (c) the FFmpeg developers. See the upstream files for individual notices.
+GNU Lesser General Public License, version 2.1 or later. See FFmpeg-LGPL-2.1.txt.
+https://github.com/FFmpeg/FFmpeg/tree/d388c347d41e4eb516dec05910551c5461e65615
+
+Source and rebuild instructions are in docs/DECODER.md in the Svitlycia source tree.

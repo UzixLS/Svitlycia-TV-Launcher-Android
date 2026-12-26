@@ -7,6 +7,8 @@ no network protocols and no native filesystem protocol.
 Copyright (c) the FFmpeg developers. The VP6 decoder includes work
 Copyright (C) 2006 Aurelien Jacobs. Full notices are in the source files.
 
-The FFmpeg release source is supplied with the app in the companion VP6 source
-archive, including the sources and instructions needed to rebuild and relink
-the module. Svitlycia TV Launcher's JNI bridge and application code are provided under GPLv3.
+Source archive: https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+See native/vp6 and docs/VP6.md in the Svitlycia source tree for the JNI
+bridge and instructions to rebuild and relink the module.
+Svitlycia TV Launcher's JNI bridge and application code are provided under
+the GNU General Public License, version 3 only. See GPL-3.0.txt.

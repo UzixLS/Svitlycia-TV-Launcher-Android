@@ -1,31 +1,53 @@
-# IPTV
+# IPTV playlists
 
-Use **Settings → IPTV playlists** to add an HTTP or HTTPS M3U/M3U8 address you are authorized to use. Alternatively, select a ready-made catalogue under **Free playlists**. No channel data, account, credential or local address ships with Svitlycia. Each playlist is its own section. Layout, order and optional HTTPS logo loading use the same section settings as other sources. OK opens a group or a station. P+/P− or the D-pad switches channels within a group, wrapping at either end. OK pauses or rejoins the live edge. Back returns to the selected channel. No file history or resume bookmark is created for live playback.
+Open **Menu → Launcher settings → IPTV playlists**. Each enabled playlist has its own Home section. You can change its order, layout and [thumbnail settings](THUMBNAILS.md) under **Launcher settings → Sections**.
 
-## Optional catalogues
+## Add a playlist
 
-The [IPTV-org](https://github.com/iptv-org/iptv) suggestions cover Russian, Ukrainian, Documentary and Education. [Free-TV](https://github.com/Free-TV/IPTV) supplies the World suggestion. The app stores the five public catalogue URLs locally. It does not contact the publishers, schedule a refresh or show sections until explicitly enabled. Source availability and channels may change and access may depend on region. Enable only services you are entitled to use. Some providers use plain HTTP.
+- **Add playlist** lets you enter a name and a trusted HTTP or HTTPS URL for an M3U or M3U8 playlist. Select **Save**.
+- **Free playlists** shows five optional catalogs. [IPTV-org](https://github.com/iptv-org/iptv) provides **In Russian**, **In Ukrainian**, **Documentaries** and **Education**. [Free-TV](https://github.com/Free-TV/IPTV) provides **World channels**. Choose a catalog, review the publisher and select **Enable playlist**.
 
-Once enabled, a catalogue is a regular playlist with daily refresh and availability checks initially off. An enabled source can be configured, backed up and restored. Disabling it removes that subscription, its cache and schedule. A manually added URL is independent, even when it points at the same address. Changing a built-in address converts that saved entry into a personal playlist.
+All five suggestions start disabled. Svitlycia bundles their URLs and waits until you enable one before it downloads that catalog, schedules updates or adds a Home section. Third-party stations can change or be unavailable in your region. Use only sources you are authorized to watch.
 
-## Refresh and validation
+Select a saved playlist to refresh or edit it. **Disable playlist** removes a suggested subscription, its downloaded channels and its schedule. A manually added playlist stays independent even if its URL is identical. Replacing a suggested playlist’s URL converts that subscription into a personal playlist.
 
-- Pick manual, 1, 6, 12, 24 (default), 72 or 168 hours per playlist. The period is counted from the last completed update. A manual update starts a new cycle even when the response has not changed.
-- Availability filtering defaults to off. When enabled, the first pass visits every accepted entry in order. Only failures enter the second pass, in original order. Success on either visit keeps the channel. A double failure hides it until the next playlist refresh. If all fail, the section offers OK to refresh. Disabling the filter reveals all channels immediately.
-- A failed catalogue download preserves the previous result for the same address. Changing a name or interval retains this result. Replacing the address, including its query string, clears the previous channels, check results and refresh date while retaining section settings. An old shortcut stays tied to its original source. A new list is published as the initial set during its first scan. Later scans retain the last completed snapshot until both passes finish. The committed profile and a pending candidate use separate AES-GCM keys in Android Keystore and separate private non-backup directories. A small progress record contains counters and a bit set by position. It is flushed at phase changes, cancellation and roughly every five seconds of completed checks. A process kill can repeat the most recent unfinished batch.
-- The launcher reevaluates deadlines at startup, on return, when the network returns, and at 30-second intervals while visible. One network-constrained JobScheduler job handles the next deadline or continues an unfinished cycle when another app is open. It shares the coordinator with the launcher. Android quotas, network availability and power saving can defer execution. A device reboot or explicit force-stop needs a fresh start of Svitlycia. There is no boot receiver, permanent service, alarm or per-channel timer.
-- Work runs sequentially. An in-progress check is cancelled on IPTV playback, then resumed after closing the player. A cancelled request does not count as a failed channel. Checks need server traffic. Leave the feature off if subscription rules restrict probing or concurrent connections on another device.
+## Watch a channel
 
-## Transport boundaries
+Select a group or station with **OK**. When the track menu is closed, use these controls.
 
-M3U accepts UTF-8 and a Windows-1251 fallback, up to 6 MiB, 20,000 channels and a 10 MiB normalized snapshot. An HLS playlist with a valid media segment or variant becomes a single channel. Media3 HLS and progressive playback share request validation. The first GET is reused to detect HLS by content. Progressive MPEG-TS is opened as a live stream with no duration probe or seek request, even if a length is advertised.
+| Button | Action |
+| --- | --- |
+| Right, Up, P+ or Page Up | Next station in the current group, wrapping at the end |
+| Left, Down, P− or Page Down | Previous station, wrapping at the beginning |
+| OK while playing | Open the track menu when offered, otherwise show the playback panel |
+| OK while paused | Reconnect to the live stream |
+| OK after an error | Retry the station |
+| Play/Pause, if available | Pause or reconnect to live playback |
+| Back | Close the track menu or leave the player |
 
-A channel check has a 12-second budget. A direct transport stream is recognized from sync bytes. HLS checks fetch a manifest, at most one variant manifest, and an initial media sample. No HEAD, player launch, key download or full video decode occurs in a check. Unrecognized payloads, broken variants, expired links, HTML login pages and timeouts can cause a channel to be hidden. A positive sample does not prove codec compatibility or uninterrupted playback. HLS manifests and individual media transfers are capped at 1 MiB and 64 MiB respectively. Live TS has no duration cap. DRM, custom headers, sign-in pages, scripted playlist commands and UDP are unsupported.
+Live channels have no seek controls or resume bookmark. A successfully opened station can appear in **Recently opened** if **Remember opened items** is enabled.
 
-Use HTTPS wherever possible. A top-level HTTP station explicitly listed inside a trusted catalogue is independent of the playlist transport and receives no playlist headers or query. Cleartext HTTP is unencrypted. HTTPS redirects, HLS references and inherited paths may never downgrade to HTTP. No global cleartext exception or custom trust manager is installed. There is no automatic forwarding of credentials, cookies, referrers or authentication headers. URLs containing user information are rejected. Only the original literal private LAN IP, port and scheme can authorize a local connection. Public catalogues cannot select local addresses. Logos still require public HTTPS. User links never become Media3-facing URIs and should never appear in logs or screenshots.
+## Refresh and availability
 
-The companion `Svitlycia-0.1.22-hls-sources.zip` contains the AndroidX Media3 HLS 1.8.0 source module, metadata and Apache 2.0 license.
+The default refresh interval is one day. **Refresh schedule** also offers manual updates or intervals of 1, 6, 12, 72 and 168 hours. **Refresh now** starts a new cycle. Android may defer background work to save power or wait for a connection. After a reboot or force-stop, open Svitlycia to resume scheduling.
 
-## Repeatable checks
+**Hide unavailable channels** starts off. With checks off, the displayed count tells you how many entries loaded. Enabling checks makes a short request to each station in order. A second pass retries only the failures, in the same order. A station that fails twice stays hidden until the next refresh or until you switch the filter off. Items you hide manually stay hidden independently.
 
-Use a synthetic provider in an isolated test variant. Bind only the test process loopback interface and allow only that local fixture in the test transport. Serve a silent TS test pattern and an HLS playlist based on it. For channels A, B and C, answer A successfully on every attempt, B only on the retry and C never during the first update. Observe exactly A B C B C. On manual refresh answer all three and expect A B C. Try a failed playlist fetch, an all-failing group and disabling the filter. Stop during phase one and phase two, then recreate the service. Test a due hourly profile with the activity in the background. For playback, measure decoded frames and PCM using an isolated discard sink, switch TS to HLS and back, and confirm the focus after Back.
+Checks use bandwidth and can count toward a provider’s connection limits. Leave them disabled if the provider restricts probing. Svitlycia pauses its background checks during live playback. An interrupted request does not count as a failure. The app saves progress at pass boundaries, on cancellation and periodically during checks. A restart may repeat the last few requests.
+
+During the first check, the new list is available without final results. Later checks keep the last completed list on screen until both passes finish. If downloading a playlist fails, the last successful list for that URL remains available. Changing the name or interval preserves it. **Replace URL** clears the old channels, results and refresh date, even if only the query string changes. The section keeps its position and layout. Existing shortcuts remain tied to the previous source.
+
+## Privacy and transport
+
+Prefer HTTPS. A playlist served over HTTPS can explicitly list individual stations that use unencrypted HTTP. The launcher blocks downgrades on HTTPS redirects and nested HLS links. It rejects URLs with embedded usernames or passwords and does not forward cookies, authorization headers or referrers.
+
+For a private network playlist, enter its literal LAN IP address. Access to local streams is limited to that same IP, scheme and port. Public playlists cannot direct requests to local servers. Channel logos always require public HTTPS. The app stores the saved list and any pending update separately in private storage, encrypted with Android Keystore keys. [Backup ZIPs](BACKUP.md) include saved playlist URLs and settings. Protect them if the URLs contain tokens.
+
+## Supported inputs and limits
+
+- M3U playlists accept UTF-8 and fall back to Windows-1251. Limits are 6 MiB per download, 20,000 stations and 10 MiB of normalized station data. An HLS manifest supplied as the playlist itself becomes one channel.
+- Playback detects HLS by inspecting the first response. It supports HLS and continuous MPEG transport streams. HLS manifests are limited to 1 MiB and individual media transfers to 64 MiB. A continuous transport stream has no duration limit.
+- Each availability check has a 12-second budget. For HLS the check reads the manifest, up to one variant manifest and a small media sample. It does not retrieve decryption keys or decode the full stream. A successful check cannot guarantee codec support or smooth playback. Login pages, expired links, broken variants and timeouts can cause a station to be hidden.
+- DRM, interactive sign-in, custom request headers, scripted playlist commands and UDP streams are unsupported.
+
+See the [IPTV source](../app/src/main/java/org/quiettv/launcher/iptv/) and [offline tests](../app/src/test/java/org/quiettv/launcher/iptv/) for parsing, request validation, refresh and recovery behavior.

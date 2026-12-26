@@ -1,46 +1,54 @@
-# Portable settings
+# Back up and restore settings
 
-Use **Settings → Backup** to create a new ZIP, with or without a password. Copy it off the device before a factory reset. Local saves follow the current user profile. The application cannot recover a lost file password.
+Open **Menu → Launcher settings → Backup**. A backup transfers your Svitlycia profile to another device or restores it after a reset.
 
-## Backups made before the name change
+**Keep the ZIP private.** It can contain saved SMB passwords, private IPTV links, a background photo and the names of favorite or hidden items. Choose password protection if anyone else might have access to the file.
 
-Svitlycia TV Launcher reads ZIP files exported by QuietTV 0.1.9 through 0.1.18. Version 0.1.19 keeps the same archive format. The built-in Downloads list searches both `Download/Svitlycia/` and the former `Download/QuietTV/` for completed exports owned by this installation. It never moves older files. New exports use the `Svitlycia-` filename prefix. To restore after reinstalling, select the ZIP through the Android file picker.
+Svitlycia opens media on USB drives and SMB shares for reading only. Export is a separate action that writes a new ZIP to Downloads or to a destination you select in Android’s document picker. The launcher never writes the ZIP through its SMB media connection.
 
-## Included and excluded data
+## Create a backup
 
-- Appearance, size and language, the private wallpaper PNG, favorite apps and saved links, hidden items, shortcuts, hidden volume identities, file filters, all section order and layout choices and thumbnail preferences.
-- Selected TV channels by publisher and provider identifier. For unstable numeric TV Provider rows, the transfer uses a unique publisher and title match. For a numeric row, title uniqueness is checked against all available channels from that publisher on both devices, including unselected channels. Ambiguous or unavailable numeric rows are omitted on import. The exporter omits unsafe optional titles such as URLs. A stable publisher ID still transfers without that description. Earlier archives can lack evidence of a matching unselected channel on the source device. Review unresolved counts and reselect channels if necessary. Drive preferences stay associated with their original volume identifier. No new application, media permission, notification access, global shortcut service or default Home selection is installed or granted.
-- Read-only SMB profiles and credentials. IPTV playlist addresses, individual intervals and the two-pass filter preference. Export reads stored records and never contacts the providers to test them. An unreadable protected connection fails export. After confirmation the new settings replace the previous profile and network sources are refreshed.
-- Excluded data includes media files, viewing history, launch intents, program and playlist catalogs, last health-check results, incremental progress, caches and Android Keystore keys. A confirmed import starts with an empty Recent list. Cancelling an import or a failed profile switch preserves the previous list. The separate 24-hour playback positions on the destination stay intact.
+1. Select **Create a ZIP backup**.
+2. Select **New file in Downloads** on Android 10 or later, or **Choose a file** to use Android’s document picker.
+3. Select **Protect with a password** and enter the same password twice. To skip password protection, select **No password** and confirm **Create ZIP without a password**.
+4. If you selected **Choose a file**, pick a location and create a new file when Android prompts you.
+5. Wait for **Backup created**. Copy the file to a safe place outside the device before a factory reset.
 
-## File and storage boundaries
+The password must contain at least eight Unicode characters, include a non-space character and fit within 256 UTF-16 code units. Use a long, unique passphrase. Svitlycia cannot recover it.
 
-The ZIP contains a UTF-8 settings.json with a version field and, when a photo is selected as the background, wallpaper.png. A standard ZIP exposes all contents, including SMB passwords and private playlist URLs. Svitlycia asks for explicit confirmation before exporting this way. Do not send unprotected files to others. The optional [Zip4j](https://github.com/srikanth-lingala/zip4j) mode uses WinZip-compatible AES-256 for each entry. Filenames, sizes and timestamps can remain visible. Use a long, unique passphrase between 8 and 256 UTF-16 units. Svitlycia does not save it. A wrong password and an authentication failure are reported together. Standard ZIP viewers without AES support may require another tool such as 7-Zip to extract protected files.
+The Downloads option creates a file under `Download/Svitlycia/`. The app publishes the file only after writing it successfully. The system picker requires a provider that can create a new, empty document and report its size. Some cloud providers cannot do this. If writing fails, try a new file in another location. A document created by the picker may remain empty or incomplete after a failed export.
 
-To edit a copy on a computer, extract to a private location and use a UTF-8 JSON editor. A simple test is to change preferences.language between "en", "ru" and "uk" in a copy. Preserve the version, all keys and their types. Repack the individual files at the archive root with Store or Deflate. Include no directories, extra files, duplicate entries or ZIP64 structures. Select AES-256 on all entries when protecting a new copy. No manual checksum edits are required. Older ZipCrypto and partially encrypted files are rejected. The app detects encryption before asking for a password. It validates the complete contents again before showing the review. Only import a file that you trust, as anyone can create or modify a plain ZIP.
+## Restore a backup
 
-### Version compatibility
+1. Select **Restore from ZIP**. Choose **Backups in Downloads** for files created by this installation, including earlier exports kept across an update. After reinstalling or transferring a backup, use **Choose a file**.
+2. Select the ZIP. Svitlycia asks for a password only if it detects encryption.
+3. Review **In this backup** and **Unavailable on this device**. Check any missing apps, channels, drives or permissions.
+4. If the file includes SMB or IPTV sources, enable **Allow connections** only if you trust those sources. The app can contact them after restoration.
+5. Select **Replace settings** to replace the current profile, or **Cancel** to keep it.
 
-Svitlycia writes the earliest schema that can represent the selected options. Imports accept versions 1 to 5. Disabled IPTV suggestions are absent from every version. Enabled suggestions use the ordinary saved-playlist schema.
+Svitlycia checks the archive and prepares a separate local profile before switching profiles. If preparation fails, the current profile stays active. A successful restore clears **Recently opened** on the receiving device. Its existing 24-hour playback positions are separate and stay in place.
 
-- Version 1 matches QuietTV 0.1.9. Only app favorites are present and there are no section limits.
-- Version 2 requires QuietTV 0.1.10 or later. It adds `preferences.sections.limits`, mapping each limited section to an integer from 1 to 9999.
-- Version 3 requires QuietTV 0.1.11 or later. It includes the limits map even if empty. It adds `preferences.links` when there are saved non-app favorites or individually hidden items. To export for 0.1.10, remove non-app shortcuts and restore individually hidden items first. For 0.1.9 also clear section limits.
-- Version 4 adds `preferences.showRecent` and `preferences.rememberRecent`. It includes the version 3 links and limits maps. A visible Recent section, disabled recording, or a `recent` entry in section settings requires at least version 4. Versions 1 to 3 use the defaults of a hidden Recent section and recording enabled.
-- Version 5 adds `preferences.accent` to the version 4 settings. Each theme adapts the chosen accent for focus and controls independently of the wallpaper. Valid names are `DEFAULT`, `BLUE`, `CYAN`, `TEAL`, `GREEN`, `LIME`, `AMBER`, `ORANGE`, `CORAL`, `RED`, `PINK`, `PURPLE` and `INDIGO`. Earlier files use the standard theme accents. Select the default accent before exporting for a version 1–4 reader.
+## What transfers
 
-The device keeps up to 40 recent shortcuts per profile in private storage. Each new recording moves that item to the front. Saving the Recent section settings never exports those shortcuts. An item separately pinned or hidden still appears in the corresponding saved links.
+| Included | Excluded |
+| --- | --- |
+| Appearance, text size, language, section order, layouts, item limits and thumbnail choices | Installed apps, Android permissions, default Home assignment and accessibility service access |
+| Saved background image, favorites, hidden items, file filters, drive identifiers and quick launch buttons | Original media files, viewing history, playback positions and cached images |
+| App channel choices and saved shortcuts | Program catalogs and executable launch intents |
+| SMB profiles and credentials, IPTV URLs, refresh intervals and availability filter settings | Downloaded station lists, availability results, unfinished checks and Android Keystore keys |
 
-Version 3 preserves the order of app component IDs and opaque shortcut IDs in `preferences.favorites`. The `favoriteLinks` and `hidden` maps under `preferences.links` contain the same type of record. Hiding an original and removing a shortcut are independent actions. The separate `hiddenApps` map records app component IDs and display names. Offline captions may reveal which items were saved or hidden. Protect the file with a password to keep these choices private.
+Export reads stored settings without testing the network sources. If a saved connection cannot be read, export fails so you can resolve the problem before moving devices.
 
-Each non-app link contains a type, sanitized captions, a source identifier and fingerprints. The SMB route contains up to 64 ancestor fingerprints. Link records contain no raw directory paths, URLs, credentials or launch intents. Fingerprints support matching and offer no confidentiality. A matching current source is required to open a shortcut. Selecting an SMB shortcut reads only its matching directory chain. File matching uses the source, relative path, type, size and modification time. Replacing a file while preserving all of that metadata cannot be detected by these identifiers. IPTV matches the playlist, channel name, group and stream address. A unique match can survive changes to known temporary signing parameters. Ambiguous streams require their exact addresses. App cards are matched against currently published actions, including after a channel is transferred to a different TV Provider row. An ambiguous row remains unavailable.
+Drive settings follow the original volume identifier. App channels use the publisher’s stable identifier when available. For a channel with only a numeric Android TV row ID, Svitlycia requires a unique title from the same publisher on both devices, including disabled channels. It omits ambiguous rows and filters unsuitable title hints such as URLs. Older archives may lack evidence of another channel with the same title. Check the restored selection on the new device.
 
-The archive is bounded to 16 MiB including the optional PNG of up to 12 MiB and 1920×1080. The limits are 64 profiles of each network type, 512 favorites, 512 individually hidden items, 512 hidden apps, 512 channel choices, 256 hidden disks and 1,024 sections. No Java object deserialization, extracted paths, external intents or web requests are part of decoding. The image is validated and decoded before review. Protected ZIP creation takes place in memory and never stages plaintext on public storage. Mutable password buffers are cleared after use.
+Shortcuts use source identifiers and fingerprints. Matching a file depends on its source, relative path, type, size and modification time. Replacing a file while preserving all of that metadata cannot be detected. Playlist shortcuts can survive changes to known temporary URL parameters for a uniquely identified station. Ambiguous stations require an exact match. An app card must still be published by the app. A shortcut that cannot be matched remains unavailable.
 
-The [document picker](https://developer.android.com/training/data-storage/shared/documents) gives access to the chosen document. Writing requires a new empty document supporting a measurable read-write descriptor. Some cloud providers expose only pipes. Use Download/Svitlycia in that case on Android 10 or later. This path uses [MediaStore.Downloads](https://developer.android.com/training/data-storage/shared/media) and publishes only a completed file. The built-in list shows files belonging to this installation. A previous installation or a different device normally requires the system file picker. An older GET_CONTENT picker can supply a readable content URI if OPEN_DOCUMENT is missing. On Android 8 and 9 export requires a compatible document creator. No broad file permission is requested.
+## ZIP format
 
-## Restore transaction
+A standard ZIP contains UTF-8 `settings.json` and, for a photo background, `wallpaper.png`. [Zip4j](https://github.com/srikanth-lingala/zip4j) encrypts each protected entry with WinZip-compatible AES-256. Entry names, sizes and timestamps may remain visible. Use a compatible archive tool such as 7-Zip. A wrong password and damaged encrypted data can produce the same error.
 
-The preview holds one verified snapshot in process memory. Selecting Cancel discards it. Explicit confirmation is required for replacement, with a separate confirmation to connect to restored SMB and IPTV endpoints. Preparation writes the inactive private profile and reads its stores back, including local Keystore-protected SMB and IPTV records. Any old refresh job is serialized with the change and cannot write across the profile switch. The selector in private storage is the only activation point. Failure before its commit retains the original profile. After publication the inactive profile is cleaned and recycled on the next restore.
+To edit a copy on a computer, extract it to a private location and preserve the JSON version, keys and value types. For example, `preferences.language` accepts `"en"`, `"uk"`, `"ru"` or `""` for the system language. Repack the individual files at the archive root using Store or Deflate. For password protection, select AES-256 for every entry. The importer rejects directories, extra files, duplicate names, ZIP64, ZipCrypto and mixed encryption.
 
-For regression testing use two isolated Android packages, synthetic profiles and a read-only grant to synthetic plain and encrypted ZIP files. Exercise PC editing and repacking, wrong password, damaged or unsupported files, cancellation, failure just before the selector commit, replacement of credentials and a separate process restart. Never export a viewer's settings or write to their media during automated tests.
+Svitlycia accepts backup format versions 1 through 5. Keep the original version number when editing a copy. If the receiving device reports an unsupported format, update the app on that device before trying again.
+
+The archive limit is 16 MiB. The JSON limit is 4 MiB. The optional PNG must fit within 1920 × 1080 pixels and 12 MiB. Other limits include 64 profiles of each network type, 512 favorites, 512 individually hidden items, 512 hidden apps, 512 app channel choices, 256 hidden drives and 1,024 entries per section setting. See [BackupCodec.kt](../app/src/main/java/org/quiettv/launcher/backup/BackupCodec.kt) for field validation and [ProfileMapping.kt](../app/src/main/java/org/quiettv/launcher/backup/ProfileMapping.kt) for matching rules.

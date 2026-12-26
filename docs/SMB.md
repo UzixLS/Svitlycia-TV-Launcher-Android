@@ -2,11 +2,11 @@
 
 ## Access and boundaries
 
-The optional SMB source uses [SMBJ 0.15.0](https://github.com/hierynomus/smbj/releases/tag/v0.15.0). It connects to a manually configured host, TCP port, share and optional directory. It supports SMB 2.0.2, 2.1, 3.0, 3.0.2 and 3.1.1. Network discovery, SMB1 negotiation, DFS referrals and directory leases are disabled.
+To add a share, follow [Connect a drive or network folder](GUIDE.md#connect-a-drive-or-network-folder). The client uses [SMBJ 0.15.0](https://repo.maven.apache.org/maven2/com/hierynomus/smbj/0.15.0/). It connects to a manually configured host, TCP port, share and optional directory. It supports SMB 2.0.2, 2.1, 3.0, 3.0.2 and 3.1.1. Network discovery, SMB1 negotiation, DFS referrals and directory leases are disabled.
 
 Use a read-only account on a trusted network. Authenticated connections request signing and reject an unexpected guest or anonymous session. Guest access uses the guest account without a password and requires server support. A server enforcing mandatory signing may reject guest access. Signing alone does not provide confidentiality. The client does not require encryption for every share.
 
-At target SDK 36, [Android grants local network access through INTERNET](https://developer.android.com/privacy-and-security/local-network-permission). Revisit the permission flow before changing the target to 37 or later. These SMB libraries run on the JVM or Android runtime and contain no native binaries specific to one CPU architecture.
+At target SDK 36, [Android grants local network access through INTERNET](https://developer.android.com/privacy-and-security/local-network-permission). These SMB libraries run on the JVM or Android runtime and contain no native binaries specific to one CPU architecture.
 
 The client uses a separate connection for each listing or open file. It opens existing entries with read and metadata access. The listing skips hidden, system and reparse entries. Opening a directory lists that directory alone. Child folders load on demand. Audio and subtitle matching uses filenames in the same listing. Directories below it are not searched for sidecars.
 
@@ -26,11 +26,11 @@ Gradle obtains the following unmodified artifacts from Maven Central. Each link 
 | [net.engio:mbassador](https://repo.maven.apache.org/maven2/net/engio/mbassador/1.3.2/) | 1.3.2 | [MIT](https://github.com/bennidi/mbassador/blob/master/LICENSE) |
 | [org.slf4j:slf4j-api](https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/) | 2.0.18 | [MIT](https://www.slf4j.org/license.html) |
 
-Keep the upstream [copyright and license notices](../app/src/main/assets/licenses/smb/) in the APK and source distribution. See the [Apache Software Foundation guidance for GPLv3](https://www.apache.org/licenses/GPL-compatibility.html). The source companion for SMB includes the five source JARs, POMs, Gradle module metadata, notices and a SHA256SUMS manifest. Supply it alongside the matching Svitlycia source and the [decoder source](DECODER.md) when distributing the APK. Each source JAR opens as a ZIP file. Verify the extracted companion with `sha256sum -c SHA256SUMS`.
+Keep the upstream [copyright and license notices](../app/src/main/assets/licenses/smb/) in the APK and source distribution. See the [Apache Software Foundation guidance for GPLv3](https://www.apache.org/licenses/GPL-compatibility.html). If you redistribute a build, collect the matching source JARs, POMs and Gradle module metadata from the coordinates above. See [redistribution](BUILD.md#if-you-redistribute-a-build) for the other components.
 
 ## Checksums
 
-The artifacts were checked against Maven Central's published hashes. For MBassador, which publishes SHA-1, the bytes were also compared by SHA-256 across the repo.maven.apache.org and repo1.maven.org endpoints. The checks verify artifact integrity without independently authenticating publisher keys or establishing a reproducible build.
+Use these SHA-256 values to check the downloaded artifacts.
 
 | File | SHA-256 |
 | --- | --- |
