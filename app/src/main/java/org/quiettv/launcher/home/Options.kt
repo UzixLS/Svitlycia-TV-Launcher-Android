@@ -26,6 +26,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.quiettv.launcher.data.TvApp
 
@@ -271,12 +272,13 @@ private fun OptionList(
                             Glyph(it, 48, if (active) tint else palette.accent)
                             Spacer(Modifier.width(24.dp))
                         }
-                        Label(item.title, 34, Modifier.weight(1f), color = tint, strong = active)
+                        // Both lines fit the fixed row at every scale. Keep focus and scroll geometry stable.
+                        Label(item.title, 34, Modifier.weight(1f), color = tint, strong = active, lines = 2)
                         if (item.value.isNotBlank()) {
                             Spacer(Modifier.width(20.dp))
                             Label(
                                 item.value, 32, Modifier.widthIn(max = 470.dp),
-                                color = if (active) tint else palette.secondary,
+                                color = if (active) tint else palette.secondary, lines = 2, textAlign = TextAlign.End,
                             )
                         }
                         if (item.tick == true) {

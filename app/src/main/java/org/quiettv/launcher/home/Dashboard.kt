@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.quiettv.launcher.R
@@ -296,7 +297,8 @@ internal fun FavoriteCard(
             FavoriteSymbol(item, 92, selected)
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
-                Label(title, 31, color = tint, strong = true, lines = if (offline == null) 2 else 1)
+                Label(title, 31, color = tint, strong = true, lines = if (offline == null) 2 else 1,
+                    textAlign = TextAlign.Center)
                 if (offline != null) Label(offline, 24, color = secondary)
             }
         }

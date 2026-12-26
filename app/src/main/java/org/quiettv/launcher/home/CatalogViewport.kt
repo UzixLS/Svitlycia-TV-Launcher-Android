@@ -286,7 +286,11 @@ internal fun CatalogViewport(
                                     strip is SectionRow.Favorites -> strip.items.getOrNull(col)?.title.orEmpty()
                                     strip is SectionRow.Content -> {
                                         val tile = strip.items.getOrNull(col)
-                                        if (tile is Item && (tile.close || tile.status != null)) "" else tile?.title.orEmpty()
+                                        when {
+                                            tile is Item && tile.status != null -> stringResource(folderStatus(tile))
+                                            tile is Item && tile.close -> close
+                                            else -> tile?.title.orEmpty()
+                                        }
                                     }
                                     else -> ""
                                 }

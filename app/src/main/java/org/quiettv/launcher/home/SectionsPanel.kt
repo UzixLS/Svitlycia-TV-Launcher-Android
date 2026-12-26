@@ -155,7 +155,7 @@ internal fun SectionsPanel(model: HomeModel) {
         }
         key(id) {
             Options(title(id), rows, hint, if (returnToLimit) "limit" else if (id == RECENT_SECTION) "show" else mode.name,
-                positionKey = "section:$id")
+                titleLines = 2, positionKey = "section:$id")
         }
     }
 }

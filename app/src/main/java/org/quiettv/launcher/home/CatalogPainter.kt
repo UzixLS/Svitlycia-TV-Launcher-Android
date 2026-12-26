@@ -117,7 +117,10 @@ internal class CatalogPainter(
         var first = title
         var second: String? = null
         var third: String? = null
-        if (ink.measureText(title) > limit) {
+        // A short label may borrow a few dp of the tile padding to avoid
+        // wrapping a single trailing letter. Keep regular line widths otherwise.
+        val singleLineLimit = if (tile) limit + 9 * dp else limit.toFloat()
+        if (ink.measureText(title) > singleLineLimit) {
             if (tile) {
                 // A channel title can use three lines. Files reserve the last line for duration.
                 val layout = StaticLayout.Builder.obtain(title, 0, title.length, ink, limit)

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import org.quiettv.launcher.prefs.Accent
@@ -112,12 +113,14 @@ fun TvSurface(p: Preferences, content: @Composable () -> Unit) {
 fun Label(
     value: String, size: Int, modifier: Modifier = Modifier,
     color: Color = palette.text, strong: Boolean = false, lines: Int = 1,
+    textAlign: TextAlign? = null,
 ) = Text(
     value,
     modifier,
     color = color,
     fontSize = size.sp,
     fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal,
+    textAlign = textAlign,
     maxLines = lines,
     lineHeight = (size * 1.16f).sp,
     overflow = TextOverflow.Ellipsis,

@@ -380,6 +380,9 @@ internal fun IptvPanel(model: HomeModel, done: () -> Unit) {
         IptvPage.EDIT -> "edit:" + (enabling?.name ?: draft.id)
         else -> null
     }
-    key(page) { Options(title, options, help, initial, positionKey = position) }
+    key(page) {
+        Options(title, options, help, initial, titleLines = if (page == IptvPage.DETAIL) 2 else 1,
+            positionKey = position)
+    }
     field?.let { PlaylistInput(it, draft) { field = null } }
 }
