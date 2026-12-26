@@ -15,26 +15,39 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.*
 
 internal class BackupFile(val title: String, val uri: Uri)
+
+/** Storage names stay the same across UI languages. Earlier exports remain in place. */
+internal object BackupNames {
+    private const val CURRENT = "Svitlycia"
+    private const val LEGACY = "QuietTV"
+    private val format = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT)
+
+    fun title(now: LocalDateTime = LocalDateTime.now(), id: UUID = UUID.randomUUID()): String =
+        CURRENT + "-" + now.format(format) + "-" + id.toString().take(8) + ".zip"
+
+    fun folder(downloads: String) = "$downloads/$CURRENT/"
+    fun legacyFolder(downloads: String) = "$downloads/$LEGACY/"
+
+    fun isBackup(label: String): Boolean =
+        (label.startsWith("$CURRENT-") || label.startsWith("$LEGACY-")) &&
+            label.endsWith(".zip", ignoreCase = true) && label.none { it.isISOControl() || it == '/' || it == '\\' }
+}
 
 /** No filesystem paths enter the archive. A user-selected URI is used once.
  * Incoming names are display labels only and are never interpreted as filenames. */
 internal class BackupDocuments(private val app: Context) {
     private val resolver = app.contentResolver
 
-    private fun title(): String {
-        val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
-        return "QuietTV-" + time + "-" + UUID.randomUUID().toString().take(8) + ".zip"
-    }
-
     fun picker(export: Boolean): Intent? {
         val intent = Intent(if (export) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
         intent.addCategory(Intent.CATEGORY_OPENABLE)
         intent.type = if (export) MIME else "*/*"
-        if (export) intent.putExtra(Intent.EXTRA_TITLE, title())
+        if (export) intent.putExtra(Intent.EXTRA_TITLE, BackupNames.title())
         // No persistable URI permission, broad external storage or network share access.
         if (intent.resolveActivity(app.packageManager) != null) return intent
         if (export) return null
@@ -97,7 +110,7 @@ internal class BackupDocuments(private val app: Context) {
 
     @RequiresApi(29)
     private fun download(bytes: ByteArray): String {
-        val label = title()
+        val label = BackupNames.title()
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, label)
             put(MediaStore.MediaColumns.MIME_TYPE, MIME)
@@ -114,7 +127,7 @@ internal class BackupDocuments(private val app: Context) {
             try { resolver.delete(uri, null, null) } catch (_: RuntimeException) { }
             throw failure
         }
-        return "Download/QuietTV/" + (name(uri) ?: label)
+        return FOLDER + (name(uri) ?: label)
     }
 
     suspend fun files(): List<BackupFile> = withContext(Dispatchers.IO) {
@@ -122,13 +135,13 @@ internal class BackupDocuments(private val app: Context) {
         val result = mutableListOf<BackupFile>()
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
         val fields = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
-        val conditions = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " +
+        val conditions = MediaStore.MediaColumns.RELATIVE_PATH + " IN (?, ?) AND " +
             MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=? AND " + MediaStore.MediaColumns.IS_PENDING + "=0"
-        resolver.query(collection, fields, conditions, arrayOf(FOLDER, app.packageName),
+        resolver.query(collection, fields, conditions, arrayOf(FOLDER, LEGACY_FOLDER, app.packageName),
             MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { cursor ->
             while (cursor.moveToNext() && result.size < 512) {
                 val label = cursor.getString(1) ?: continue
-                if (!label.startsWith("QuietTV-") || !label.endsWith(".zip", ignoreCase = true)) continue
+                if (!BackupNames.isBackup(label)) continue
                 result += BackupFile(label, ContentUris.withAppendedId(collection, cursor.getLong(0)))
             }
         }
@@ -137,6 +150,7 @@ internal class BackupDocuments(private val app: Context) {
 
     private companion object {
         const val MIME = "application/zip"
-        val FOLDER = Environment.DIRECTORY_DOWNLOADS + "/QuietTV/"
+        val FOLDER = BackupNames.folder(Environment.DIRECTORY_DOWNLOADS)
+        val LEGACY_FOLDER = BackupNames.legacyFolder(Environment.DIRECTORY_DOWNLOADS)
     }
 }

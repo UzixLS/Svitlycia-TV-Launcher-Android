@@ -1,6 +1,7 @@
 <resources>
-    <string name="app_name">QuietTV</string>
-    <string name="session_label">QuietTV • Управление плеерами</string>
+    <string name="app_name">Svitlycia TV Launcher</string>
+    <string name="short_name">Svitlycia</string>
+    <string name="session_label">Svitlycia • Управление плеерами</string>
     <string name="apps">Все приложения</string>
     <string name="notifications">Уведомления</string>
     <string name="system_settings">Настройки Android</string>
@@ -67,6 +68,6 @@
     <string name="action_next">Далее</string>
     <string name="action_previous">Назад</string>
     <string name="app_access">Разрешения приложения</string>
-    <string name="about">О QuietTV</string>
-    <string name="about_text">Главный экран для телевизора. Диски открываются только для чтения. QuietTV хранит настройки на устройстве и не передаёт файлы по сети.</string>
+    <string name="about">О Svitlycia</string>
+    <string name="about_text">Svitlycia TV Launcher — простой главный экран для телевизора. Приложение хранит настройки на устройстве, открывает диски только для чтения и не передаёт файлы по сети.</string>
 </resources>

@@ -1,0 +1,4 @@
+<!-- At 108dp this gives a 57.8dp image. The outermost rug corners fit the 66dp safe circle. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="23.25%">
+    <bitmap android:src="@mipmap/svitlycia_badge" android:gravity="fill" android:filter="true"/>
+</inset>

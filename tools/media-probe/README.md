@@ -4,7 +4,7 @@ This is a developer test for a local build on a dedicated Android TV test device
 
 ## Preparation
 
-Use a trusted checkout. Install the matching local APK on the test device. Create a test SMB source called Lab in QuietTV pointing at a read-only test folder. Do not put credentials into the source alias or manifest. The test only resolves entries listed in a private UTF-8 JSON Lines manifest kept outside Git. Each entry has an integer id, a share-relative path with original case and optionally an expected file size in bytes.
+Use a trusted checkout. Install the matching local APK on the test device. Create a test SMB source called Lab in Svitlycia pointing at a read-only test folder. Do not put credentials into the source alias or manifest. The test only resolves entries listed in a private UTF-8 JSON Lines manifest kept outside Git. Each entry has an integer id, a share-relative path with original case and optionally an expected file size in bytes.
 
 ~~~json
 {"id":1,"path":"Examples/Example.mp4"}

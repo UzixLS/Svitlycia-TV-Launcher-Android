@@ -1,4 +1,4 @@
-"""Build a disposable, offline QuietTV input probe from an unmodified Git revision."""
+"""Build a disposable, offline Svitlycia input probe from an unmodified Git revision."""
 import argparse
 import io
 import json
@@ -30,7 +30,7 @@ def prepare(root, target, revision):
     manifest = main / "AndroidManifest.xml"
     # No HOME, launcher icon, services, media grants, notifications, or application queries.
     manifest.write_text("""<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:theme="@style/QuietTheme" android:label="QuietTV Probe" android:allowBackup="false">
+    <application android:theme="@style/QuietTheme" android:label="Svitlycia Probe" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true"/>
     </application>
 </manifest>""", encoding="utf-8")

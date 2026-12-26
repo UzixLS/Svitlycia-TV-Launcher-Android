@@ -1,6 +1,6 @@
 # IPTV
 
-Use **Settings → IPTV playlists** to add an HTTP or HTTPS M3U/M3U8 address you are authorized to use. Alternatively, select a ready-made catalogue under **Free playlists**. No channel data, account, credential or local address ships with QuietTV. Each playlist is its own section. Layout, order and optional HTTPS logo loading use the same section settings as other sources. OK opens a group or a station. P+/P− or the D-pad switches channels within a group, wrapping at either end. OK pauses or rejoins the live edge. Back returns to the selected channel. No file history or resume bookmark is created for live playback.
+Use **Settings → IPTV playlists** to add an HTTP or HTTPS M3U/M3U8 address you are authorized to use. Alternatively, select a ready-made catalogue under **Free playlists**. No channel data, account, credential or local address ships with Svitlycia. Each playlist is its own section. Layout, order and optional HTTPS logo loading use the same section settings as other sources. OK opens a group or a station. P+/P− or the D-pad switches channels within a group, wrapping at either end. OK pauses or rejoins the live edge. Back returns to the selected channel. No file history or resume bookmark is created for live playback.
 
 ## Optional catalogues
 
@@ -13,7 +13,7 @@ Once enabled, a catalogue is a regular playlist with daily refresh and availabil
 - Pick manual, 1, 6, 12, 24 (default), 72 or 168 hours per playlist. The period is counted from the last completed update. A manual update starts a new cycle even when the response has not changed.
 - Availability filtering defaults to off. When enabled, the first pass visits every accepted entry in order. Only failures enter the second pass, in original order. Success on either visit keeps the channel. A double failure hides it until the next playlist refresh. If all fail, the section offers OK to refresh. Disabling the filter reveals all channels immediately.
 - A failed catalogue download preserves the previous result. A new list is published as the initial set during its first scan. Later scans retain the last completed snapshot until both passes finish. The committed profile and a pending candidate use separate AES-GCM keys in Android Keystore and separate private non-backup directories. A small progress record contains counters and a bit set by position. It is flushed at phase changes, cancellation and roughly every five seconds of completed checks. A process kill can repeat the most recent unfinished batch.
-- The launcher reevaluates deadlines at startup, on return, when the network returns, and at 30-second intervals while visible. One network-constrained JobScheduler job handles the next deadline or continues an unfinished cycle when another app is open. It shares the coordinator with the launcher. Android quotas, network availability and power saving can defer execution. A device reboot or explicit force-stop needs a fresh start of QuietTV. There is no boot receiver, permanent service, alarm or per-channel timer.
+- The launcher reevaluates deadlines at startup, on return, when the network returns, and at 30-second intervals while visible. One network-constrained JobScheduler job handles the next deadline or continues an unfinished cycle when another app is open. It shares the coordinator with the launcher. Android quotas, network availability and power saving can defer execution. A device reboot or explicit force-stop needs a fresh start of Svitlycia. There is no boot receiver, permanent service, alarm or per-channel timer.
 - Work runs sequentially. An in-progress check is cancelled on IPTV playback, then resumed after closing the player. A cancelled request does not count as a failed channel. Checks need server traffic. Leave the feature off if subscription rules restrict probing or concurrent connections on another device.
 
 ## Transport boundaries
@@ -24,7 +24,7 @@ A channel check has a 12-second budget. A direct transport stream is recognized 
 
 Use HTTPS wherever possible. A top-level HTTP station explicitly listed inside a trusted catalogue is independent of the playlist transport and receives no playlist headers or query. Cleartext HTTP is unencrypted. HTTPS redirects, HLS references and inherited paths may never downgrade to HTTP. No global cleartext exception or custom trust manager is installed. There is no automatic forwarding of credentials, cookies, referrers or authentication headers. URLs containing user information are rejected. Only the original literal private LAN IP, port and scheme can authorize a local connection. Public catalogues cannot select local addresses. Logos still require public HTTPS. User links never become Media3-facing URIs and should never appear in logs or screenshots.
 
-The companion `QuietTV-0.1.18-hls-sources.zip` contains the AndroidX Media3 HLS 1.8.0 source module, metadata and Apache 2.0 license.
+The companion `Svitlycia-0.1.19-hls-sources.zip` contains the AndroidX Media3 HLS 1.8.0 source module, metadata and Apache 2.0 license.
 
 ## Repeatable checks
 

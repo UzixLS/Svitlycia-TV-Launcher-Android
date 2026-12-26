@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="shortcuts">Quick launch buttons</string>
     <string name="shortcut_add">Assign a button</string>
     <string name="shortcut_help">Shortcuts work on the home screen. Choose an assignment to change or remove it.</string>

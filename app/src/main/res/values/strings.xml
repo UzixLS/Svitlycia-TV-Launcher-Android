@@ -1,6 +1,7 @@
-<resources>
-    <string name="app_name">QuietTV</string>
-    <string name="session_label">QuietTV • Media controls</string>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
+    <string name="app_name">Svitlycia TV Launcher</string>
+    <string name="short_name">Svitlycia</string>
+    <string name="session_label">Svitlycia • Media controls</string>
     <string name="apps">All applications</string>
     <string name="notifications">Notifications</string>
     <string name="system_settings">Android settings</string>
@@ -67,6 +68,6 @@
     <string name="action_next">Next</string>
     <string name="action_previous">Previous</string>
     <string name="app_access">App permissions</string>
-    <string name="about">About QuietTV</string>
-    <string name="about_text">A quiet home screen for TV. Your drives are read-only. QuietTV stores preferences on this device and does not send files over the network.</string>
+    <string name="about">About Svitlycia</string>
+    <string name="about_text">Svitlycia TV Launcher is a simple home screen for your TV. It reads drives without changing files, stores settings on this device and does not send files over the network.</string>
 </resources>

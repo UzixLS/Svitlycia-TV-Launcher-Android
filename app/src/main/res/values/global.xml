@@ -1,6 +1,6 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="global_shortcuts">In other apps</string>
-    <string name="shortcut_service">QuietTV buttons</string>
-    <string name="global_explanation">To enable this feature, go to Accessibility → QuietTV buttons. Android passes key events to the service. Only assigned buttons launch apps. The service does not read the screen or record key presses. Home screen shortcuts work without it.</string>
+    <string name="shortcut_service">Svitlycia buttons</string>
+    <string name="global_explanation">To enable this feature, go to Accessibility → Svitlycia buttons. Android passes key events to the service. Only assigned buttons launch apps. The service does not read the screen or record key presses. Home screen shortcuts work without it.</string>
     <string name="global_open">Open accessibility settings</string>
 </resources>

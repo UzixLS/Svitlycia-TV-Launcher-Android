@@ -1,4 +1,4 @@
-# SMB client in QuietTV
+# SMB client in Svitlycia
 
 ## Access and boundaries
 
@@ -26,7 +26,7 @@ Gradle obtains the following unmodified artifacts from Maven Central. Each link 
 | [net.engio:mbassador](https://repo.maven.apache.org/maven2/net/engio/mbassador/1.3.2/) | 1.3.2 | [MIT](https://github.com/bennidi/mbassador/blob/master/LICENSE) |
 | [org.slf4j:slf4j-api](https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/) | 2.0.18 | [MIT](https://www.slf4j.org/license.html) |
 
-Keep the upstream [copyright and license notices](../app/src/main/assets/licenses/smb/) in the APK and source distribution. See the [Apache Software Foundation guidance for GPLv3](https://www.apache.org/licenses/GPL-compatibility.html). The source companion for SMB includes the five source JARs, POMs, Gradle module metadata, notices and a SHA256SUMS manifest. Supply it alongside the matching QuietTV source and the [decoder source](DECODER.md) when distributing the APK. Each source JAR opens as a ZIP file. Verify the extracted companion with `sha256sum -c SHA256SUMS`.
+Keep the upstream [copyright and license notices](../app/src/main/assets/licenses/smb/) in the APK and source distribution. See the [Apache Software Foundation guidance for GPLv3](https://www.apache.org/licenses/GPL-compatibility.html). The source companion for SMB includes the five source JARs, POMs, Gradle module metadata, notices and a SHA256SUMS manifest. Supply it alongside the matching Svitlycia source and the [decoder source](DECODER.md) when distributing the APK. Each source JAR opens as a ZIP file. Verify the extracted companion with `sha256sum -c SHA256SUMS`.
 
 ## Checksums
 

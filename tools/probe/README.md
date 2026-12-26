@@ -1,6 +1,6 @@
 # Repeatable TV navigation check
 
-Use an Android TV test device on API 29 or later. This probe is built outside the application source set. It uses a separate package, has no HOME category and no media permissions, and has no access to the actual catalog. The artificial folders contain labels only. No test manifests or measurement callbacks ship in a QuietTV APK.
+Use an Android TV test device on API 29 or later. This probe is built outside the application source set. It uses a separate package, has no HOME category and no media permissions, and has no access to the actual catalog. The artificial folders contain labels only. No test manifests or measurement callbacks ship in a Svitlycia APK.
 
 1. From this Git checkout create a fresh disposable directory with `python tools/probe/prepare.py HEAD ../quiettv-test`. For the historical baseline substitute revision `8d8c5f4`. The original repository must stay in place while the test directory builds. Both directories use the same local build configuration.
 2. In the new directory use `gradlew :app:assembleLocal` for both versions. On Linux and macOS run `sh gradlew`. Consult the main README for offline builds.

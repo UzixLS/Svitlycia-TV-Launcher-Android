@@ -6,4 +6,7 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#A5DEFF</item>
     </style>
+    <style name="SvitlyciaLaunchTheme" parent="@style/QuietTheme">
+        <item name="android:windowBackground">@drawable/svitlycia_start</item>
+    </style>
 </resources>

@@ -55,7 +55,7 @@ def prepare(revision, target):
             shutil.copyfile(root / path.relative_to(target), path)
 
     (main / "AndroidManifest.xml").write_text("""<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:theme="@style/QuietTheme" android:label="QuietTV Wallpaper Probe" android:allowBackup="false">
+    <application android:theme="@style/QuietTheme" android:label="Svitlycia Wallpaper Probe" android:allowBackup="false">
         <activity android:name="org.quiettv.launcher.home.WallpaperProbeActivity" android:exported="true"
             android:permission="android.permission.DUMP"/>
         <provider android:name="org.quiettv.launcher.home.FixtureProvider" android:exported="false"

@@ -1,4 +1,4 @@
-QuietTV uses Zip4j, Gson and Error Prone annotations under the Apache License, version 2.0.
+Svitlycia TV Launcher uses Zip4j, Gson and Error Prone annotations under the Apache License, version 2.0.
 See smb/Apache-2.0.txt for the license text.
 
 https://github.com/srikanth-lingala/zip4j

@@ -1,6 +1,6 @@
 <resources>
     <string name="iptv_presets">Бесплатные плейлисты</string>
-    <string name="iptv_presets_intro">Выберите плейлист, чтобы узнать об издателе и посмотреть настройки. QuietTV обратится к издателю и добавит раздел на главный экран только после включения плейлиста.</string>
+    <string name="iptv_presets_intro">Выберите плейлист, чтобы узнать об издателе и посмотреть настройки. Svitlycia обратится к издателю и добавит раздел на главный экран только после включения плейлиста.</string>
     <string name="iptv_russian">На русском</string>
     <string name="iptv_ukrainian">На украинском</string>
     <string name="iptv_documentary">Документальные</string>

@@ -2,6 +2,10 @@
 
 Use **Settings → Backup** to create a new ZIP, with or without a password. Copy it off the device before a factory reset. Local saves follow the current user profile. The application cannot recover a lost file password.
 
+## Backups made before the name change
+
+Svitlycia TV Launcher reads ZIP files exported by QuietTV 0.1.9 through 0.1.18. Version 0.1.19 keeps the same archive format. The built-in Downloads list searches both `Download/Svitlycia/` and the former `Download/QuietTV/` for completed exports owned by this installation. It never moves older files. New exports use the `Svitlycia-` filename prefix. To restore after reinstalling, select the ZIP through the Android file picker.
+
 ## Included and excluded data
 
 - Appearance, size and language, the private wallpaper PNG, favorite apps and saved links, hidden items, shortcuts, hidden volume identities, file filters, all section order and layout choices and thumbnail preferences.
@@ -11,13 +15,13 @@ Use **Settings → Backup** to create a new ZIP, with or without a password. Cop
 
 ## File and storage boundaries
 
-The ZIP contains a UTF-8 settings.json with a version field and, when a photo is selected as the background, wallpaper.png. A standard ZIP exposes all contents, including SMB passwords and private playlist URLs. QuietTV asks for explicit confirmation before exporting this way. Do not send unprotected files to others. The optional [Zip4j](https://github.com/srikanth-lingala/zip4j) mode uses WinZip-compatible AES-256 for each entry. Filenames, sizes and timestamps can remain visible. Use a long, unique passphrase between 8 and 256 UTF-16 units. QuietTV does not save it. A wrong password and an authentication failure are reported together. Standard ZIP viewers without AES support may require another tool such as 7-Zip to extract protected files.
+The ZIP contains a UTF-8 settings.json with a version field and, when a photo is selected as the background, wallpaper.png. A standard ZIP exposes all contents, including SMB passwords and private playlist URLs. Svitlycia asks for explicit confirmation before exporting this way. Do not send unprotected files to others. The optional [Zip4j](https://github.com/srikanth-lingala/zip4j) mode uses WinZip-compatible AES-256 for each entry. Filenames, sizes and timestamps can remain visible. Use a long, unique passphrase between 8 and 256 UTF-16 units. Svitlycia does not save it. A wrong password and an authentication failure are reported together. Standard ZIP viewers without AES support may require another tool such as 7-Zip to extract protected files.
 
 To edit a copy on a computer, extract to a private location and use a UTF-8 JSON editor. A simple test is to change preferences.language between "en", "ru" and "uk" in a copy. Preserve the version, all keys and their types. Repack the individual files at the archive root with Store or Deflate. Include no directories, extra files, duplicate entries or ZIP64 structures. Select AES-256 on all entries when protecting a new copy. No manual checksum edits are required. Older ZipCrypto and partially encrypted files are rejected. The app detects encryption before asking for a password. It validates the complete contents again before showing the review. Only import a file that you trust, as anyone can create or modify a plain ZIP.
 
 ### Version compatibility
 
-QuietTV writes the earliest schema that can represent the selected options. Imports accept versions 1 to 5. Disabled IPTV suggestions are absent from every version. Enabled suggestions use the ordinary saved-playlist schema.
+Svitlycia writes the earliest schema that can represent the selected options. Imports accept versions 1 to 5. Disabled IPTV suggestions are absent from every version. Enabled suggestions use the ordinary saved-playlist schema.
 
 - Version 1 matches QuietTV 0.1.9. Only app favorites are present and there are no section limits.
 - Version 2 requires QuietTV 0.1.10 or later. It adds `preferences.sections.limits`, mapping each limited section to an integer from 1 to 9999.
@@ -33,7 +37,7 @@ Each non-app link contains a type, sanitized captions, a source identifier and f
 
 The archive is bounded to 16 MiB including the optional PNG of up to 12 MiB and 1920×1080. The limits are 64 profiles of each network type, 512 favorites, 512 individually hidden items, 512 hidden apps, 512 channel choices, 256 hidden disks and 1,024 sections. No Java object deserialization, extracted paths, external intents or web requests are part of decoding. The image is validated and decoded before review. Protected ZIP creation takes place in memory and never stages plaintext on public storage. Mutable password buffers are cleared after use.
 
-The [document picker](https://developer.android.com/training/data-storage/shared/documents) gives access to the chosen document. Writing requires a new empty document supporting a measurable read-write descriptor. Some cloud providers expose only pipes. Use Download/QuietTV in that case on Android 10 or later. This path uses [MediaStore.Downloads](https://developer.android.com/training/data-storage/shared/media) and publishes only a completed file. The built-in list shows files belonging to this installation. A previous installation or a different device normally requires the system file picker. An older GET_CONTENT picker can supply a readable content URI if OPEN_DOCUMENT is missing. On Android 8 and 9 export requires a compatible document creator. No broad file permission is requested.
+The [document picker](https://developer.android.com/training/data-storage/shared/documents) gives access to the chosen document. Writing requires a new empty document supporting a measurable read-write descriptor. Some cloud providers expose only pipes. Use Download/Svitlycia in that case on Android 10 or later. This path uses [MediaStore.Downloads](https://developer.android.com/training/data-storage/shared/media) and publishes only a completed file. The built-in list shows files belonging to this installation. A previous installation or a different device normally requires the system file picker. An older GET_CONTENT picker can supply a readable content URI if OPEN_DOCUMENT is missing. On Android 8 and 9 export requires a compatible document creator. No broad file permission is requested.
 
 ## Restore transaction
 

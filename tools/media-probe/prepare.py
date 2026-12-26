@@ -1,4 +1,4 @@
-"""Make a disposable Android instrumentation project from a trusted QuietTV revision."""
+"""Make a disposable Android instrumentation project from a trusted Svitlycia revision."""
 import argparse
 import hashlib
 import io

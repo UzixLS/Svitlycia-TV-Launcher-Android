@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="net_location">Address</string>
     <string name="net_location_example">Example — nas/Video or 192.168.1.5/Video/Movies</string>
     <string name="net_name">Name</string>

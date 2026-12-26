@@ -18,5 +18,5 @@
     <string name="section_move_down">Опустити нижче</string>
     <string name="network_empty_folder">Папка порожня</string>
     <string name="with_preview">%1$s, з мініатюрою</string>
-    <string name="channel_thumbnails_hint">Якщо ввімкнути мініатюри, QuietTV зможе завантажувати обкладинки із сервера зображень цього застосунку.</string>
+    <string name="channel_thumbnails_hint">Якщо ввімкнути мініатюри, «Світлиця» зможе завантажувати обкладинки із сервера зображень цього застосунку.</string>
 </resources>

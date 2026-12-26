@@ -1,0 +1,4 @@
+<resources>
+    <color name="svitlycia_background">#41010F</color>
+    <item type="mipmap" name="tv_banner">@mipmap/svitlycia_banner</item>
+</resources>

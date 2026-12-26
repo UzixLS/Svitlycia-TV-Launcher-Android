@@ -3,10 +3,10 @@
     <string name="subtitle_folders">Папки субтитров</string>
     <string name="subtitle_add_folder">Добавить папку</string>
     <string name="subtitle_root">Корень диска</string>
-    <string name="subtitle_folder_help">Выберите папку на USB-диске. QuietTV читает субтитры в ней и во вложенных папках на два уровня ниже. Чтобы отключить папку, выберите её в списке.</string>
+    <string name="subtitle_folder_help">Выберите папку на USB-диске. Svitlycia читает субтитры в ней и во вложенных папках на два уровня ниже. Чтобы отключить папку, выберите её в списке.</string>
     <string name="subtitle_disconnect_title">Отключить папку?</string>
     <string name="subtitle_disconnect">Отключить</string>
-    <string name="subtitle_disconnect_help">QuietTV откажется от доступа к этой папке. Все файлы останутся на диске.</string>
+    <string name="subtitle_disconnect_help">Svitlycia откажется от доступа к этой папке. Все файлы останутся на диске.</string>
     <string name="subtitle_folder_error">Не удалось подключить папку. Выберите папку на USB-диске в системном меню Android.</string>
     <string name="subtitle_grant_error">Не удалось проверить доступ к папке. Повторите попытку.</string>
     <string name="subtitle_no_picker">На этом устройстве недоступен системный выбор папки.</string>

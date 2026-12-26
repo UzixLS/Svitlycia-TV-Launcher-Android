@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "QuietTV"
+rootProject.name = "Svitlycia TV Launcher"
 include(":app")

@@ -1,6 +1,7 @@
 <resources>
-    <string name="app_name">QuietTV</string>
-    <string name="session_label">QuietTV • Керування програвачами</string>
+    <string name="app_name">Світлиця — лаунчер для ТБ</string>
+    <string name="short_name">Світлиця</string>
+    <string name="session_label">Світлиця • Керування програвачами</string>
     <string name="apps">Усі програми</string>
     <string name="notifications">Сповіщення</string>
     <string name="system_settings">Налаштування Android</string>
@@ -67,6 +68,6 @@
     <string name="action_next">Далі</string>
     <string name="action_previous">Назад</string>
     <string name="app_access">Дозволи програми</string>
-    <string name="about">Про QuietTV</string>
-    <string name="about_text">Головний екран для телевізора. Диски доступні лише для читання. QuietTV зберігає налаштування на пристрої та не передає файли мережею.</string>
+    <string name="about">Про застосунок «Світлиця»</string>
+    <string name="about_text">«Світлиця» — простий головний екран для телевізора. Застосунок зберігає налаштування на пристрої, відкриває диски лише для читання й не передає файли мережею.</string>
 </resources>

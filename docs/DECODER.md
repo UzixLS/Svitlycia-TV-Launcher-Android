@@ -1,6 +1,6 @@
 # Offline FFmpeg audio decoder
 
-QuietTV uses [Jellyfin's Media3 decoder 1.8.0+1](https://central.sonatype.com/artifact/org.jellyfin.media3/media3-ffmpeg-decoder/1.8.0%2B1) for software audio decoding. The artifact coordinates are `org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1`. Its two declared AndroidX dependencies, `media3-exoplayer` and `media3-decoder`, are both 1.8.0.
+Svitlycia uses [Jellyfin's Media3 decoder 1.8.0+1](https://central.sonatype.com/artifact/org.jellyfin.media3/media3-ffmpeg-decoder/1.8.0%2B1) for software audio decoding. The artifact coordinates are `org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1`. Its two declared AndroidX dependencies, `media3-exoplayer` and `media3-decoder`, are both 1.8.0.
 
 The AAR contains `libffmpegJNI.so` for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. Its manifest declares minSdk 21 and adds no permissions. Playback uses the libraries packaged in the app. It does not need a download, an external FFmpeg executable or a network service.
 
@@ -26,14 +26,14 @@ GitHub marks Jellyfin's release commit verified. The submodule references at tha
 
 ## Source and redistribution
 
-QuietTV uses the decoder AAR unchanged. Keep upstream notices and the licenses for Jellyfin, AndroidX and FFmpeg. For downloadable releases, provide the matching QuietTV source and decoder source alongside the APK, with equivalent access at no extra charge. See [GNU GPL v3 sections 1 and 6](https://www.gnu.org/licenses/gpl-3.0.html#section6) and [FFmpeg licensing](https://ffmpeg.org/legal.html). Check the applicable codec patent rules for the distribution region separately.
+Svitlycia uses the decoder AAR unchanged. Keep upstream notices and the licenses for Jellyfin, AndroidX and FFmpeg. For downloadable releases, provide the matching Svitlycia source and decoder source alongside the APK, with equivalent access at no extra charge. See [GNU GPL v3 sections 1 and 6](https://www.gnu.org/licenses/gpl-3.0.html#section6) and [FFmpeg licensing](https://ffmpeg.org/legal.html). Check the applicable codec patent rules for the distribution region separately.
 
-The companion archive `QuietTV-0.1.18-decoder-source.zip` contains the following files.
+The companion archive `Svitlycia-0.1.19-decoder-source.zip` contains the following files.
 
 - Jellyfin's release build scripts, workflow and GPL text at the root.
 - The AndroidX decoder, its build configuration and Apache license under `media/`.
 - FFmpeg source, headers, assembly, configuration scripts and original license notices under `ffmpeg/`.
-- A small QuietTV Gradle project under `standalone/` for rebuilding the decoder against the two published Media3 dependencies.
+- A small Svitlycia Gradle project under `standalone/` for rebuilding the decoder against the two published Media3 dependencies.
 - A per-file `SHA256SUMS` manifest.
 
 The archive excludes unrelated AndroidX modules, sample media, FFmpeg test reference data and the binary Gradle wrapper JAR. The AndroidX dependencies are available from Google's Maven repository. No third-party build script is executed as part of extracting the source.

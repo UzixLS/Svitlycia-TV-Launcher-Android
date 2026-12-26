@@ -29,7 +29,7 @@ main=target/'app/src/main'
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
-    <application android:theme="@style/QuietTheme" android:label="QuietTV Playback Probe" android:allowBackup="false">
+    <application android:theme="@style/QuietTheme" android:label="Svitlycia Playback Probe" android:allowBackup="false">
         <activity android:name=".player.ScanActivity" android:exported="true" android:permission="android.permission.DUMP"/>
         <activity android:name=".player.PlaybackProbeActivity" android:exported="true" android:permission="android.permission.DUMP"/>
     </application>

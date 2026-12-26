@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="action_info">Information</string>
     <string name="action_pin">Add to favorites</string>
     <string name="action_unpin">Remove from favorites</string>

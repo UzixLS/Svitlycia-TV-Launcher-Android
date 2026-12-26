@@ -1,6 +1,6 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="iptv_presets">Free playlists</string>
-    <string name="iptv_presets_intro">Choose a playlist to see its publisher and settings. QuietTV only contacts the publisher and adds a Home section after you enable the playlist.</string>
+    <string name="iptv_presets_intro">Choose a playlist to see its publisher and settings. Svitlycia only contacts the publisher and adds a Home section after you enable the playlist.</string>
     <string name="iptv_russian">In Russian</string>
     <string name="iptv_ukrainian">In Ukrainian</string>
     <string name="iptv_documentary">Documentaries</string>
@@ -8,7 +8,7 @@
     <string name="iptv_world">World channels</string>
     <string name="iptv_publisher">Published by %1$s</string>
     <string name="iptv_preset_info">Published by %1$s.\nThird-party channels can change or be unavailable in your region. Some streams use unencrypted HTTP. Hiding unavailable channels checks each stream twice if needed.</string>
-    <string name="iptv_preset_edit">Changing the URL makes this a personal playlist. If you hide unavailable channels, QuietTV checks each stream and retries failures once.</string>
+    <string name="iptv_preset_edit">Changing the URL makes this a personal playlist. If you hide unavailable channels, Svitlycia checks each stream and retries failures once.</string>
     <string name="iptv_enable">Enable playlist</string>
     <string name="iptv_disable">Disable playlist</string>
     <string name="iptv_disable_title">Disable this playlist?</string>

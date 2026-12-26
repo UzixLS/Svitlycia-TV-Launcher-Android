@@ -1,5 +1,6 @@
 package org.quiettv.launcher.home
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,11 +11,13 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -33,20 +36,19 @@ import java.time.format.DateTimeFormatter
 fun Header(active: String, onPick: (String) -> Unit, loading: Boolean = false) {
     val p = palette
     Row(Modifier.fillMaxWidth().height(146.dp), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(58.dp)) {
-            val center = Offset(26.dp.toPx(),26.dp.toPx())
-            drawCircle(p.accent, 22.dp.toPx(), center, style = androidx.compose.ui.graphics.drawscope.Stroke(7.dp.toPx()))
-            drawLine(p.accent, Offset(42.dp.toPx(),42.dp.toPx()), Offset(54.dp.toPx(),54.dp.toPx()), 7.dp.toPx(), StrokeCap.Round)
-            drawPath(Path().apply {
-                moveTo(20.dp.toPx(),15.dp.toPx())
-                lineTo(36.dp.toPx(),26.dp.toPx())
-                lineTo(20.dp.toPx(),37.dp.toPx())
-                close()
-            }, p.accent)
+        // Decode the original artwork at header size instead of keeping a full-resolution copy.
+        val resources = LocalResources.current
+        val logo = remember(resources) {
+            val options = BitmapFactory.Options().apply { inSampleSize = 8 }
+            BitmapFactory.decodeResource(resources, R.drawable.svitlycia_mark, options)?.asImageBitmap()
         }
-        Spacer(Modifier.width(14.dp))
+        if (logo != null) {
+            Image(logo, contentDescription = null, filterQuality = FilterQuality.Medium,
+                modifier = Modifier.size(78.dp).clip(RoundedCornerShape(20.dp)))
+            Spacer(Modifier.width(18.dp))
+        }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Label(stringResource(R.string.app_name), 42, strong = true)
+            Label(stringResource(R.string.short_name), 44, strong = true)
             if (loading) {
                 val fade = remember { androidx.compose.animation.core.Animatable(0f) }
                 LaunchedEffect(Unit) { fade.animateTo(1f, androidx.compose.animation.core.tween(180)) }

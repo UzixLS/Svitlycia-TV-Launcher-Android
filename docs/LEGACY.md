@@ -1,6 +1,6 @@
 # Playing older files
 
-QuietTV uses one Media3 playback session. The container adapters, decoder choices and timestamps can vary by input. Pause, resume, playback speed, the audio clock, track controls and the return to the selected item use the same code as other videos.
+Svitlycia uses one Media3 playback session. The container adapters, decoder choices and timestamps can vary by input. Pause, resume, playback speed, the audio clock, track controls and the return to the selected item use the same code as other videos.
 
 ## Dispatch
 
@@ -37,7 +37,7 @@ With a known positive duration, a seek repositions the demuxer and flushes decod
 
 For DVD material, a clock reset can look like a 33-bit wrap, or a very short positive duration with an impossible data rate. Before switching to a sequential timeline, validate aligned sectors, the file length and DVD navigation (PCI and DSI) records. Use the same offset for video and audio when a linked navigation record confirms a clock reset. An arbitrary jump would require knowing all earlier discontinuities. A standalone VOB may lack a reliable global time map. These files omit unsupported random access and resume. There is no DVD menu, navigation VM or decryption.
 
-When Media3 reports video tracks but none can be played or selected, a file with video stops with an explicit compatibility warning. The regular MP4 parser may omit an av01 entry without its codec initialization box. QuietTV checks complete visual sample descriptions in the parser’s existing header buffer so that this case is distinguishable from an audio-only MP4. Audio-only files, live streams, delayed track discovery and working fallback renderers are excluded.
+When Media3 reports video tracks but none can be played or selected, a file with video stops with an explicit compatibility warning. The regular MP4 parser may omit an av01 entry without its codec initialization box. Svitlycia checks complete visual sample descriptions in the parser’s existing header buffer so that this case is distinguishable from an audio-only MP4. Audio-only files, live streams, delayed track discovery and working fallback renderers are excluded.
 
 Other limitations include malformed headers, missing indexes, split or incomplete files, and unadvertised subtitle or audio formats. A valid start does not imply reliable seeking. Embedded streams with independent end times can legitimately leave an audio-only tail.
 

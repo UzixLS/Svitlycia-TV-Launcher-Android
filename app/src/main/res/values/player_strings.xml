@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="player_unsupported_video">This device does not support the video format or resolution.</string>
     <string name="player_play">Play</string>
     <string name="player_pause">Pause</string>

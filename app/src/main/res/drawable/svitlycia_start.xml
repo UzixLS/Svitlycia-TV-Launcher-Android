@@ -1,0 +1,5 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/svitlycia_background"/>
+    <item android:drawable="@drawable/svitlycia_mark"
+        android:width="154dp" android:height="154dp" android:gravity="center"/>
+</layer-list>
