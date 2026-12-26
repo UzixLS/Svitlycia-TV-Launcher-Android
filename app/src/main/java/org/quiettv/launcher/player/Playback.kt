@@ -49,6 +49,8 @@ internal class Playback(
     private val excluded = mutableSetOf<String>()
     private var videoSource: MediaSource? = null
     private var vp6Retry: Vp6Retry? = null
+    private var videoRetry: SoftwareVideoRetry? = null
+    private val stall = VideoStallGuard()
     private var initialAudio = true
     private var restored = false
     private val restart = RestartGate(fromBeginning && queue[startIndex].kind == Kind.VIDEO) {
@@ -111,7 +113,10 @@ internal class Playback(
         try {
             if (engine == null) {
                 val renderers = QuietRenderers(app).also { it.localVideo = !live && current.kind == Kind.VIDEO }
-                    .also { vp6Retry = it.vp6Retry }
+                    .also {
+                        vp6Retry = it.vp6Retry
+                        videoRetry = it.videoRetry
+                    }
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 engine = ExoPlayer.Builder(app, renderers).build().apply {
                     volume = if (muted) 0f else 1f
@@ -138,6 +143,8 @@ internal class Playback(
         opened.start(explicit = !muted && !automatic)
         videoSource = null
         vp6Retry?.reset()
+        videoRetry?.reset()
+        stall.reset()
         val changed = index != target
         index = target
         if (changed && live) onLiveChannel(current.id)
@@ -169,7 +176,7 @@ internal class Playback(
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
         val source = sources.create(current, excluded)
-        videoSource = source.takeIf { !live && current.kind == Kind.VIDEO }
+        videoSource = source.takeIf { current.kind == Kind.VIDEO }
         // The default position is the live edge for HLS. Passing zero can start at the DVR window's beginning.
         if (live) player.setMediaSource(source) else player.setMediaSource(source, startMs)
         player.playWhenReady = autoplay
@@ -180,6 +187,7 @@ internal class Playback(
     override fun onPlaybackStateChanged(state: Int) {
         val player = engine ?: return
         if (closed || unsupportedVideo) return
+        stall.reset()
         loading = state == Player.STATE_BUFFERING
         when (state) {
             Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
@@ -225,7 +233,16 @@ internal class Playback(
         confirmOpen()
     }
 
+    override fun onSurfaceSizeChanged(width: Int, height: Int) = stall.reset()
+
+    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = stall.reset()
+
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int,
+    ) = stall.reset()
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+        stall.reset()
         if (isPlaying) confirmOpen()
     }
 
@@ -249,48 +266,70 @@ internal class Playback(
         vp6Retry?.rendered()
     }
 
-    /** Re-select the renderer on the same player and source without clearing track overrides. */
-    private fun retryVp6(player: ExoPlayer, error: ExoPlaybackException): Boolean {
-        val source = videoSource ?: return false
+    private fun requestVp6(player: ExoPlayer, error: ExoPlaybackException): Boolean {
         val policy = vp6Retry ?: return false
         val counters = player.videoDecoderCounters
         counters?.ensureUpdated()
-        if (!policy.request(error.type, error.errorCode, error.rendererName, error.rendererFormat,
-                counters?.renderedOutputBufferCount ?: 0) { Vp6Native.available }) return false
-        val resume = player.currentPosition.takeIf { it >= 0L } ?: position
-        val autoplay = player.playWhenReady
+        return !live && policy.request(error.type, error.errorCode, error.rendererName, error.rendererFormat,
+            counters?.renderedOutputBufferCount ?: 0) { Vp6Native.available }
+    }
+
+    /** Keep the player, source, selected audio/subtitles and playback state. Only the decoder changes. */
+    private fun retryVideo(player: ExoPlayer, error: ExoPlaybackException?): Boolean {
+        val source = videoSource ?: return false
+        val resume = player.currentPosition.takeIf { it > 0L } ?: position
+        if (!live && resume > 0 && !player.isCurrentMediaItemSeekable) return false
+        val accepted = when {
+            error == null -> videoRetry?.requestStall(player.videoFormat ?: return false)
+            error.rendererFormat?.sampleMimeType == FLV_VP6_MIME -> requestVp6(player, error)
+            else -> videoRetry?.request(error)
+        }
+        if (accepted != true) return false
+        // Back or a second failure during buffering must keep the last good position.
+        if (prepared && !live && restart.canWrite && resume in 1 until duration) {
+            history?.save(current, resume, player.duration.takeIf { it > 0 } ?: duration)
+        }
         prepared = false
         loading = true
-        // Do not call prepare inside Media3's error dispatch: the original event still
-        // transitions to IDLE. A closed viewer or manually reopened item cancels this task.
-        android.os.Handler(player.applicationLooper).post {
-            if (!closed && engine === player && videoSource === source && player.playerError === error) {
-                try {
-                    loading = true
-                    opened.preparing()
-                    player.setMediaSource(source, resume)
-                    player.playWhenReady = autoplay
-                    player.prepare()
-                } catch (_: RuntimeException) {
-                    fail()
-                }
+        stall.reset()
+        fun restartSource() {
+            if (closed || engine !== player || videoSource !== source || player.playerError !== error) return
+            try {
+                val autoplay = player.playWhenReady
+                if (error == null) player.stop()
+                loading = true
+                opened.preparing()
+                restart.preparing()
+                if (pendingSound != null) baseline = -1
+                if (live) player.setMediaSource(source) else player.setMediaSource(source, resume)
+                player.playWhenReady = autoplay
+                player.prepare()
+            } catch (_: RuntimeException) {
+                fail()
             }
         }
+        // Media3 still dispatches IDLE after the error. A new channel or a closed viewer cancels the retry.
+        if (error == null) restartSource() else android.os.Handler(player.applicationLooper).post { restartSource() }
         return true
     }
 
     override fun onPlayerError(error: PlaybackException) {
         val player = engine ?: return
-        if (closed || unsupportedVideo) return
+        if (closed || unsupportedVideo || player.playerError !== error) return
+        if (error.type == ExoPlaybackException.TYPE_RENDERER &&
+            error.rendererName == "MediaCodecVideoRenderer"
+        ) {
+            // A video decoder failure does not implicate the external soundtrack.
+            if (!retryVideo(player, error)) {
+                save()
+                fail()
+            }
+            return
+        }
         if (live) {
             streamIssue = generateSequence<Throwable>(error) { it.cause }.take(8)
                 .filterIsInstance<IptvException>().firstNotNullOfOrNull { it.stream }
             return fail()
-        }
-        if (error is ExoPlaybackException && error.type == ExoPlaybackException.TYPE_RENDERER &&
-            error.rendererFormat?.sampleMimeType == FLV_VP6_MIME) {
-            if (!retryVp6(player, error)) fail()
-            return
         }
         if (sources.sidecars.isNotEmpty()) {
             // A failed optional load must not strand the primary movie. Every attempt
@@ -376,7 +415,25 @@ internal class Playback(
         val player = engine ?: return
         if (!live && prepared && !failed && position >= duration && duration > 0 && duration < player.duration) {
             finishItem()
-        }
+        } else checkVideoOutput(player)
+    }
+
+    private fun checkVideoOutput(player: ExoPlayer) {
+        if (closed || live || !prepared || failed || videoSource == null || videoRetry?.active != false) return
+        val format = player.videoFormat
+        val counters = player.videoDecoderCounters
+        if (format == null || counters == null || !format.frameRate.isFinite() || format.frameRate < 5f ||
+            !player.isPlaying ||
+            !player.isCurrentMediaItemSeekable || duration - position < 3_000 ||
+            player.surfaceSize.width <= 0 || player.surfaceSize.height <= 0
+        ) return stall.reset()
+        counters.ensureUpdated()
+        if (stall.sample(
+                android.os.SystemClock.elapsedRealtime(), position, counters.queuedInputBufferCount,
+                counters.renderedOutputBufferCount, counters.skippedOutputBufferCount, counters.droppedBufferCount,
+                player.totalBufferedDuration, player.isPlaying, player.playbackState == Player.STATE_READY,
+            )
+        ) retryVideo(player, null)
     }
 
     private fun renderedAudio(): Int {
@@ -407,9 +464,11 @@ internal class Playback(
         engine = null
         videoSource = null
         vp6Retry = null
+        videoRetry = null
     }
 
     override fun onTracksChanged(tracks: Tracks) {
+        stall.reset()
         if (closed || unsupportedVideo) return
         val player = engine
         if (player != null && videoSource != null && player.playerError == null &&

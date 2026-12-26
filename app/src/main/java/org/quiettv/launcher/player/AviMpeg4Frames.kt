@@ -23,6 +23,7 @@ import java.nio.ByteBuffer
 internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(context) {
     var localVideo = false
     val vp6Retry = Vp6Retry()
+    val videoRetry = SoftwareVideoRetry()
 
     init {
         // Try the platform's other eligible codecs before allowing an extension renderer.
@@ -58,6 +59,7 @@ internal open class QuietRenderers(context: Context) : DefaultRenderersFactory(c
                     .setEventHandler(eventHandler)
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
+                selector, videoRetry,
             )
         }
         if (extensionRendererMode != EXTENSION_RENDERER_MODE_OFF) {
