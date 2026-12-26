@@ -20,6 +20,7 @@ import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.data.Volume
 import org.quiettv.launcher.data.VolumeStatus
 import org.quiettv.launcher.prefs.Mode
+import org.quiettv.launcher.prefs.Preferences
 import kotlin.math.roundToInt
 
 /** Built in an isolated checkout only. No inputs, paths or filenames from the real device. */
@@ -78,7 +79,8 @@ internal object Probe {
         run = (if (grid) "grid" else "list") + (if (light) "-light" else "-dark") + "-$count"
         extended = activity.intent.getBooleanExtra("extended", false)
         model.fixtureCount(count)
-        model.update(model.prefs.copy(grid = grid, mode = if (light) Mode.LIGHT else Mode.DARK))
+        // A previous run may have saved a per-section view overriding the global grid flag.
+        model.update(Preferences(grid = grid, mode = if (light) Mode.LIGHT else Mode.DARK))
         activity.lifecycleScope.launch {
             delay(3400)
             val cycles = activity.intent.getIntExtra("cycles", 0).coerceIn(0, 10_000)

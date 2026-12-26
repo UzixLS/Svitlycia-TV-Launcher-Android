@@ -30,6 +30,7 @@ internal suspend fun stressCatalog(
         if (release) activity.dispatchKeyEvent(KeyEvent(press, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
     }
     val right = if (model.prefs.grid) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN
+    var iteration = 0
     try {
         model.fixtureVolumes(listOf(left, other))
         delay(700)
@@ -37,10 +38,13 @@ internal suspend fun stressCatalog(
         delay(300)
         sample(0)
         repeat(cycles) { cycle ->
-            check(activity.hasWindowFocus() && focus() == key && model.player == null)
+            iteration = cycle + 1
+            check(activity.hasWindowFocus()) { "focus-lost" }
+            check(focus() == key && model.player == null) { "initial" }
             keyEvent(KeyEvent.KEYCODE_DPAD_CENTER)
             delay(390)
-            check(focus().startsWith("$key/"))
+            val first = focus()
+            check(first.startsWith("$key/")) { "open" }
             val pressed = SystemClock.uptimeMillis()
             keyEvent(right, pressed, release = false)
             delay(305)
@@ -51,20 +55,20 @@ internal suspend fun stressCatalog(
             activity.dispatchKeyEvent(KeyEvent(pressed, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, right, 0))
             delay(110)
             val selected = focus()
-            check(selected.startsWith("$key/"))
+            check(selected.startsWith("$key/") && selected != first) { "hold" }
             model.fixtureVolumes(listOf(left))
             delay(200)
-            check(focus() == selected)
+            check(focus() == selected) { "detach" }
             model.fixtureVolumes(listOf(left, other.copy(title = "Sample drive $cycle")))
             delay(240)
-            check(focus() == selected)
+            check(focus() == selected) { "reattach" }
             keyEvent(KeyEvent.KEYCODE_BACK)
             delay(350)
-            check(focus() == key && model.player == null)
+            check(focus() == key && model.player == null) { "back" }
             if ((cycle + 1) % 10 == 0 || cycle + 1 == cycles) sample(cycle + 1)
         }
         log("done cycles=$cycles")
     } catch (e: IllegalStateException) {
-        log("fail cycles=$cycles")
+        log("fail cycle=$iteration at=${e.message}")
     }
 }
