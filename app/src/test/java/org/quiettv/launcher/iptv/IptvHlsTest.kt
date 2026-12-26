@@ -75,6 +75,75 @@ class IptvHlsTest {
         assertFalse(plausibleIptvSample(bad, bad.size, true))
     }
 
+    @Test fun skipAnExplicitGapWithoutMakingAnExtraGetAndKeepTheByteRange() {
+        val policy = requireNotNull(IptvPolicy.start(feed.toString()))
+        val manifest = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:5
+            #EXTINF:5,
+            #EXT-X-GAP
+            #EXT-X-BYTERANGE:128@64
+            media.ts
+            #EXTINF:5,
+            #EXT-X-BYTERANGE:564
+            media.ts
+        """.trimIndent()
+        var calls = 0
+        assertTrue(checkIptvStream(policy, feed) { uri, start, length ->
+            calls++
+            if (uri == feed) reply(manifest.toByteArray())
+            else {
+                assertEquals(192L, start)
+                assertEquals(564L, length)
+                reply(packets(), status = 206)
+            }
+        })
+        assertEquals(2, calls)
+        assertNull(parse(manifest.substringBeforeLast("#EXTINF")).segment)
+    }
+
+    private fun packets() = ByteArray(3 * 188).apply {
+        repeat(3) { this[it * 188] = 0x47; this[it * 188 + 3] = 0x10 }
+    }
+
+    private fun reply(data: ByteArray, length: Long = data.size.toLong(), status: Int = 200) =
+        IptvReply(feed, status, null, null, length, data.inputStream(), Closeable {})
+
+    @Test fun rejectEarlyEofAndOversizeSegmentsButKeepFiniteAndLiveTransportStreams() {
+        val data = packets()
+        for (segment in listOf(false, true)) {
+            assertFalse(reply(data, 1500).sample(segment, false))
+            assertTrue(reply(data).sample(segment, false))
+            assertTrue(reply(data, -1).sample(segment, false))
+        }
+        val prefix = data.copyOf(2048)
+        assertTrue(reply(prefix, IptvHls.MAX_SEGMENT).sample(true, false))
+        assertFalse(reply(prefix, IptvHls.MAX_SEGMENT + 1).sample(true, false))
+        assertTrue(reply(prefix, IptvHls.MAX_SEGMENT + 1).sample(false, false))
+    }
+
+    @Test fun segmentMustNotBeATextErrorWithAnId3PrefixOrAnHtmlPageInsteadOfEncryptedMedia() {
+        val id3 = "ID3".toByteArray() + byteArrayOf(4, 0, 0, 0, 0, 0, 0, -1, -5, 0, 1)
+        assertTrue(reply(id3).sample(true, false))
+        assertFalse(reply("ID3 unavailable".toByteArray()).sample(true, false))
+        val page = "<html>Ошибка</html>".toByteArray().copyOf(64)
+        assertFalse(reply(page).sample(true, true))
+        assertTrue(reply(ByteArray(64) { (it * 17).toByte() }).sample(true, true))
+    }
+
+    @Test fun rangeChecksMatchPlaybackEvenIfTheFirstRequestReturnsTheWholeObject() {
+        val bytes = packets()
+        val large = IptvHls.MAX_SEGMENT + 1
+        assertTrue(reply(bytes, large).sample(true, false, 564))
+        assertTrue(reply(bytes, 564, 206).sample(true, false, 564))
+        assertTrue(reply(bytes, -1, 206).sample(true, false, 564))
+        assertFalse(reply(bytes, large).sample(true, false, 376))
+        assertFalse(reply(bytes).sample(true, false, 1024))
+        val encrypted = ByteArray(64) { (it * 17).toByte() }
+        assertTrue(reply(encrypted, large).sample(true, true, 64))
+        assertFalse(reply(encrypted, large).sample(true, true, 63))
+    }
+
     @Test fun checkDoesNotFetchKeysOrRetryOrTryOtherVariants() {
         val policy = requireNotNull(IptvPolicy.start(feed.toString()))
         val opened = mutableListOf<String>()

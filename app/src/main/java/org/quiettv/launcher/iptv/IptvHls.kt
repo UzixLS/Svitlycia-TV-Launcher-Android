@@ -52,6 +52,9 @@ internal class IptvHls(private val policy: IptvPolicy) {
         var segment: URI? = null
         var streamInfo = false
         var awaiting = false
+        var gap = false
+        var sawSegment = false
+        var nextOffset = 0L
         var encrypted = false
         var firstEncrypted = false
         var start = 0L
@@ -70,18 +73,29 @@ internal class IptvHls(private val policy: IptvPolicy) {
                 val target = resolveLink(line)
                 if (streamInfo && child == null) child = target
                 if (awaiting && segment == null) {
-                    segment = target
-                    firstEncrypted = encrypted
+                    sawSegment = true
+                    // Keep the GAP in the playlist for Media3, but never probe an
+                    // explicitly unavailable segment. Implicit offsets still advance.
+                    if (gap) {
+                        nextOffset = if (length > 0) start + length else 0L
+                        start = 0L
+                        length = -1L
+                    } else {
+                        segment = target
+                        firstEncrypted = encrypted
+                    }
                 }
                 output.appendLine(remember(target))
                 streamInfo = false
                 awaiting = false
+                gap = false
                 continue
             }
             if (!line.startsWith("#EXT")) continue
             val tag = line.substringBefore(':')
             when (tag) {
                 "#EXT-X-STREAM-INF" -> streamInfo = true
+                "#EXT-X-GAP" -> gap = true
                 "#EXTINF" -> {
                     awaiting = true
                     output.appendLine(line.substringBefore(',') + ",")
@@ -90,7 +104,7 @@ internal class IptvHls(private val policy: IptvPolicy) {
                 "#EXT-X-BYTERANGE" -> if (segment == null) {
                     val value = line.substringAfter(':')
                     length = value.substringBefore('@').toLongOrNull() ?: invalidIptv()
-                    start = value.substringAfter('@', "0").toLongOrNull() ?: invalidIptv()
+                    start = if ('@' in value) value.substringAfter('@').toLongOrNull() ?: invalidIptv() else nextOffset
                     if (start < 0 || length !in 1..MAX_SEGMENT || length > Long.MAX_VALUE - start) invalidIptv()
                 }
                 "#EXT-X-KEY", "#EXT-X-SESSION-KEY" -> {
@@ -109,7 +123,7 @@ internal class IptvHls(private val policy: IptvPolicy) {
             if (unhandled.containsMatchIn(safe.replace("https://iptv.invalid/", ""))) invalidIptv()
             output.appendLine(safe)
         }
-        if (child == null && segment == null) invalidIptv()
+        if (child == null && !sawSegment) invalidIptv()
         return Manifest(output.toString().toByteArray(), child, segment, firstEncrypted, start, length)
     }
 

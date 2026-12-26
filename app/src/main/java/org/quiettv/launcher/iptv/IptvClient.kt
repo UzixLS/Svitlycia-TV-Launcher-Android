@@ -84,7 +84,7 @@ internal fun checkIptvStream(
             val segment = manifest.segment ?: return false
             if (!visited.add(segment)) return false
             return open(segment, manifest.start, manifest.length).use { response ->
-                response.sample(true, manifest.encrypted)
+                response.sample(true, manifest.encrypted, manifest.length)
             }
         }
     }
@@ -100,8 +100,8 @@ internal fun IptvReply.playlist(): Boolean {
     return String(bytes, 0, n, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n').startsWith("#EXTM3U")
 }
 
-private fun IptvReply.readSample(data: ByteArray): Int {
-    val size = if (length < 0) data.size else minOf(length, data.size.toLong()).toInt()
+private fun IptvReply.readSample(data: ByteArray, limit: Long = length): Int {
+    val size = if (limit < 0) data.size else minOf(limit, data.size.toLong()).toInt()
     var total = 0
     while (total < size) {
         val count = input.read(data, total, size - total)
@@ -111,12 +111,21 @@ private fun IptvReply.readSample(data: ByteArray): Int {
     return total
 }
 
-internal fun IptvReply.sample(segment: Boolean, encrypted: Boolean): Boolean {
+internal fun IptvReply.sample(segment: Boolean, encrypted: Boolean, range: Long = -1L): Boolean {
+    // At byte zero the server may return the entire object with HTTP 200.
+    // Bound the probe to the same segment length the player will consume.
+    if (range > 0 && length in 0 until range) return false
+    val limit = if (range > 0) range else length
+    if (segment && limit > IptvHls.MAX_SEGMENT) return false
     val bytes = ByteArray(if (encrypted) 256 else 2048)
-    val n = readSample(bytes)
+    val n = readSample(bytes, limit)
+    if (n < minOf(limit, bytes.size.toLong())) return false
     if (encrypted) {
         // Probe ciphertext only. The player's HLS support handles any permitted key during playback.
-        return n >= 32 && (length < 0 || length % 16 == 0L) && (0 until n).any { bytes[it] < 0 }
+        val prefix = String(bytes, 0, minOf(n, 64), Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        if (prefix.startsWith("<html", true) || prefix.startsWith("<!doctype", true) ||
+            prefix.startsWith("<?xml", true) || prefix.startsWith("#EXTM3U")) return false
+        return n >= 32 && (limit < 0 || limit % 16 == 0L) && (0 until n).any { bytes[it] < 0 }
     }
     return plausibleIptvSample(bytes, n, segment)
 }
@@ -135,6 +144,9 @@ internal fun plausibleIptvSample(bytes: ByteArray, count: Int, segment: Boolean)
         val box = (byte(0) shl 24) or (byte(1) shl 16) or (byte(2) shl 8) or byte(3)
         return box in 8..IptvHls.MAX_SEGMENT.toInt()
     }
-    return byte(0) == 0xff && byte(1) and 0xe0 == 0xe0 ||
-        byte(0) == 0x0b && byte(1) == 0x77 || String(bytes, 0, 3, Charsets.US_ASCII) == "ID3"
+    if (String(bytes, 0, 3, Charsets.US_ASCII) == "ID3") {
+        // A complete header has a version and a four-byte synchsafe tag length.
+        return count >= 10 && byte(3) in 2..4 && byte(4) != 0xff && (6..9).all { byte(it) < 128 }
+    }
+    return byte(0) == 0xff && byte(1) and 0xe0 == 0xe0 || byte(0) == 0x0b && byte(1) == 0x77
 }
