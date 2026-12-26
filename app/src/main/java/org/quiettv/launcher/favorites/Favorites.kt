@@ -45,6 +45,10 @@ internal fun folderTarget(id: String) = fingerprint("folder", id)
 /** IPTV IDs already contain the playlist's digest of the stream URL, title and group. */
 internal fun entryTarget(volume: String, entry: Entry): String = when {
     volume.startsWith("iptv:") -> entry.live?.identity ?: entry.id.substringAfterLast('/')
+    else -> entry.fileTarget()
+}
+
+internal fun fileTargetOf(entry: Entry): String = when {
     entry.kind == Kind.FOLDER -> folderTarget(entry.id)
     else -> fingerprint(entry.kind.name, entry.id, entry.size.toString(), entry.modified.toString())
 }
@@ -63,6 +67,25 @@ private fun smbParents(volume: String, id: String): List<String>? {
         result += folderTarget(id.take(next))
         at = next + 1
     }
+}
+
+/** Only SMB links carry every ancestor. A saved folder targets the folder itself,
+ * so its contents need not be visited unless a different link goes through it. */
+private class VolumeTargets(volume: Volume, wanted: List<FavoriteLink>) {
+    private val id = volume.id
+    private val token = volume.token()
+    val links = wanted.filter { it.sourceToken == token }
+    private val byKind = links.groupBy { it.kind }.mapValues { (_, rows) -> rows.associateBy { it.target } }
+    private val ancestors = if (id.startsWith("smb:")) links.flatMapTo(hashSetOf()) { it.route } else null
+
+    fun key(item: Entry): String? = when {
+        item.kind == Kind.FOLDER && !ancestors.isNullOrEmpty() -> item.fileTarget()
+        kind(id, item) in byKind -> entryTarget(id, item)
+        else -> null
+    }
+
+    fun match(item: Entry, key: String?) = key?.let { byKind[kind(id, item)]?.get(it) }
+    fun descend(key: String?) = ancestors == null || key != null && key in ancestors
 }
 
 /** Resolve from fresh in-memory entries. Display captions and database row numbers are never launch data. */
@@ -150,25 +173,24 @@ object Favorites {
             return
         }
         if (volume.status != VolumeStatus.READY) return
-        val token = volume.token()
-        val targets = wanted.filter { it.sourceToken == token }.associateBy { it.target }
-        if (targets.isEmpty()) return
+        val targets = VolumeTargets(volume, wanted)
+        if (targets.links.isEmpty()) return
         val pending = hashSetOf<String>()
         val duplicate = hashSetOf<String>()
         val path = mutableListOf<String>()
         fun walk(items: List<Entry>) {
             for (item in items) {
-                val key = entryTarget(volume.id, item)
-                val link = targets[key]
-                if (link != null && kind(volume.id, item) == link.kind && entry(volume, item)?.id == link.id) {
+                val key = targets.key(item)
+                val link = targets.match(item, key)
+                if (link != null && entry(volume, item)?.id == link.id) {
                     if (link.id in results) duplicate.add(link.id)
                     results[link.id] = FavoriteItem(
                         link.id, item.title, link.kind, volume = volume.id, entry = item,
                         parents = path.toList(), siblings = items,
                     )
                 }
-                if (item.kind == Kind.FOLDER) {
-                    if (network && item.status == VolumeStatus.SCANNING) pending.add(key)
+                if (item.kind == Kind.FOLDER && targets.descend(key)) {
+                    if (network && item.status == VolumeStatus.SCANNING && key != null) pending.add(key)
                     if (item.children.isNotEmpty()) {
                         path += item.id
                         walk(item.children)
@@ -179,7 +201,7 @@ object Favorites {
         }
         walk(volume.entries)
         duplicate.forEach(results::remove)
-        if (pending.isNotEmpty()) for (link in targets.values) {
+        if (pending.isNotEmpty()) for (link in targets.links) {
             if (link.id !in results && link.route.any { it in pending }) results[link.id] = link.pending(volume.id)
         }
     }
@@ -209,18 +231,16 @@ object Favorites {
         if (hidden.isEmpty()) return volumes
         return volumes.map { volume ->
             val links = hidden[sourceId(volume.id)] ?: return@map volume
-            val token = volume.token()
-            val active = links.filter { it.sourceToken == token }.groupBy { it.kind }
-                .mapValues { (_, rows) -> rows.mapTo(hashSetOf()) { it.target } }
-            if (active.isEmpty()) return@map volume
+            val targets = VolumeTargets(volume, links)
+            if (targets.links.isEmpty()) return@map volume
             val retained = keep?.takeIf { it.first == volume.id }?.second.orEmpty()
             fun filter(entries: List<Entry>): List<Entry> {
                 var changed: ArrayList<Entry>? = null
                 for ((i, item) in entries.withIndex()) {
-                    val keys = active[kind(volume.id, item)]
+                    val key = targets.key(item)
                     val next = when {
-                        keys != null && item.id !in retained && entryTarget(volume.id, item) in keys -> null
-                        item.children.isEmpty() -> item
+                        item.id !in retained && targets.match(item, key) != null -> null
+                        item.children.isEmpty() || !targets.descend(key) -> item
                         else -> {
                             val children = filter(item.children)
                             when {

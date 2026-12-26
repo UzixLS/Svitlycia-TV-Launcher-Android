@@ -3,6 +3,7 @@ package org.quiettv.launcher.data
 import android.graphics.Bitmap
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
+import org.quiettv.launcher.favorites.fileTargetOf
 
 /** The declaration order is also the default order within a directory. */
 enum class Kind { FOLDER, VIDEO, PHOTO, AUDIO, OTHER }
@@ -21,7 +22,13 @@ data class Entry(
     val offsetMs: Long = 0,
     val status: VolumeStatus = VolumeStatus.READY,
     val live: org.quiettv.launcher.iptv.LiveChannel? = null,
-)
+) {
+    // Keep only the derived file token. As a class body property it is never carried over by copy().
+    @Volatile private var cachedTarget: String? = null
+
+    internal fun fileTarget(): String =
+        cachedTarget ?: fileTargetOf(this).also { cachedTarget = it }
+}
 
 enum class VolumeStatus { READY, SCANNING, EMPTY, NO_ACCESS, ERROR }
 

@@ -65,6 +65,23 @@ class FavoritesTest {
         assertSame(movie, resolve(saved).single().entry)
     }
 
+    @Test fun repeatedFileLookupsReuseOnlyTheCurrentEntryTokenAndKeepIptvSeparate() {
+        val token = entryTarget(usb.id, movie)
+        assertSame(token, entryTarget(usb.id, movie))
+        assertEquals(token, entryTarget(usb.id, movie.copy(title = "Other label")))
+        for (changed in listOf(
+            movie.copy(id = second.id), movie.copy(kind = Kind.AUDIO),
+            movie.copy(size = 1), movie.copy(modified = 42),
+        )) assertNotEquals(token, entryTarget(usb.id, changed))
+        val playlist = "iptv:01234567-0000-4000-8000-0123456789ab"
+        val key = iptvId("station")
+        val station = movie.copy(id = "$playlist/$key")
+        val file = entryTarget(usb.id, station)
+        assertNotEquals(key, file)
+        assertEquals(key, entryTarget(playlist, station))
+        assertSame(file, entryTarget(usb.id, station))
+    }
+
     @Test fun hideAffectsOnlyTheOriginalAndPrunesEmptyParents() {
         val initial = Preferences().toggleFavorite(film)
         val disks = listOf(usb)
@@ -80,6 +97,34 @@ class FavoritesTest {
         assertEquals(listOf(movie), kept.single().entries.single().children)
         assertEquals(2, folder.children.size)
         assertEquals(2, collapsed.removeFavorite(film.id).hidden.size)
+    }
+
+    @Test fun smbLookupAndHidingOnlyVisitBranchesOnSavedRoutes() {
+        val id = "smb:01234567-0000-4000-8000-0123456789ab"
+        val unrelated = object : AbstractList<Entry>() {
+            override val size = 1000
+            override fun get(index: Int): Entry = error("Unrelated directory was scanned")
+        }
+        val other = Entry("$id/Other", "Other", Kind.FOLDER, children = unrelated)
+        val episode = movie.copy(id = "$id/Series/Season/Episode 1.mkv")
+        val season = Entry("$id/Series/Season", "Season", Kind.FOLDER, children = listOf(episode))
+        val parent = folder.copy(id = "$id/Series", children = listOf(season))
+        val disk = Volume(id, "SMB", VolumeStatus.READY, listOf(other, parent), "t".repeat(43))
+        val file = requireNotNull(Favorites.entry(disk, episode))
+        val directory = requireNotNull(Favorites.entry(disk, other))
+        val p = Preferences().toggleFavorite(directory).toggleFavorite(file).hide(file)
+        val resolved = resolve(p, listOf(disk))
+        assertSame(other, resolved.first().entry)
+        assertSame(episode, resolved.last().entry)
+        assertEquals(listOf(parent.id, season.id), resolved.last().parents)
+        assertSame(other, Favorites.visible(listOf(disk), p).single().entries.single())
+
+        val pending = parent.copy(status = VolumeStatus.SCANNING, children = emptyList())
+        val unloaded = disk.copy(entries = listOf(other, pending))
+        assertEquals(FavoriteState.UNLOADED, resolve(p, listOf(unloaded)).last().state)
+        val duplicate = parent.copy(children = listOf(season, season))
+        val ambiguous = disk.copy(entries = listOf(other, duplicate))
+        assertEquals(FavoriteState.OFFLINE, resolve(p, listOf(ambiguous)).last().state)
     }
 
     @Test fun cardsFollowTheirPublishedLinkAndNeverReuseAnUnrelatedRow() {
