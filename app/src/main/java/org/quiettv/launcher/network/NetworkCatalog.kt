@@ -91,9 +91,17 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         if (folder.kind != Kind.FOLDER || !folder.id.startsWith("smb:")) return
         val id = folder.id.substringBefore('/')
         val path = folder.id.substringAfter('/', "")
-        if (path.isEmpty() || state.value.none { it.id == id }) return
+        val volume = snapshot(id) ?: return
+        if (path.isEmpty()) return
         jobs.cancelBranch(folder.id)
         if (!open) {
+            if ('/' in path) {
+                val next = releaseFailedChild(volume.entries, folder.id)
+                if (next !== volume.entries) {
+                    state.value = state.value.map { if (it === volume) it.copy(entries = next) else it }
+                    return
+                }
+            }
             // Let the viewer see the empty message first. Forget this cache on explicit refresh.
             if (folder.status == VolumeStatus.EMPTY && folder.children.isEmpty()) {
                 knownEmpty.add(folder.id)
@@ -110,7 +118,8 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         val key = if (path.isEmpty()) id else "$id/$path"
         val uuid = id.removePrefix("smb:")
         val includeOther = other
-        jobs.start(key, scope) {
+        val expected = if (path.isEmpty()) null else snapshot(id)?.sourceToken
+        jobs.start(key, scope) { opened ->
             try {
                 val (files, token) = withContext(Dispatchers.IO) {
                     val location = store.location(uuid)
@@ -118,17 +127,22 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
                     finally { location.password.fill('\u0000') }
                 }
                 currentCoroutineContext().ensureActive()
-                change(id, path, files, if (files.isEmpty()) VolumeStatus.EMPTY else VolumeStatus.READY, token)
+                change(id, path, files, if (files.isEmpty()) VolumeStatus.EMPTY else VolumeStatus.READY, token, opened)
+                if (token == expected && files.isNotEmpty()) jobs.published(key)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
-                change(id, path, emptyList(), VolumeStatus.ERROR)
+                val ready = if (expected.isNullOrEmpty()) emptySet() else jobs.readyChildren(key)
+                change(id, path, emptyList(), VolumeStatus.ERROR, expected, ready)
             }
         }
     }
 
-    private fun change(id: String, path: String, files: List<Entry>, status: VolumeStatus, token: String? = null) {
+    private fun change(
+        id: String, path: String, files: List<Entry>, status: VolumeStatus, token: String? = null,
+        opened: Set<String> = emptySet(),
+    ) {
         val children = files.filterNot { it.id in knownEmpty }
         val visibleStatus = if (status == VolumeStatus.READY && children.isEmpty()) VolumeStatus.EMPTY else status
         state.value = state.value.map { volume ->
@@ -136,7 +150,9 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
                 volume.id != id -> volume
                 path.isEmpty() -> volume.copy(entries = children, status = visibleStatus, sourceToken = token.orEmpty())
                 token != null && volume.sourceToken != token -> volume
-                else -> volume.copy(entries = replaceFolder(volume.entries, "$id/$path", children, visibleStatus, "$id/$path" in knownEmpty))
+                else -> volume.copy(entries = replaceFolder(
+                    volume.entries, "$id/$path", children, visibleStatus, "$id/$path" in knownEmpty, opened,
+                ))
             }
         }
     }
@@ -167,15 +183,47 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
 
 internal fun replaceFolder(
     entries: List<Entry>, key: String, files: List<Entry>, status: VolumeStatus, hide: Boolean = false,
-): List<Entry> {
+    opened: Set<String> = emptySet(),
+): List<Entry> = editFolder(entries, key) { old ->
+    if (hide) return@editFolder null
+    val children = when {
+        opened.isEmpty() -> files
+        // A failed listing cannot confirm any old sibling. Only a child read
+        // successfully since this request started can remain on screen.
+        status == VolumeStatus.ERROR -> old.children.filter {
+            it.id in opened && it.kind == Kind.FOLDER && it.status == VolumeStatus.READY && it.children.isNotEmpty()
+        }
+        else -> {
+            val newer = old.children.filter { it.kind == Kind.FOLDER && it.id in opened }.associateBy { it.id }
+            files.map { item ->
+                val latest = newer[item.id]
+                if (latest != null && item.kind == Kind.FOLDER) {
+                    item.copy(status = latest.status, children = latest.children)
+                } else item
+            }
+        }
+    }
+    old.copy(children = children, status = status)
+}
+
+internal fun releaseFailedChild(entries: List<Entry>, key: String) =
+    editFolder(entries, key.substringBeforeLast('/')) { parent ->
+        if (parent.status == VolumeStatus.ERROR && parent.children.any { it.id == key }) {
+            parent.copy(children = emptyList())
+        } else parent
+    }
+
+private fun editFolder(entries: List<Entry>, key: String, edit: (Entry) -> Entry?): List<Entry> {
     val index = entries.indexOfFirst { it.kind == Kind.FOLDER && (it.id == key || key.startsWith(it.id + "/")) }
     if (index < 0) return entries
     val old = entries[index]
-    if (hide && old.id == key) return entries.toMutableList().apply { removeAt(index) }
-    val updated = if (old.id == key) old.copy(children = files, status = status) else {
-        val children = replaceFolder(old.children, key, files, status, hide)
+    val updated = if (old.id == key) {
+        edit(old) ?: return entries.toMutableList().apply { removeAt(index) }
+    } else {
+        val children = editFolder(old.children, key, edit)
         if (children === old.children) return entries
         old.copy(children = children, status = if (children.isEmpty()) VolumeStatus.EMPTY else old.status)
     }
+    if (updated === old) return entries
     return entries.toMutableList().also { it[index] = updated }
 }

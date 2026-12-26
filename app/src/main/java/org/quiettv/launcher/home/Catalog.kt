@@ -96,6 +96,11 @@ object Catalog {
                     if (volume.id.isNetworkSection() && (file.status != VolumeStatus.READY || file.children.isEmpty())) {
                         val status = if (file.status == VolumeStatus.READY) VolumeStatus.EMPTY else file.status
                         result.add(cell.copy(parents = chain, status = status))
+                        // Keep a newly confirmed subfolder visible below its parent's retry action.
+                        if (status == VolumeStatus.ERROR && result.size < limit && file.children.size == 1 &&
+                            file.children.single().id == open.getOrNull(chain.size)) {
+                            addChildren(file.children, chain)
+                        }
                     } else addChildren(file.children, chain)
                 }
             }
