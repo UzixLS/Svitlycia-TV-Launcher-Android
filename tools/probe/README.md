@@ -37,6 +37,16 @@ adb -s SERIAL logcat -d --pid=PID -s QTVProbe:I
 
 Start a fresh run for each combination. The standard sequence opens A, navigates to B, opens it, goes back and reopens it. Check that focus moves to a child of the selected folder and returns to the parent after Back.
 
+## Repeat a catalog stress test
+
+Use the same isolated build. This command requests 100 cycles with two synthetic drives. Each cycle opens a folder, holds a direction, removes and reconnects the second drive, checks the selected item, then presses Back. Set `--ez grid true` for tiles. Increase `cycles` for longer runs (maximum 10,000).
+
+```sh
+adb -s SERIAL shell am start -S -W -n org.quiettv.launcher.probe/org.quiettv.launcher.MainActivity --ei count 1000 --ei cycles 100
+```
+
+Filter the probe log for `stress`. Expect `done` and no `fail`. Compare process PSS and heap usage after warm-up across multiple checkpoints. A rising sample alone can reflect pending garbage collection. Keep the probe foreground while it runs.
+
 ## Interpret the log
 
 - `eventToCommitMs` measures the time from synthetic key dispatch on the UI thread to the frame-commit callback for the new selection. Remote transmission, ADB latency and physical display scan-out are outside this interval. Compare runs on the same display and build type. Count `coalesced` events separately.

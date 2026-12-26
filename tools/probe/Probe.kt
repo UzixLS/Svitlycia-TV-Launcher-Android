@@ -81,6 +81,11 @@ internal object Probe {
         model.update(model.prefs.copy(grid = grid, mode = if (light) Mode.LIGHT else Mode.DARK))
         activity.lifecycleScope.launch {
             delay(3400)
+            val cycles = activity.intent.getIntExtra("cycles", 0).coerceIn(0, 10_000)
+            if (cycles > 0) {
+                stressCatalog(activity, model, count, cycles, { navigator.choose(it) }, { focus })
+                return@launch
+            }
             fun event(code: Int, name: String = "", holdStart: Long? = null, repeat: Int = 0) {
                 val t = now()
                 if (name.isNotEmpty()) {

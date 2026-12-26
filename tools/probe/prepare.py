@@ -58,6 +58,7 @@ def prepare(root, target, revision):
         volumes = Probe.volumes
     }
     fun fixtureCount(count: Int) { volumes = Probe.fixture(count) }
+    fun fixtureVolumes(next: List<org.quiettv.launcher.data.Volume>) { volumes = next }
     fun pause() = Unit
     fun resume() = Unit
     fun home() = Unit
@@ -91,7 +92,8 @@ def prepare(root, target, revision):
     }
 
     fun resize(height: Int) {""")
-        (home / "Probe.kt").write_bytes((root / "tools/probe/Probe.kt").read_bytes())
+        for name in ("Probe.kt", "CatalogStress.kt"):
+            (home / name).write_bytes((root / "tools/probe" / name).read_bytes())
     else:
         patch(home / "Dashboard.kt", "is SectionRow.Files -> FileRow(row, columns, active, onPick)", """
             is SectionRow.Files -> Probe.track(row, active) { FileRow(row, columns, active, onPick) }
