@@ -103,4 +103,66 @@ class FileWindowTest {
         assertEquals(listOf(folder to true, folder to false), notifications)
         assertEquals(networkFolder, nav.current.value)
     }
+
+    private fun assertNavigationMatchesFlatIndex(sections: Sections) {
+        val actual = sections.nav
+        val expected = Navigation(sections.rows.map { it.keys })
+        for (row in sections.rows) for (key in row.keys) {
+            assertTrue(key in actual)
+            assertEquals(expected.locate(key), actual.locate(key))
+            for (step in listOf(-1, 1)) {
+                assertEquals(expected.move(key, 0, step), actual.move(key, 0, step))
+                assertEquals(expected.move(key, step, 0, true), actual.move(key, step, 0, true))
+            }
+        }
+        assertFalse("not-present" in actual)
+        assertNull(actual.locate("not-present"))
+    }
+
+    @Test fun changingRowsBeforeAnIndexedDriveMovesTheIndexButKeepsItsFileRows() {
+        val large = disk.copy(entries = List(160) { file.copy(id = "movie-$it") })
+        val before = share.copy(entries = listOf(folder.copy(children = listOf(file, file.copy(id = "extra")))))
+        val target = Item.keyOf(source, "movie-125")
+        for (view in SectionView.entries) {
+            val first = sections(null, listOf(before, large), limit = 130, view = view)
+            val second = sections(first, listOf(before, large), open = smb, limit = 130, view = view)
+            assertSame(first.row(target), second.row(target))
+            assertTrue(second.nav.locate(target)!!.row > first.nav.locate(target)!!.row)
+            assertEquals(Item.keyOf(source, "movie-130"), second.revealTarget(moreKey(source)))
+            assertNavigationMatchesFlatIndex(second)
+            val more = sections(second, listOf(large, share), view = view)
+            assertFalse(moreKey(source) in more.nav)
+            assertNavigationMatchesFlatIndex(more)
+        }
+    }
+
+    @Test fun indexedAndOrdinarySourcesCanTradePlacesAfterRefresh() {
+        val data = List(11) { n ->
+            disk.copy(id = "usb:$n", entries = List(if (n == 3) 127 else 140) { file.copy(id = "v$it") })
+        }
+        val original = sections(volumes = data)
+        assertNavigationMatchesFlatIndex(original)
+        val next = sections(original, data.reversed())
+        assertNavigationMatchesFlatIndex(next)
+        val replaced = sections(next, data.map {
+            it.copy(entries = it.entries.drop(1) + file.copy(id = "new", title = "Added"))
+        })
+        for (volume in data) {
+            assertFalse(Item.keyOf(volume.id, "v0") in replaced.nav)
+            assertEquals("Added", replaced.file(Item.keyOf(volume.id, "new"))!!.title)
+        }
+        assertNavigationMatchesFlatIndex(replaced)
+    }
+
+    @Test fun columnCountAndThumbnailChangesUpdateRowsWithoutReplacingTheFiles() {
+        val large = disk.copy(entries = List(140) { file.copy(id = "movie-$it") })
+        val target = Item.keyOf(source, "movie-136")
+        val first = sections(volumes = listOf(large), view = SectionView.TILES)
+        val next = Sections(emptyList(), null, listOf(large), emptyMap(), 2, Access.FULL,
+            first.settings.toggleThumbnails(source), previous = first)
+        assertSame(first.file(target), next.file(target))
+        assertEquals(2, next.row(target)!!.columns)
+        assertTrue((next.row(target) as SectionRow.Files).thumbnails)
+        assertNavigationMatchesFlatIndex(next)
+    }
 }

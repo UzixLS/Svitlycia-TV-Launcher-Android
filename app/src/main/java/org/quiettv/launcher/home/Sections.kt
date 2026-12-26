@@ -198,13 +198,16 @@ class Sections(
     val recent: List<FavoriteItem> = emptyList(),
     previous: Sections? = null,
 ) {
-    // Reuse only immutable file data. Rows, headings and navigation belong to this
-    // snapshot and must never retain the previous Sections or its layout.
+    // Only immutable file data and row-local positions survive. Headings, playback
+    // callbacks and global offsets always belong to the new snapshot.
     private class FileWindow(
         val entries: List<Entry>, val open: List<String>,
         val limit: Int?, val items: List<Item>,
+        val view: SectionView, val columns: Int, val thumbnails: Boolean,
+        val rows: List<SectionRow.Files>, val positions: Map<String, Cell>?,
     )
     private val windows = HashMap<String, FileWindow>()
+    private val blocks = mutableListOf<Navigation.Block>()
     private val programs = mutableMapOf<String, List<Program>>()
     private val reveals = mutableMapOf<String, String>()
     private val fades = mutableMapOf<String, Float>()
@@ -298,31 +301,46 @@ class Sections(
                 continue
             }
             val open = expanded[id].orEmpty()
-            val files = previous?.windows?.get(id)?.takeIf {
+            val old = previous?.windows?.get(id)?.takeIf {
                 it.entries === drive.entries && it.open == open && it.limit == limit
-            } ?: FileWindow(drive.entries, open, limit, Catalog.items(drive, open, limit ?: Int.MAX_VALUE))
-            windows[id] = files
-            val items = files.items
+            }
+            val items = old?.items ?: Catalog.items(drive, open, limit ?: Int.MAX_VALUE)
             val window = SectionWindow(id, maxOf(items.size, drive.entries.size), limit)
             if (window.clipped) {
                 reveals[moreKey(id)] = Item.keyOf(id, drive.entries[window.visible].id)
                 window.fades(fades) { items[it].key }
             }
-            if (view.horizontal) {
-                // At least three slots let the selected folder, Close and the first child coexist.
-                val slots = if (compact) COMPACT_SLOTS else columns.coerceAtLeast(3)
-                add(SectionRow.Files(items, true, true, slots, id, compact, thumbnails, id, window.moreAt(window.slots)))
-                continue
+            // Bound lookup cost independently of the number of connected sources.
+            val index = items.size >= 128 && blocks.size < 8
+            val files = old?.takeIf {
+                it.view == view && it.columns == columns && it.thumbnails == thumbnails &&
+                    (it.positions != null) == index
+            } ?: run {
+                val rows = buildList<SectionRow.Files> {
+                    if (view.horizontal) {
+                        // At least three slots let the selected folder, Close and the first child coexist.
+                        val slots = if (compact) COMPACT_SLOTS else columns.coerceAtLeast(3)
+                        add(SectionRow.Files(items, true, true, slots, id, compact, thumbnails, id, window.moreAt(window.slots)))
+                    } else {
+                        val count = if (view == SectionView.LIST) 1 else columns.coerceAtLeast(2)
+                        window.rows(count) { from, end, more, last ->
+                            add(SectionRow.Files(items.subList(from, end), from == 0, last, count,
+                                thumbnails = thumbnails, id = id, more = more))
+                        }
+                    }
+                }
+                val positions = if (index) buildMap<String, Cell>(window.slots) {
+                    rows.forEachIndexed { y, row -> row.keys.forEachIndexed { x, key -> put(key, Cell(y, x)) } }
+                } else null
+                FileWindow(drive.entries, open, limit, items, view, columns, thumbnails, rows, positions)
             }
-            val count = if (view == SectionView.LIST) 1 else columns.coerceAtLeast(2)
-            window.rows(count) { from, end, more, last ->
-                add(SectionRow.Files(items.subList(from, end), from == 0, last, count,
-                    thumbnails = thumbnails, id = id, more = more))
-            }
+            windows[id] = files
+            files.positions?.let { blocks.add(Navigation.Block(size, files.rows.size, it)) }
+            addAll(files.rows)
         }
     }
     val start = rows.first { it !is SectionRow.Media && it !== SectionRow.Header && it.keys.isNotEmpty() }.keys.first()
-    val nav = Navigation(rows.map { it.keys })
+    val nav = Navigation(rows.map { it.keys }, blocks)
     val strips = rows.filter { it.strip != null }.associateBy { it.strip!! }
 
     /** A full window needs a Back step only while its root would still be clipped. */

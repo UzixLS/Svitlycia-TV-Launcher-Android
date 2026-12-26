@@ -146,15 +146,44 @@ object Catalog {
 /** Navigation has no dependency on Android focus search or the position of a recycled view. */
 data class Cell(val row: Int, val col: Int)
 
-class Navigation(val keys: List<List<String>>) {
-    private val positions = buildMap<String, Cell>(keys.sumOf { it.size }) {
-        this@Navigation.keys.forEachIndexed { y, row -> row.forEachIndexed { x, key -> put(key, Cell(y, x)) } }
+class Navigation internal constructor(
+    val keys: List<List<String>>, private val blocks: List<Block>,
+) {
+    constructor(keys: List<List<String>>) : this(keys, emptyList())
+
+    // Each immutable block indexes its own rows. Inserting a preceding folder
+    // shifts just its offset, not the positions of thousands of media entries.
+    internal class Block(val offset: Int, val rows: Int, val positions: Map<String, Cell>)
+
+    private val positions = buildMap<String, Cell>(keys.sumOf { it.size } - blocks.sumOf { it.positions.size }) {
+        var row = 0
+        for (block in blocks) {
+            while (row < block.offset) {
+                this@Navigation.keys[row].forEachIndexed { x, key -> put(key, Cell(row, x)) }
+                row++
+            }
+            row += block.rows
+        }
+        while (row < this@Navigation.keys.size) {
+            this@Navigation.keys[row].forEachIndexed { x, key -> put(key, Cell(row, x)) }
+            row++
+        }
     }
-    fun locate(key: String) = positions[key]
-    operator fun contains(key: String) = key in positions
+
+    fun locate(key: String): Cell? {
+        positions[key]?.let { return it }
+        for (i in blocks.indices) {
+            val block = blocks[i]
+            val local = block.positions[key] ?: continue
+            return Cell(block.offset + local.row, local.col)
+        }
+        return null
+    }
+
+    operator fun contains(key: String) = key in positions || blocks.any { key in it.positions }
 
     fun move(key: String, dx: Int, dy: Int, wrapRows: Boolean = false, preferredColumn: Int? = null): String {
-        val at = positions[key] ?: return key
+        val at = locate(key) ?: return key
         if (dy != 0) {
             // Keep physical row numbers for window anchoring. Only skip inert rows at the destination.
             val step = if (dy > 0) 1 else -1
