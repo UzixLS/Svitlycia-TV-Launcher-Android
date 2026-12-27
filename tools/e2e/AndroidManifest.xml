@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- A separate application, never offered as a launcher, viewer or HOME. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="org.quiettv.launcher.e2e.target.RUN"/>
+    <queries>
+        <package android:name="org.quiettv.launcher.e2e.target"/>
+    </queries>
+    <instrumentation android:name="org.quiettv.launcher.e2e.Runner"
+        android:targetPackage="org.quiettv.launcher.e2e"/>
+    <application android:theme="@style/QuietTheme" android:label="Svitlycia E2E" android:allowBackup="false">
+        <activity android:name=".MainActivity" android:exported="false"
+            android:theme="@style/SvitlyciaLaunchTheme" android:screenOrientation="landscape"
+            android:launchMode="singleTask"
+            android:configChanges="uiMode|screenSize|keyboard|keyboardHidden|navigation|orientation"/>
+        <activity android:name=".e2e.ArchivePicker" android:exported="false"/>
+        <provider android:name=".e2e.Documents" android:authorities="${applicationId}.files"
+            android:exported="false"/>
+        <provider android:name=".openwith.ReadOnlyMediaProvider"
+            android:authorities="${applicationId}.openmedia"
+            android:exported="false" android:grantUriPermissions="true"/>
+    </application>
+</manifest>

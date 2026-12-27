@@ -34,6 +34,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 -m unittest discover -s tools/release
+      - run: python3 -m unittest discover -s tools/e2e
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -87,9 +88,82 @@ jobs:
           retention-days: 3
           compression-level: 0
 
+  # No signing environment or release token is available to the instrumented build.
+  e2e:
+    needs: plan
+    if: needs.plan.outputs.skip == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      report: ${{ steps.report.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pipeline
+          sparse-checkout: |
+            tools/e2e
+            tools/release
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: project
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare Android SDK and media generator
+        run: |
+          bash pipeline/tools/release/android-sdk.sh build
+          if ! command -v ffmpeg >/dev/null || ! python3 -c 'import venv, ensurepip'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg python3-venv
+          fi
+          ffmpeg -version
+      - name: Test release candidate on Android
+        env:
+          EXPECTED: ${{ needs.plan.outputs.commit }}
+        run: bash pipeline/tools/e2e/ci.sh project "$RUNNER_TEMP/e2e.json"
+      - name: Upload diagnostics even when a test fails
+        id: report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-e2e-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e2e.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # Verify on a fresh runner using the default branch's required scenarios.
+  verify:
+    needs: [plan, e2e]
+    if: needs.e2e.result == 'success' && needs.e2e.outputs.report != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/e2e
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.e2e.outputs.report }}
+          merge-multiple: true
+          path: results
+      - id: check
+        env:
+          EXPECTED: ${{ needs.plan.outputs.commit }}
+        run: |
+          python3 tools/e2e/gate.py verify --expected "$EXPECTED" --report results/e2e.json
+          echo "tested=$EXPECTED" >> "$GITHUB_OUTPUT"
+
   # A fresh runner signs the APK. No Gradle task or script from the tagged checkout runs here.
   sign:
-    needs: [plan, build]
+    needs: [plan, build, verify]
+    if: needs.build.outputs.artifact != '' && needs.verify.result == 'success' && needs.verify.outputs.tested != '' && needs.verify.outputs.tested == needs.plan.outputs.commit
     runs-on: ubuntu-24.04
     environment: release-signing
     timeout-minutes: 15
@@ -137,7 +211,8 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: [plan, sign]
+    needs: [plan, sign, verify]
+    if: needs.sign.outputs.artifact != '' && needs.verify.result == 'success' && needs.verify.outputs.tested != '' && needs.verify.outputs.tested == needs.plan.outputs.commit
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

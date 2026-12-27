@@ -1,0 +1,64 @@
+# Android end-to-end tests
+
+Every [release](RELEASES.md) runs the same required scenarios before signing. An Android instrumentation runner sends D-pad down, repeat and up events to the real launcher activity. Each scenario starts with empty app data. Tests observe committed Compose menus, painted selections, player counters, presentation timestamps, saved preferences and activity transitions. A second APK receives app launches and read-only media grants.
+
+## Local run
+
+Use a **disposable Android 14 x86_64 emulator** with a working AVC and AAC decoder, an unlocked landscape display and an active screen. Start with a clean checkout, the [Android build tools](BUILD.md), Python 3.12 with venv support, FFmpeg with libx264 and `adb` on your PATH. All clips and pictures are generated locally. No accounts, remote playlists, HOME assignment or storage grants are needed.
+
+Run from the repository root in Bash. Choose your emulator serial from `adb devices`.
+
+```bash
+set -e
+lab=$(mktemp -d)
+rev=$(git rev-parse HEAD)
+python3 -m venv "$lab/python"
+py="$lab/python/bin/python"
+"$py" -m pip install --only-binary=impacket impacket==0.13.1
+"$py" -B tools/e2e/prepare.py "$lab/project"
+./gradlew -p "$lab/project" :app:assembleLocal :target:assembleDebug
+"$py" -B tools/e2e/gate.py run --project "$lab/project" --serial emulator-5554 \
+  --expected "$rev" --report "$lab/e2e.json"
+"$py" -B tools/e2e/gate.py verify --expected "$rev" --report "$lab/e2e.json"
+```
+
+For a dedicated physical test device use its serial and append `--device-only` to **run**. This mode exercises 26 scenarios and omits the emulator's host-loopback route. Its report always fails release verification. It requires no SMB service or port forwarding. Keep the device free during the run. The two test packages are `org.quiettv.launcher.e2e` and `org.quiettv.launcher.e2e.target`. The runner refuses existing installations, clears only its own launcher between cases and removes both installations on exit. After a host crash, check the installed package IDs before removing leftovers. Use a new report path for each run.
+
+## Coverage
+
+| Required cases | User action and observed result |
+| --- | --- |
+| `home_list`, `home_tiles`, `home_strip`, `home_compact` | Open nested folders, hold an arrow in a 2,000-item catalog, stop on release and check the painted item. Expand and collapse a limited section, change sections, close folders with Back, then return Home. |
+| `home_refresh` | Insert and remove identically named entries, page through the list, disconnect and reconnect drives. Verify item identity and visible focus. |
+| `home_context` | Hold OK, inspect details, pin a folder, hide just the source, open the pinned folder and restore the hidden item. |
+| `home_favorites` | Pin two videos with the same title, cancel and confirm a move, play the intended file and locate it from history without starting playback again. |
+| `home_history` | Open folders from the recent section and menu, return to the same entry, remove individual records and verify storage. |
+| `home_settings` | Change text size, theme, language, section layout and item limit. Verify persistence and the scroll position after returning from a submenu. |
+| `home_apps` | Pin and launch an installed test app, bind a remote button, launch it with that button and remove the binding. |
+| `home_open_with` | Cancel a chooser, replace the selected source while the chooser is open, then let the test viewer inspect and seek a single file. Verify that write access fails. |
+| `home_feeds` | Scroll a row of posters, open menus and update the feed. Keep the selected image, dispatch media controls and withdraw the feed. |
+| `smb_reconnect` | A real loopback socket interrupts SMBJ negotiation. Save offline, retry with a simulated directory listing, navigate the nested folder and remove the source. |
+| `smb_wire` | Add a guest share through Settings, browse a real SMB2 listing and play the generated movie over SMBJ. Check delayed seeks, client bytes and server read offsets. |
+| `player_seek`, `player_playing` | Tap and hold arrows with and without Android repeats, check acceleration, intermediate frames and final position, pause, Back, audio progress and resume. |
+| `player_completion` | Interrupt a movie, resume, choose Watch from start, reach the end and check that the bookmark is gone and the next video stays closed. |
+| `player_tracks`, `player_audio`, `player_photos` | Change AAC tracks, seek and reopen the track menu. Seek in audio, skip tracks, let a track advance automatically and browse two decoded photos in both directions. |
+| `player_error` | Recover a missing file and retry from the error screen. |
+| `player_decoder`, `player_software` | Inject one renderer failure after real AVC frames. With hardware and a suitable software decoder, require automatic software recovery. With software alone, require an error and successful manual retry. Check fresh frames, audio buffers and position. The second case filters out hardware candidates. |
+| `iptv_checks`, `iptv_live` | Add a local playlist, count requests in both availability passes, preserve channels after a failed refresh, restore a channel, open HLS and switch to MPEG-TS. Check the return selection and absence of live bookmarks. |
+| `backup_plain`, `backup_password` | Export a ZIP, change settings, preview and cancel a restore, then confirm it. Reject a truncated archive or an incorrect password. Check encrypted entries and the persisted profile. |
+
+### What the measurements mean
+
+- The player uses real Media3 extractors and codecs with output volume set to zero. A held seek must move the time bar and produce a frame beyond the first ten-second jump **before** key-up. The final player position, frame time and drawn target must agree within 1.5 seconds. The tests observe frame metadata with decoder counters. Physical display latency, speaker output and the IR receiver need separate [device testing](../tools/qa/README.md).
+- The SMB2 server exports one generated file for one test, read-only on a random host loopback port. The emulator reaches it over its built-in `10.0.2.2` route. The test adds 370 ms before discontinuous reads and 55 ms before sequential reads. The other player cases use APK assets behind the same SMB reader and data source. IPTV uses a device-local HTTP server, a finite HLS sample and test-only socket routing. Background scheduling, public provider behavior and authenticated network shares need separate checks.
+- The disposable build substitutes USB catalog events, source app listings, feed data, media-session commands and the document picker. ZIP bytes pass through a private content provider. Tests send an explicit HOME intent, fill Android text fields directly and exercise the real dialog buttons. They leave the default launcher, shared storage, software keyboard and system permissions alone.
+
+## Release gate and diagnostics
+
+The GitHub workflow builds the release APK and runs Android tests in parallel on separate Ubuntu runners. The emulator uses KVM, API 34, software graphics and two virtual CPUs. The suite comes from the default branch and the application comes from the planned commit, including for version tags. The first run may download an SDK image, Gradle dependencies and test tools. The tests themselves need no external media or credentials.
+
+The **verify** job checks the exact commit, complete ordered scenario list, pass statuses, gesture counts and mandatory player and SMB evidence before signing. A missing test, report, emulator or artifact blocks the release. Test code and fixtures live in [tools/e2e](../tools/e2e/) outside production source sets. Source edits that invalidate a required observation point fail during preparation.
+
+Open the workflow artifact `android-e2e-<attempt>` and inspect `e2e.json` for the failed case, last wait, source line and measurements. A partial report ends at the last completed case. If the run failed before installation, inspect the SDK, Gradle and boot logs. Reproduce in a fresh workspace. After fixing the issue, run the full suite again.
+
+For offline checks of failure handling and the release workflow, run `python3 -B -m unittest discover -s tools/e2e` and `python3 -B -m unittest discover -s tools/release`.

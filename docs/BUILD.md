@@ -62,6 +62,8 @@ Open **Svitlycia TV Launcher** from the app drawer. You can use it as an ordinar
 
 ## Test on a device
 
+For the mandatory release checks and local D-pad, playback and backup scenarios, see [Android end-to-end tests](E2E.md).
+
 For navigation, USB, network playback and background image checks, see the [Android TV test plan](../tools/qa/README.md). Use a separate test profile and media you control. The diagnostic apps live outside the main app’s source sets.
 
 To test local video without audio output, audio focus or bookmark updates, use `./gradlew :app:assembleDebug '-Pquiettv.silentTest=true'`. Only the debug variant accepts this flag. Rebuild without the flag to check playback sound and resume positions.

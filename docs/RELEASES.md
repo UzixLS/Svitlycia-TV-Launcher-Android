@@ -80,5 +80,6 @@ For `v1.2.3`, the file prefix is `Svitlycia-1.2.3`. Use the same checksum comman
 ## Build checks
 
 - A read-only Ubuntu job uses JDK 21 and the [Android build setup](BUILD.md). It runs `:app:assembleRelease :app:testDebugUnitTest :app:lintRelease`. A separate runner signs the APK. Only the final job has permission to write release assets.
+- A second Ubuntu job runs the [Android end-to-end suite](E2E.md) on the candidate commit. The same check applies to scheduled and manual Nightlies, new version tags and manual drafts. A fresh runner validates the complete report against that commit and the required scenarios on the default branch. Missing tests, an old tag without the suite, a skipped or failed case, or a broken emulator block signing and publication. See the workflow artifact `android-e2e-<attempt>` for diagnostics.
 - When runtime dependencies change, inspect `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` and update the reviewed source pins in `tools/release/sources.py`. A mismatch or unavailable source prevents publication. See [build and licensing details](BUILD.md).
 - To exercise publication logic offline, run `python3 -m unittest discover -s tools/release` with Python 3.12. This creates no tags, releases or signing keys.
