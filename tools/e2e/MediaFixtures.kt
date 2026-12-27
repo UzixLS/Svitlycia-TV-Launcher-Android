@@ -28,7 +28,8 @@ import org.quiettv.launcher.smb.SmbReader
 @androidx.annotation.OptIn(UnstableApi::class)
 internal object MediaFixtures {
     const val SHARE = "00000000-0000-4000-8000-000000000023"
-    private val files = setOf("seek.mp4", "tracks.mp4", "ending.mp4", "short.m4a", "long.m4a", "wide.png", "tall.png")
+    private val files = setOf("seek.mp4", "tracks.mp4", "ending.mp4", "part2.mp4", "part10.mp4",
+        "short.m4a", "long.m4a", "wide.png", "tall.png")
     @Volatile var restored = false
     @Volatile var softwareOnly = false
     val handles = AtomicInteger()
@@ -55,6 +56,9 @@ internal object MediaFixtures {
     val heldSteps = mutableListOf<Long>()
     val progress = mutableListOf<Long>()
     private val pictures = mutableListOf<Long>()
+    // Keep only the final timestamps across independently prepared SMB batches.
+    private val sequencePts = mutableMapOf<Int, Long>()
+    fun lastFrame(width: Int): Long = synchronized(pictures) { sequencePts[width] ?: -1L }
 
     @Volatile var armed = false
     @Volatile private var injected: IllegalStateException? = null
@@ -119,9 +123,10 @@ internal object MediaFixtures {
                 framesBeforeError = frames
             }
         })
-        player.setVideoFrameMetadataListener { timestampUs, _, _, _ ->
+        player.setVideoFrameMetadataListener { timestampUs, _, format, _ ->
             synchronized(pictures) {
                 pts = timestampUs / 1000
+                if (format.width == 192 || format.width == 224) sequencePts[format.width] = pts
                 frames++
                 if (pictures.size < 512) pictures.add(pts)
             }
@@ -150,6 +155,8 @@ internal object MediaFixtures {
     private fun asset(path: String) = when (path) {
         "missing.mp4" -> "seek.mp4"
         "next.m4a" -> "long.m4a"
+        "Series/part2.mp4", "Series/Disc 2/part2.mp4" -> "part2.mp4"
+        "Series/part10.mp4", "Series/Disc 10/part10.mp4" -> "part10.mp4"
         in files -> path
         else -> throw FileNotFoundException()
     }

@@ -40,6 +40,9 @@ internal object Share {
     @Volatile var online = false
     @Volatile var port = -1
     val requests = AtomicInteger()
+    @Volatile var sequence: Map<String, List<Pair<String, Long?>>>? = null
+    val listed = CopyOnWriteArrayList<String>()
+    @Volatile var beforeDirectory: ((String) -> Unit)? = null
 
     fun check(location: SmbLocation): Boolean {
         require(location.share == "MEDIA")
@@ -54,6 +57,12 @@ internal object Share {
     fun list(location: SmbLocation, path: String, catalog: SmbCatalog): Boolean {
         if (!check(location)) return false
         requests.incrementAndGet()
+        sequence?.let { tree ->
+            listed.add(path)
+            beforeDirectory?.invoke(path)
+            for ((name, size) in tree.getValue(path)) catalog.add(name, size == null, size ?: 0L, 300)
+            return true
+        }
         when (path) {
             "" -> catalog.add("Series", true, 0, 0)
             "Series" -> catalog.add("Episode.mp4", false, 500, 300)

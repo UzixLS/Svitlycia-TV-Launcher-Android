@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +24,7 @@ internal fun Volume.visibleSiblings(parents: List<String>): List<Entry> {
     return files
 }
 
-private enum class ActionPage { MENU, INFO, MOVE, HIDE, OPEN_WITH }
+private enum class ActionPage { MENU, INFO, MOVE, HIDE, OPEN_WITH, SEQUENCE }
 
 @Composable
 internal fun ActionPanel(
@@ -39,6 +40,7 @@ internal fun ActionPanel(
     val item = target.item
     val saved = target.id in p.favorites
     var page by remember(target) { mutableStateOf(ActionPage.MENU) }
+    var recursive by remember(target) { mutableStateOf(false) }
     var selected by remember(target) { mutableStateOf("info") }
     val recorded by produceState(false, target) {
         val entry = item.entry
@@ -60,6 +62,7 @@ internal fun ActionPanel(
     BackHandler { closePage() }
     key(page) {
         when (page) {
+            ActionPage.SEQUENCE -> SequencePage(model, target, recursive, cancel = ::closePage, dismiss = dismiss)
             ActionPage.OPEN_WITH -> OpenWithPage(model, target, onCancel = ::closePage, dismiss = dismiss)
             ActionPage.INFO -> {
                 val detail = remember(target) { target.info(context, model.selectedChannels) }
@@ -90,6 +93,23 @@ internal fun ActionPanel(
                 if (recorded && !target.inHistory) {
                     rows += Choice("start", t(R.string.action_restart), symbol = Icons.Rounded.Replay) {
                         action(FavoriteAction.RESTART)
+                    }
+                }
+                if (target.canSequence) {
+                    val folder = item.kind == FavoriteKind.FOLDER
+                    val label = if (folder) R.string.sequence_folder else R.string.sequence_here
+                    rows += Choice("sequence", t(label), symbol = Icons.Rounded.PlayArrow) {
+                        selected = "sequence"
+                        recursive = false
+                        page = ActionPage.SEQUENCE
+                    }
+                    if (folder) {
+                        rows += Choice("sequence_tree", t(R.string.sequence_tree),
+                            symbol = Icons.AutoMirrored.Rounded.PlaylistPlay) {
+                            selected = "sequence_tree"
+                            recursive = true
+                            page = ActionPage.SEQUENCE
+                        }
                     }
                 }
                 if (target.canOpenWith) {

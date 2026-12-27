@@ -20,8 +20,8 @@ def generate(assets: Path) -> None:
         # A low-level calibration tone. The test player also sets its volume to zero.
         return ["-f", "lavfi", "-i", f"sine=frequency={hz}:sample_rate=24000,volume=0.01"]
 
-    def pattern(rate):
-        return ["-f", "lavfi", "-i", f"testsrc=size=160x96:rate={rate},format=yuv420p",
+    def pattern(rate, width=160):
+        return ["-f", "lavfi", "-i", f"testsrc=size={width}x96:rate={rate},format=yuv420p",
                 *tone(431)]
 
     audio = ["-c:a", "aac", "-b:a", "24k"]
@@ -31,6 +31,9 @@ def generate(assets: Path) -> None:
     ffmpeg("live.ts", *pattern(12), "-t", "4", *avc, *audio, "-f", "mpegts")
     ffmpeg("seek.mp4", *pattern(12), "-t", "1200", *avc, *audio, *fast)
     ffmpeg("ending.mp4", *pattern(24), "-t", "15", *avc, *audio, *fast)
+    # Distinct widths identify frames from each movie even if a decoder is reused.
+    ffmpeg("part2.mp4", *pattern(24, 192), "-t", "3", *avc, *audio, *fast)
+    ffmpeg("part10.mp4", *pattern(24, 224), "-t", "4", *avc, *audio, *fast)
     # Keep the decoder recovery case outside the low-frame-rate software preference.
     ffmpeg("tracks.mp4", *pattern(30), *tone(733), "-t", "60", "-map", "0:v", "-map", "1:a",
            "-map", "2:a", *avc, *audio, "-metadata:s:a:0", "language=eng",

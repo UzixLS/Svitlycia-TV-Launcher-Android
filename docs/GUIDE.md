@@ -39,6 +39,18 @@ Each share has its own section. Svitlycia reads subfolders as you open them. An 
 - **Audio** plays from the selected track to the end of the folder, skipping subfolders. Tap **← →** to change tracks or hold to seek. Only recordings longer than 30 minutes can resume within 24 hours. Leaving the player stops playback.
 - **Photos** open one at a time. Use **← →** to browse the folder and **OK** to show or hide the filename.
 
+### Play in order
+
+Hold **OK** on a USB or SMB folder, video or song, including shortcuts in **Favorites** and **Recently opened**.
+
+- **Play files in this folder** starts with the first file in that folder.
+- **Play including subfolders** plays the files in the current folder first, then visits each subfolder in order, including its children. For example, Season 2 comes before Season 10.
+- **Play from here** starts with the selected file and continues to the end of its folder, without entering subfolders.
+
+Video and music play separately. Choose **Video** or **Music** when both are available or a network folder has unexplored subfolders. The player skips photos, hidden items and separate movie soundtracks. An item limit on the home screen does not shorten the queue.
+
+The first file follows the usual resume rules. Each new file starts from the beginning. **Back** stops playback and returns to the item you started from. SMB folders load one at a time. Empty folders are skipped. If the share becomes unavailable, playback stops. If an individual file fails to play, press **OK** to retry it or **Back** to leave.
+
 ### Soundtracks and subtitles
 
 Press **↑** during a movie and choose a track in **Audio and subtitles**. Press **OK** to apply it or **Back** to cancel. Choose **Off** to disable subtitles.

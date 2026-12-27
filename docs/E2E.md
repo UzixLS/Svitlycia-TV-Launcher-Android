@@ -22,7 +22,7 @@ py="$lab/python/bin/python"
 "$py" -B tools/e2e/gate.py verify --expected "$rev" --report "$lab/e2e.json"
 ```
 
-For a dedicated physical test device use its serial and append `--device-only` to **run**. This mode exercises 26 scenarios and omits the emulator's host-loopback route. Its report always fails release verification. It requires no SMB service or port forwarding. Keep the device free during the run. The two test packages are `org.quiettv.launcher.e2e` and `org.quiettv.launcher.e2e.target`. The runner refuses existing installations, clears only its own launcher between cases and removes both installations on exit. After a host crash, check the installed package IDs before removing leftovers. Use a new report path for each run.
+For a dedicated physical test device use its serial and append `--device-only` to **run**. This mode exercises 31 of the 32 required scenarios and omits the emulator's host-loopback route. Its report always fails release verification. It requires no SMB service or port forwarding. Keep the device free during the run. The two test packages are `org.quiettv.launcher.e2e` and `org.quiettv.launcher.e2e.target`. The runner refuses existing installations, clears only its own launcher between cases and removes both installations on exit. After a host crash, check the installed package IDs before removing leftovers. Use a new report path for each run.
 
 ## Coverage
 
@@ -41,8 +41,13 @@ For a dedicated physical test device use its serial and append `--device-only` t
 | `smb_wire` | Add a guest share through Settings, browse a real SMB2 listing and play the generated movie over SMBJ. Check delayed seeks, client bytes and server read offsets. |
 | `player_seek`, `player_playing` | Tap and hold arrows with and without Android repeats, check acceleration, intermediate frames and final position, pause, Back, audio progress and resume. |
 | `player_completion` | Interrupt a movie, resume, choose Watch from start, reach the end and check that the bookmark is gone and the next video stays closed. |
+| `player_folder_sequence` | Hold OK on a closed network folder. Check the empty result, then play two movies in natural order. Skip the subfolder and return to the closed folder. |
+| `player_smb_sequence` | Include subfolders in a network folder with no movies at the top level. Select video, load Disc 2 before Disc 10 and check the transition between batches. Repeat with a delayed second folder and cancel with Back before it returns. |
+| `player_tree_sequence` | Choose video in a mixed folder, play direct files before nested files and press Back. Select audio from the pinned folder and return to that shortcut. Reject a pending selection if the drive changes or disappears. |
+| `player_file_sequence` | Start at the second movie, skip a hidden neighbour, play the last movie beyond the section limit and return to the starting file. Verify the history order, restart from the older entry and return to it after the list reorders. |
+| `player_audio_sequence` | Check that photos have no sequence commands. Start at the second song, advance automatically and press Back to select that song again. |
 | `player_tracks`, `player_audio`, `player_photos` | Change AAC tracks, seek and reopen the track menu. Seek in audio, skip tracks, let a track advance automatically and browse two decoded photos in both directions. |
-| `player_error` | Recover a missing file and retry from the error screen. |
+| `player_error` | Retry a missing file. Then fail on the second movie of a sequence, check that it stays out of history and press OK to retry that same movie. |
 | `player_decoder`, `player_software` | Inject one renderer failure after real AVC frames. With hardware and a suitable software decoder, require automatic software recovery. With software alone, require an error and successful manual retry. Check fresh frames, audio buffers and position. The second case filters out hardware candidates. |
 | `iptv_checks`, `iptv_live` | Add a local playlist, count requests in both availability passes, preserve channels after a failed refresh, restore a channel, open HLS and switch to MPEG-TS. Check the return selection and absence of live bookmarks. |
 | `backup_plain`, `backup_password` | Export a ZIP, change settings, preview and cancel a restore, then confirm it. Reject a truncated archive or an incorrect password. Check encrypted entries and the persisted profile. |
@@ -50,6 +55,7 @@ For a dedicated physical test device use its serial and append `--device-only` t
 ### What the measurements mean
 
 - The player uses real Media3 extractors and codecs with output volume set to zero. A held seek must move the time bar and produce a frame beyond the first ten-second jump **before** key-up. The final player position, frame time and drawn target must agree within 1.5 seconds. The tests observe frame metadata with decoder counters. Physical display latency, speaker output and the IR receiver need separate [device testing](../tools/qa/README.md).
+- Sequence tests identify each short video by its encoded width and check the closing frame timestamp for each file. Audio checks require output buffers from both tracks. The two network folder scenarios supply local directory listings and media to the real catalog and player. Only `smb_wire` requires the host SMB2 server.
 - The SMB2 server exports one generated file for one test, read-only on a random host loopback port. The emulator reaches it over its built-in `10.0.2.2` route. The test adds 370 ms before discontinuous reads and 55 ms before sequential reads. The other player cases use APK assets behind the same SMB reader and data source. IPTV uses a device-local HTTP server, a finite HLS sample and test-only socket routing. Background scheduling, public provider behavior and authenticated network shares need separate checks.
 - The disposable build substitutes USB catalog events, source app listings, feed data, media-session commands and the document picker. ZIP bytes pass through a private content provider. Tests send an explicit HOME intent, fill Android text fields directly and exercise the real dialog buttons. They leave the default launcher, shared storage, software keyboard and system permissions alone.
 

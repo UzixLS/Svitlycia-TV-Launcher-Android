@@ -12,6 +12,12 @@
     <string name="action_settings">Налаштування застосунку</string>
     <string name="action_locate">Показати в папці</string>
     <string name="action_locate_failed">Шлях недоступний. Перевірте джерело та налаштування «Приховані елементи».</string>
+    <string name="sequence_folder">Відтворити файли папки</string>
+    <string name="sequence_tree">Відтворити з підпапками</string>
+    <string name="sequence_here">Відтворити звідси</string>
+    <string name="sequence_video">Відео</string>
+    <string name="sequence_audio">Музика</string>
+    <string name="sequence_empty">Немає відповідних файлів для відтворення.</string>
     <string name="action_restart">Дивитися спочатку</string>
     <string name="action_refresh">Оновити плейлист</string>
     <string name="action_refreshed">Плейлист оновлено</string>

@@ -10,7 +10,14 @@ import org.quiettv.launcher.data.VolumeStatus
 internal fun String.isNetworkSection() = startsWith("smb:")
 internal fun String.isPlaylist() = startsWith("iptv:")
 
-data class Playback(val volume: String, val items: List<Entry>, val startIndex: Int, val fromBeginning: Boolean = false)
+data class Playback(
+    val volume: String,
+    val items: List<Entry>,
+    val startIndex: Int,
+    val fromBeginning: Boolean = false,
+    val playAll: Boolean = false,
+    val nextBatch: (suspend () -> Playback?)? = null,
+)
 
 /** Shared drawing and navigation identity only. Program actions never enter the file player. */
 sealed interface CatalogTile {

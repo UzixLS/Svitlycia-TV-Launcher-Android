@@ -44,13 +44,13 @@ private suspend fun Driver.exitMedia(origin: String) {
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-private fun ExoPlayer.audioBuffers(): Int = audioDecoderCounters?.run {
+internal fun ExoPlayer.audioBuffers(): Int = audioDecoderCounters?.run {
     ensureUpdated()
     renderedOutputBufferCount
 } ?: 0
 
 @androidx.annotation.OptIn(UnstableApi::class)
-private fun ExoPlayer.videoFrames(): Int = videoDecoderCounters?.run {
+internal fun ExoPlayer.videoFrames(): Int = videoDecoderCounters?.run {
     ensureUpdated()
     renderedOutputBufferCount
 } ?: 0
@@ -286,6 +286,7 @@ private suspend fun Driver.missingFile() {
     val recovered = running()
     check(recovered.engine?.playerError == null && !MediaFixtures.errorVisible)
     exitMedia(origin)
+    sequenceRetry()
 }
 
 private suspend fun Driver.decoderFailure() {
@@ -349,6 +350,11 @@ internal val playerCases: Map<String, suspend Driver.() -> Unit> = mapOf(
     "player_error" to { missingFile() },
     "player_decoder" to { decoderFailure() },
     "player_completion" to { completion() },
+    "player_folder_sequence" to { networkSequence(recursive = false) },
+    "player_smb_sequence" to { networkSequence(recursive = true) },
+    "player_tree_sequence" to { treeSequence() },
+    "player_file_sequence" to { fileSequence() },
+    "player_audio_sequence" to { audioSequence() },
     "player_software" to {
         MediaFixtures.softwareOnly = true
         decoderFailure()

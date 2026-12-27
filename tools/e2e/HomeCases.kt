@@ -46,12 +46,12 @@ internal val homeCases: Map<String, suspend Driver.() -> Unit> = mapOf(
     "home_feeds" to { feeds() },
 )
 
-private suspend fun Driver.focus(expected: String) {
+internal suspend fun Driver.focus(expected: String) {
     until("home focus $expected") { key == expected && menu == null && panel == null && model.player == null }
 }
 
 /** A matching navigation key alone would also pass for a focused tile drawn off screen. */
-private suspend fun Driver.painted(expected: String) {
+internal suspend fun Driver.painted(expected: String) {
     focus(expected)
     until("visible selection $expected") {
         val frame = nav.frame
@@ -63,7 +63,7 @@ private suspend fun Driver.selected(id: String) {
     until("option focused: $id") { option?.id == id }
 }
 
-private suspend fun Driver.contextMenu() {
+internal suspend fun Driver.contextMenu() {
     hold(OK, ViewConfiguration.getLongPressTimeout().toLong() + 180)
     selected("info")
     check(model.player == null)

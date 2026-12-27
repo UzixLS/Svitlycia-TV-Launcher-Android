@@ -36,6 +36,14 @@ private fun String.label(limit: Int): String {
 
 private fun Volume.token(): String = if (id.startsWith("usb:")) fingerprint("disk", id) else sourceToken
 
+/** A lazy folder walk has no materialized child tree to pass to visible(). */
+internal fun Volume.hiddenFileTargets(prefs: Preferences): Set<String> {
+    if (prefs.hidden.isEmpty()) return emptySet()
+    val key = sourceId(id)
+    val token = token()
+    return prefs.hidden.values.filter { it.source == key && it.sourceToken == token }.mapTo(hashSetOf()) { it.target }
+}
+
 private fun kind(volume: String, entry: Entry): FavoriteKind = if (volume.startsWith("iptv:")) {
     if (entry.kind == Kind.FOLDER) FavoriteKind.IPTV_GROUP else FavoriteKind.IPTV_CHANNEL
 } else FavoriteKind.valueOf(entry.kind.name)

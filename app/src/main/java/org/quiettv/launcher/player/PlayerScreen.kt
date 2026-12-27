@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,8 +41,8 @@ import org.quiettv.launcher.data.Kind
 @Composable
 fun PlayerScreen(
     queue: List<Entry>, startIndex: Int, muted: Boolean,
-    fromBeginning: Boolean = false, onLiveChannel: (String) -> Unit = {},
-    onOpened: (Entry) -> Unit = {}, onExit: () -> Unit,
+    fromBeginning: Boolean = false, playAll: Boolean = false, onLiveChannel: (String) -> Unit = {},
+    onOpened: (Entry) -> Unit = {}, onQueueEnd: (() -> Unit)? = null, onExit: () -> Unit,
 ) {
     val initial = queue.getOrNull(startIndex)
     if (initial == null) {
@@ -50,12 +51,13 @@ fun PlayerScreen(
     }
 
     val latestExit by rememberUpdatedState(onExit)
+    val latestEnd by rememberUpdatedState(if (playAll) onQueueEnd ?: onExit else onExit)
     val latestChannel by rememberUpdatedState(onLiveChannel)
     val latestOpened by rememberUpdatedState(onOpened)
     val context = LocalContext.current
-    val playback = remember(queue, startIndex, muted, fromBeginning) {
+    val playback = remember(queue, startIndex, muted, fromBeginning, playAll) {
         if (initial.kind == Kind.PHOTO) null
-        else Playback(context, queue, startIndex, muted, fromBeginning) { latestExit() }.also { session ->
+        else Playback(context, queue, startIndex, muted, fromBeginning, playAll) { latestEnd() }.also { session ->
             session.onLiveChannel = { id -> latestChannel(id) }
             session.onOpened = { entry -> latestOpened(entry) }
         }
@@ -82,7 +84,13 @@ fun PlayerScreen(
         val density = Density(scale.coerceAtLeast(0.5f), LocalDensity.current.fontScale.coerceIn(0.95f, 1.25f))
         CompositionLocalProvider(LocalDensity provides density) {
             if (playback == null) PhotoViewer(queue, startIndex, onExit) { if (!muted) latestOpened(it) }
-            else PlaybackViewer(playback, onExit)
+            else key(playback) {
+                PlaybackViewer(playback) {
+                    // A late ENDED event must not start another batch after Back or Stop.
+                    if (playback.playAll) playback.close()
+                    latestExit()
+                }
+            }
         }
     }
 }
@@ -90,12 +98,15 @@ fun PlayerScreen(
 @Composable
 private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
     val latestExit by rememberUpdatedState(onExit)
-    val input = remember(session) { PlaybackInput(session) { latestExit() } }
+    val input = remember(session, session.index.takeIf { session.playAll }) {
+        PlaybackInput(session) { latestExit() }
+    }
     val focus = remember { FocusRequester() }
     val view = LocalView.current
     var showControls by remember { mutableStateOf(true) }
     var showSpinner by remember { mutableStateOf(false) }
     val video = session.current.kind == Kind.VIDEO
+    val waiting = session.awaitingQueue
 
     DisposableEffect(view, session.playing) {
         val previous = view.keepScreenOn
@@ -114,18 +125,23 @@ private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
             if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
         }
     }
-    BackHandler { input.back() }
+    BackHandler { if (session.awaitingQueue) latestExit() else input.back() }
     LaunchedEffect(focus) { focus.requestFocus() }
     LaunchedEffect(input.press) { input.press?.let { input.repeatWhileHeld(it) } }
-    LaunchedEffect(session) {
+    LaunchedEffect(session, waiting) {
+        if (waiting) {
+            input.cancelPress()
+            session.close()
+            return@LaunchedEffect
+        }
         while (true) {
             session.tick()
             delay(250)
         }
     }
-    LaunchedEffect(session.loading) {
+    LaunchedEffect(session.loading, waiting) {
         showSpinner = false
-        if (session.loading) {
+        if (session.loading || waiting) {
             delay(600)
             showSpinner = true
         }
@@ -153,6 +169,10 @@ private fun PlaybackViewer(session: Playback, onExit: () -> Unit) {
             .focusable(),
         contentAlignment = Alignment.Center,
     ) {
+        if (waiting) {
+            if (showSpinner) CircularProgressIndicator(color = Color.White)
+            return@Box
+        }
         when {
             session.failed && session.live -> LiveFailure(session, input)
             session.failed && session.unsupportedVideo -> PlaybackError(stringResource(R.string.player_unsupported_video))

@@ -82,6 +82,27 @@ internal class NetworkCatalog(context: Context, private val scope: CoroutineScop
         }
     }
 
+    /** One read for the player, with no side effects on the open folders or their focus. */
+    suspend fun filesForPlayback(volume: Volume, selected: Entry): List<Entry> {
+        val id = volume.id
+        require(id.startsWith("smb:") && selected.id.startsWith("$id/"))
+        val relative = selected.id.removePrefix("$id/")
+        val path = if (selected.kind == Kind.FOLDER) relative else relative.substringBeforeLast('/', "")
+        val uuid = id.removePrefix("smb:")
+        check(snapshot(id)?.sourceToken == volume.sourceToken)
+        val files = withContext(Dispatchers.IO) {
+            val location = store.location(uuid)
+            try {
+                check(networkToken(location) == volume.sourceToken)
+                SmbSource.list(location, uuid, path)
+            } finally {
+                location.password.fill('\u0000')
+            }
+        }
+        check(snapshot(id)?.sourceToken == volume.sourceToken)
+        return files
+    }
+
     fun resume() {
         if (SystemClock.elapsedRealtime() < retryAfter) return
         state.value.filter { it.status == VolumeStatus.ERROR }.forEach { retry(it.id) }

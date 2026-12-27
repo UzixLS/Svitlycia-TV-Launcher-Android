@@ -65,6 +65,17 @@ internal class PlaybackInput(private val session: Playback, private val exit: ()
 
     fun handle(event: KeyEvent): Boolean {
         val code = event.keyCode
+        if (session.awaitingQueue) {
+            if (code == KeyEvent.KEYCODE_MEDIA_STOP) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) exit()
+                return true
+            }
+            return when (code) {
+                KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_SPACE -> true
+                else -> isConfirm(code) || channelStep(code) != 0
+            }
+        }
         if (event.action == KeyEvent.ACTION_UP) {
             val handled = transport.up(code, event.eventTime, event.deviceId, event.isCanceled, event.downTime)
             if (handled) touch()

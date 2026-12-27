@@ -12,6 +12,12 @@
     <string name="action_settings">App settings</string>
     <string name="action_locate">Show in folder</string>
     <string name="action_locate_failed">Path unavailable. Check the source and Hidden items in Settings.</string>
+    <string name="sequence_folder">Play files in this folder</string>
+    <string name="sequence_tree">Play including subfolders</string>
+    <string name="sequence_here">Play from here</string>
+    <string name="sequence_video">Video</string>
+    <string name="sequence_audio">Music</string>
+    <string name="sequence_empty">No matching videos or music found.</string>
     <string name="action_restart">Watch from the beginning</string>
     <string name="action_refresh">Refresh playlist</string>
     <string name="action_refreshed">Playlist updated</string>

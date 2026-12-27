@@ -83,6 +83,14 @@ class HomeModel(private val app: Application) : AndroidViewModel(app) {
         player = value
     }
 
+    internal fun playbackSourcePresent(): Boolean {
+        val source = playbackSource ?: return false
+        return volumes.any {
+            it.id == source.id && it.sourceToken == source.sourceToken &&
+                (it.status == VolumeStatus.READY || it.status == VolumeStatus.SCANNING)
+        }
+    }
+
     internal fun opened(entry: Entry) {
         val source = playbackSource ?: return
         val skip = replayId

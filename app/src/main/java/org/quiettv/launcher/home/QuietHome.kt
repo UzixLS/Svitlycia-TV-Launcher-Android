@@ -16,6 +16,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
@@ -81,7 +85,7 @@ fun QuietHome(
     LaunchedEffect(model.volumes) {
         val ids = model.volumes.mapTo(hashSetOf()) { it.id }
         cursor.paths = cursor.paths.filterKeys { it in ids }
-        if (player != null && player.volume !in ids) {
+        if (player != null && (player.volume !in ids || player.playAll && !model.playbackSourcePresent())) {
             model.player = null
             toast(R.string.drive_removed)
         }
@@ -380,7 +384,7 @@ fun QuietHome(
                 CatalogViewport(navigator, access, pick, Modifier.fillMaxWidth().weight(1f),
                     model.thumbnails, browsing, pressedId = lookupState.activeId ?: hold.pressedId)
             }
-            if (actions == null) menu?.let { panel ->
+            if (actions == null && player == null) menu?.let { panel ->
                 OptionScope(optionPositions, panel.name) {
                     if (panel == Menu.RECENT) {
                         fun openHistory(id: String) {
@@ -454,8 +458,30 @@ fun QuietHome(
             if (p.accent == Accent.DEFAULT) Color.Unspecified else Palette(false, p.accent).accent
         }
         CompositionLocalProvider(LocalPlayerAccent provides ink) {
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            var advancing by remember(player) { mutableStateOf(false) }
+            val more = player.nextBatch
+            if (advancing && more != null) LaunchedEffect(player) {
+                val next = try {
+                    withContext(Dispatchers.Default) { more() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (model.player === player) toast(R.string.action_unavailable)
+                    null
+                }
+                // Back, Stop and a source replacement can all win the race with a slow SMB read.
+                if (model.player === player) {
+                    if (next != null && model.playbackSourcePresent() && owner.hasWindowFocus() &&
+                        lifecycle.currentState == Lifecycle.State.RESUMED
+                    ) {
+                        model.openPlayback(next, fromRecent = false)
+                    } else model.player = null
+                }
+            }
             PlayerScreen(player.items, player.startIndex, testingMuted,
-                fromBeginning = player.fromBeginning,
+                fromBeginning = player.fromBeginning, playAll = player.playAll,
+                onQueueEnd = if (more == null) null else ({ advancing = true }),
                 onLiveChannel = { if (!fromFavorite) liveSelection = player.volume to it },
                 onOpened = model::opened) { model.player = null }
         }

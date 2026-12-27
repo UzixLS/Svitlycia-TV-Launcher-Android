@@ -37,8 +37,11 @@ internal class Playback(
     startIndex: Int,
     private val muted: Boolean,
     fromBeginning: Boolean = false,
+    playAll: Boolean = false,
     private val onEnd: () -> Unit,
 ) : Player.Listener, PlaybackTarget {
+    val playAll = playAll && !queue[startIndex].isLiveChannel() &&
+        (queue[startIndex].kind == Kind.VIDEO || queue[startIndex].kind == Kind.AUDIO)
     // Test playback must never restore, overwrite or clear a viewer's saved position.
     private val history = if (muted || queue[startIndex].isLiveChannel()) null else PlaybackHistory.local(context)
     var onLiveChannel: (String) -> Unit = {}
@@ -54,7 +57,7 @@ internal class Playback(
     private val pendingSeek = PendingSeek()
     private var initialAudio = true
     private var restored = false
-    private val restart = RestartGate(fromBeginning && queue[startIndex].kind == Kind.VIDEO) {
+    private var restart = RestartGate(fromBeginning && (this.playAll || queue[startIndex].kind == Kind.VIDEO)) {
         history?.clear(current)
     }
     private var pendingSound: TrackChoice? = null
@@ -74,7 +77,7 @@ internal class Playback(
             eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
             val player = engine ?: return
-            if (closed) return
+            if (closed || playAll && (failed || completed || !player.owns(eventTime))) return
             if (player.currentTracks.groups.any { it.isAdaptiveSupported && it.type == C.TRACK_TYPE_AUDIO }) {
                 refreshChoices(player.currentTracks, format.id)
             }
@@ -105,12 +108,13 @@ internal class Playback(
         private set
     val inspectingLength get() = sources.length?.inspecting == true
     private var prepared = false
-    private var completed = false
+    private var completed by mutableStateOf(false)
+    val awaitingQueue get() = playAll && completed
     private var closed = false
     private val app = context.applicationContext
 
     fun start() {
-        if (closed) return
+        if (closed || awaitingQueue) return
         try {
             if (engine == null) {
                 val renderers = QuietRenderers(app).also { it.localVideo = !live && current.kind == Kind.VIDEO }
@@ -142,13 +146,15 @@ internal class Playback(
         prepared = false
         completed = false
         player.stop()
-        opened.start(explicit = !muted && !automatic)
+        // Play all is an explicit choice of each file. Ordinary audio autoplay stays out of Recent.
+        opened.start(explicit = !muted && (!automatic || playAll))
         videoSource = null
         vp6Retry?.reset()
         videoRetry?.reset()
         stall.reset()
         val changed = index != target
         index = target
+        if (playAll) restart = restart.forSequence(changed)
         if (changed && live) onLiveChannel(current.id)
         position = 0L
         duration = if (live) 0L else current.durationMs.coerceAtLeast(0)
@@ -158,7 +164,12 @@ internal class Playback(
         streamIssue = null
         restored = false
         excluded.clear()
-        prepare(player, 0, true)
+        try {
+            prepare(player, 0, true)
+        } catch (_: RuntimeException) {
+            // Opening a later source can fail synchronously, including inside the ENDED callback.
+            fail()
+        }
     }
 
     private fun prepare(player: ExoPlayer, startMs: Long, autoplay: Boolean) {
@@ -189,6 +200,7 @@ internal class Playback(
     override fun onPlaybackStateChanged(state: Int) {
         val player = engine ?: return
         if (closed || unsupportedVideo) return
+        if (playAll && (failed || completed || player.playerError != null || state != player.playbackState)) return
         stall.reset()
         loading = state == Player.STATE_BUFFERING
         when (state) {
@@ -220,22 +232,28 @@ internal class Playback(
     }
 
     private fun finishItem() {
-        if (completed || closed) return
+        if (completed || closed || failed) return
         completed = true
         prepared = false
         if (restart.canWrite) history?.clear(current)
-        val next = nextAfterEnd(current.kind, index, count)
+        val next = queueNeighbour(queue, index, 1, playAll)
         if (next != null) open(next, automatic = true) else onEnd()
     }
 
-    // A renderer may report the previous channel after the viewer has already pressed Next.
+    // Renderers may still report the previous file or channel after a transition.
+    private fun ExoPlayer.owns(event: AnalyticsListener.EventTime): Boolean {
+        val timeline = currentTimeline
+        if (timeline.isEmpty) return false
+        val period = event.mediaPeriodId?.periodUid
+        return if (period == null) event.timeline === timeline else timeline.getIndexOfPeriod(period) != C.INDEX_UNSET
+    }
+
     private fun rendered(event: AnalyticsListener.EventTime, video: Boolean) {
         val player = engine ?: return
-        if (muted || closed || failed || player.playerError != null) return
-        val timeline = player.currentTimeline
-        val period = event.mediaPeriodId?.periodUid
-        if (timeline.isEmpty || (if (period != null) timeline.getIndexOfPeriod(period) == C.INDEX_UNSET
-            else event.timeline !== timeline)) return
+        if (muted || closed || failed || completed || player.playerError != null || !player.owns(event)) return
+        // Only output belonging to this item can supersede its previous bookmark.
+        if (playAll && video == (current.kind == Kind.VIDEO)) restart.frame()
+        if (playAll && video) vp6Retry?.rendered()
         opened.rendered(video)
         confirmOpen()
     }
@@ -264,11 +282,13 @@ internal class Playback(
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (playAll && (closed || awaitingQueue || engine?.playWhenReady != playWhenReady)) return
         playing = playWhenReady
         if (!playWhenReady) save()
     }
 
     override fun onRenderedFirstFrame() {
+        if (playAll) return // See rendered(), which also verifies the media period.
         if (!closed && !failed) restart.frame()
         vp6Retry?.rendered()
     }
@@ -323,7 +343,7 @@ internal class Playback(
 
     override fun onPlayerError(error: PlaybackException) {
         val player = engine ?: return
-        if (closed || unsupportedVideo || player.playerError !== error) return
+        if (closed || awaitingQueue || unsupportedVideo || player.playerError !== error) return
         if (error.type == ExoPlaybackException.TYPE_RENDERER &&
             error.rendererName == "MediaCodecVideoRenderer"
         ) {
@@ -378,18 +398,20 @@ internal class Playback(
     }
 
     override fun toggle() {
+        if (closed || awaitingQueue) return
         if (failed || live && !playing) return start()
         val player = engine ?: return
         if (player.playWhenReady) player.pause() else player.play()
     }
 
     override fun skip(direction: Int) {
+        if (closed || awaitingQueue) return
         if (live) {
             val next = channelIndex(index, count, direction)
             if (next != index && queue[next].isLiveChannel()) {
                 try { open(next) } catch (_: RuntimeException) { fail() }
             }
-        } else if (current.kind == Kind.AUDIO) open(index + direction)
+        } else queueNeighbour(queue, index, direction, playAll)?.let { open(it) }
     }
 
     override fun seek(step: Long) = seek(step, held = false)
@@ -499,8 +521,9 @@ internal class Playback(
 
     override fun onTracksChanged(tracks: Tracks) {
         stall.reset()
-        if (closed || unsupportedVideo) return
+        if (closed || awaitingQueue || unsupportedVideo) return
         val player = engine
+        if (playAll && (failed || player == null || player.playerError != null || player.currentTracks != tracks)) return
         if (player != null && videoSource != null && player.playerError == null &&
             player.playbackState != Player.STATE_IDLE && player.currentTracks == tracks &&
             C.TRACK_TYPE_VIDEO !in player.trackSelectionParameters.disabledTrackTypes &&

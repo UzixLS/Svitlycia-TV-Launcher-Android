@@ -56,6 +56,15 @@ internal class ItemActions(
     val isApp get() = item.kind == FavoriteKind.APP
     val title get() = Favorites.safeTitle(item.title).ifBlank { link?.title ?: "…" }
     val playlistId get() = (item.volume ?: link?.source)?.takeIf { it.isPlaylist() }?.removePrefix("iptv:")
+    val canSequence: Boolean get() {
+        val volume = item.volume ?: return false
+        if (!item.available || !volume.isNetworkSection() && !volume.startsWith("usb:")) return false
+        if (item.kind !in setOf(FavoriteKind.FOLDER, FavoriteKind.VIDEO, FavoriteKind.AUDIO)) return false
+        if (item.state == FavoriteState.UNLOADED) return volume.isNetworkSection() && link != null
+        val file = item.entry ?: return false
+        return file.live == null && (file.kind == Kind.FOLDER || file.status == VolumeStatus.READY) &&
+            (file.kind != Kind.AUDIO || item.siblings.none { it.externalAudio.any { track -> track.id == file.id } })
+    }
     val canOpenWith get() = allowsExternalOpen { OpenMediaGrant.mime(it) != null }
     val canLocate get() = inFavorites && when (item.kind) {
         FavoriteKind.VIDEO, FavoriteKind.AUDIO, FavoriteKind.PHOTO, FavoriteKind.OTHER -> true

@@ -7,6 +7,14 @@ internal class RestartGate(val requested: Boolean, private val clear: () -> Unit
     var canWrite = !requested
         private set
 
+    /** A new item starts at zero. Retrying before its first output must not restore an
+     * older bookmark. Once playback has started, a retry resumes the new position. */
+    fun forSequence(changed: Boolean): RestartGate = when {
+        changed -> RestartGate(true, clear)
+        requested && canWrite -> RestartGate(false, clear)
+        else -> this
+    }
+
     fun preparing() {
         ready = false
         frame = false

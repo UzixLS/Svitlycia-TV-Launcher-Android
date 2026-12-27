@@ -12,6 +12,12 @@
     <string name="action_settings">Настройки приложения</string>
     <string name="action_locate">Показать в папке</string>
     <string name="action_locate_failed">Путь недоступен. Проверьте источник и настройки «Скрытые элементы».</string>
+    <string name="sequence_folder">Воспроизвести файлы папки</string>
+    <string name="sequence_tree">Воспроизвести с подпапками</string>
+    <string name="sequence_here">Воспроизвести отсюда</string>
+    <string name="sequence_video">Видео</string>
+    <string name="sequence_audio">Музыка</string>
+    <string name="sequence_empty">Нет подходящих файлов для воспроизведения.</string>
     <string name="action_restart">Смотреть с начала</string>
     <string name="action_refresh">Обновить плейлист</string>
     <string name="action_refreshed">Плейлист обновлён</string>

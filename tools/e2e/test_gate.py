@@ -15,6 +15,11 @@ TAG_COMMIT, BRANCH_COMMIT = "a" * 40, "b" * 40
 
 
 def measurements(name):
+    if name.endswith("_sequence"):
+        return dict(part_two_ms=2958, part_ten_ms=3958, first_audio_buffers=12, next_audio_buffers=15,
+                    recorded_movies=2, cancelled_folder=1, folders_read=3 if name == "player_smb_sequence" else 1)
+    if name == "player_error":
+        return dict(second_missing=1, retried_movie_frames=6)
     if name == "player_completion":
         return dict(resume_error_ms=250, restart_ms=200, ended_ms=14917)
     if name in ("player_decoder", "player_software"):
@@ -100,6 +105,12 @@ class ReleaseGateTest(unittest.TestCase):
 
     def test_missing_frame_or_decoder_evidence(self):
         for name, changes in (
+            ("player_folder_sequence", {"folders_read": 3, "part_two_ms": 100}),
+            ("player_smb_sequence", {"folders_read": 1, "part_ten_ms": 2958, "cancelled_folder": 0}),
+            ("player_file_sequence", {"part_two_ms": 3958, "part_ten_ms": 2000, "recorded_movies": 1}),
+            ("player_error", {"second_missing": 0, "retried_movie_frames": 0}),
+            ("player_tree_sequence", {"part_ten_ms": 0, "next_audio_buffers": 0}),
+            ("player_audio_sequence", {"first_audio_buffers": 0, "next_audio_buffers": 0}),
             ("player_completion", {"ended_ms": 1000, "restart_ms": 10025, "resume_error_ms": 9600}),
             ("smb_wire", {"smb_requests": 0, "smb_bytes": 1, "smb_offset": 0}),
             ("player_seek", {"left_frames": 0, "right_pts_error_ms": 1500, "delayed_reads": 0}),

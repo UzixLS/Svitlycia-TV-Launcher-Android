@@ -14,7 +14,10 @@ REQUIRED = (
     "home_list", "home_tiles", "home_strip", "home_compact", "home_refresh",
     "home_context", "home_favorites", "home_history", "home_settings", "home_apps", "home_open_with", "home_feeds",
     "smb_reconnect", "smb_wire", "player_seek", "player_playing", "player_tracks", "player_audio",
-    "player_photos", "player_error", "player_completion", "player_decoder", "player_software", "iptv_checks", "iptv_live",
+    "player_photos", "player_error", "player_completion",
+    "player_folder_sequence", "player_smb_sequence", "player_tree_sequence",
+    "player_file_sequence", "player_audio_sequence",
+    "player_decoder", "player_software", "iptv_checks", "iptv_live",
     "backup_plain", "backup_password",
 )
 
@@ -91,6 +94,23 @@ def validate_cases(rows, required):
             require(0 <= measure.get("resume_error_ms", -1) < 1500 and
                     0 <= measure.get("restart_ms", -1) <= 2500 and
                     14500 <= measure.get("ended_ms", -1) <= 15100, "Incomplete video lifecycle")
+        if name in ("player_folder_sequence", "player_smb_sequence", "player_tree_sequence", "player_file_sequence"):
+            require(2500 <= measure.get("part_two_ms", -1) <= 3050 and
+                    3500 <= measure.get("part_ten_ms", -1) <= 4050,
+                    f"{name}: missing end frames from one or both movies")
+        if name in ("player_folder_sequence", "player_smb_sequence"):
+            require(measure.get("folders_read") == (3 if name == "player_smb_sequence" else 1),
+                    f"{name}: incorrect network traversal")
+        if name == "player_smb_sequence":
+            require(measure.get("cancelled_folder") == 1, "Unverified Back while loading a folder")
+        if name in ("player_tree_sequence", "player_audio_sequence"):
+            require(min(measure.get("first_audio_buffers", 0), measure.get("next_audio_buffers", 0)) > 0,
+                    f"{name}: missing audio transition")
+        if name == "player_file_sequence":
+            require(measure.get("recorded_movies") == 2, "Incomplete sequence history")
+        if name == "player_error":
+            require(measure.get("second_missing", 0) > 0 and measure.get("retried_movie_frames", 0) >= 3,
+                    "Missing failed second movie or retry")
         if name == "smb_wire":
             require(measure.get("smb_bytes", 0) > 65536 and measure.get("smb_requests", 0) > 1
                     and measure.get("smb_offset", 0) > 65536, "Missing SMB2 client or server evidence")
