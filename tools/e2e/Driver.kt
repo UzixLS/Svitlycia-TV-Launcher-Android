@@ -22,9 +22,23 @@ internal object Scene {
     lateinit var activity: MainActivity
     lateinit var model: HomeModel
     var nav: CatalogNavigator? = null
-    var catalogFocus = false
+    @Volatile var catalogFocus = false
     var browsing = false
     var catalogPresses = 0
+    var nextHomeFrame: CompletableDeferred<Boolean>? = null
+
+    /** Report input ownership on the first submitted Home frame, without waiting for focus. */
+    fun observeHome(visible: Boolean) {
+        browsing = visible
+        if (!visible) return
+        val signal = nextHomeFrame ?: return
+        nextHomeFrame = null
+        check(android.os.Build.VERSION.SDK_INT >= 29)
+        val view = activity.window.decorView
+        check(view.isHardwareAccelerated)
+        view.viewTreeObserver.registerFrameCommitCallback { signal.complete(catalogFocus) }
+    }
+
     var menu: String? = null
     var dialog: AlertDialog? = null
     var fields = emptyList<EditText>()

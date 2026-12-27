@@ -5,9 +5,11 @@ import android.view.KeyEvent.KEYCODE_DPAD_CENTER as OK
 import android.view.KeyEvent.KEYCODE_DPAD_DOWN as DOWN
 import android.view.KeyEvent.KEYCODE_MENU as MENU
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import org.quiettv.launcher.data.Entry
 import org.quiettv.launcher.data.Kind
 import org.quiettv.launcher.data.Volume
@@ -108,7 +110,13 @@ internal suspend fun Driver.networkSequence(recursive: Boolean) {
     decoded("$volume/$first/${a.first}", 192)
     check(first in Share.listed && (!recursive || second !in Share.listed))
     decoded("$volume/$second/${b.first}", 224)
-    returnedTo(origin)
+    if (recursive) {
+        val frame = CompletableDeferred<Boolean>()
+        Scene.nextHomeFrame = frame
+        val focused = withTimeout(15_000) { frame.await() }
+        metric("frame_focus", if (focused) 1 else 0)
+        check(focused && model.player == null && key == origin && menu == null && panel == null)
+    } else returnedTo(origin)
     completedClips()
     val folders = Share.listed.filter { it.isNotEmpty() }.distinct()
     check(folders == listOf("Series", first, second).distinct())

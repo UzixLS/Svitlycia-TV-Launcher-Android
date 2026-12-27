@@ -298,7 +298,12 @@ fun QuietHome(
                 navigator.top()
             }
         }
-        LaunchedEffect(browsing) { if (browsing) menuFocus.requestFocus() }
+        // Restore input when the catalog commits, before a long OK can land on the first Home frame.
+        // Never replay keys which belonged to the player.
+        DisposableEffect(browsing) {
+            if (browsing) menuFocus.requestFocus()
+            onDispose { }
+        }
         val onConfirm by rememberUpdatedState<(String, Boolean) -> Unit> { pressed, held ->
             if (browsing && pressed == navigator.pressIdentity(
                     drives, model.volumes.takeUnless { it === snapshot }, model.selectedChannels.takeUnless { it === feeds },

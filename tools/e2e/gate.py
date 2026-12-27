@@ -102,6 +102,7 @@ def validate_cases(rows, required):
             require(measure.get("folders_read") == (3 if name == "player_smb_sequence" else 1),
                     f"{name}: incorrect network traversal")
         if name == "player_smb_sequence":
+            require(measure.get("frame_focus") == 1, "Catalog lacks focus on first Home frame")
             require(measure.get("reopen_press") == 1, "Missing single long OK after playback")
             require(measure.get("cancelled_folder") == 1, "Unverified Back while loading a folder")
         if name in ("player_tree_sequence", "player_audio_sequence"):

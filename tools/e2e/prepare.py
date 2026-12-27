@@ -30,9 +30,9 @@ def observe(main):
     patch(ui / "QuietHome.kt", "LaunchedEffect(navigator) { navigator.refresh() }",
           f"SideEffect {{ {SCENE}.nav = navigator; {SCENE}.menu = menu?.name }}\n"
           "        LaunchedEffect(navigator) { navigator.refresh() }")
-    patch(ui / "QuietHome.kt", "LaunchedEffect(browsing) { if (browsing) menuFocus.requestFocus() }",
-          f"SideEffect {{ {SCENE}.browsing = browsing }}\n"
-          "        LaunchedEffect(browsing) { if (browsing) menuFocus.requestFocus() }")
+    patch(ui / "QuietHome.kt", "DisposableEffect(browsing) {",
+          f"SideEffect {{ {SCENE}.observeHome(browsing) }}\n"
+          "        DisposableEffect(browsing) {")
     patch(ui / "QuietHome.kt", "hold.begin(event, { onConfirm(pressed, false) }",
           f"{SCENE}.catalogPresses++\n                        hold.begin(event, {{ onConfirm(pressed, false) }}")
     patch(ui / "QuietHome.kt", "if (!it.hasFocus) navigator.stopRepeating()",
