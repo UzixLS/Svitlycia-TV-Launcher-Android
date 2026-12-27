@@ -47,7 +47,9 @@ internal val homeCases: Map<String, suspend Driver.() -> Unit> = mapOf(
 )
 
 internal suspend fun Driver.focus(expected: String) {
-    until("home focus $expected") { key == expected && menu == null && panel == null && model.player == null }
+    until("home focus $expected") {
+        key == expected && menu == null && panel == null && model.player == null && Scene.browsing && Scene.catalogFocus
+    }
 }
 
 /** A matching navigation key alone would also pass for a focused tile drawn off screen. */

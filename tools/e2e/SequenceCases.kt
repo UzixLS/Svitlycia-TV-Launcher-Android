@@ -63,6 +63,9 @@ private suspend fun Driver.returnedTo(origin: String, favorite: Boolean = false)
     until("sequence closed", 15_000) {
         model.player == null && MediaFixtures.session?.engine == null && MediaFixtures.handles.get() == 0
     }
+    // An ended player and an unchanged navigation key can both precede focus returning to Home.
+    if (!Scene.browsing) metric("composition_pending", 1)
+    if (!Scene.catalogFocus) metric("focus_pending", 1)
     if (favorite) focus(origin) else painted(origin)
 }
 
@@ -130,7 +133,10 @@ private suspend fun Driver.cancelDuringNextFolder(origin: String, second: String
         }
     }
     try {
+        val presses = Scene.catalogPresses
         playInOrder(tree = true, type = "video")
+        check(Scene.catalogPresses == presses + 1)
+        metric("reopen_press", 1)
         until("waiting for next SMB folder", 15_000) {
             waiting.count == 0L && model.player != null && MediaFixtures.session?.awaitingQueue == true
         }

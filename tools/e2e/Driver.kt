@@ -22,6 +22,9 @@ internal object Scene {
     lateinit var activity: MainActivity
     lateinit var model: HomeModel
     var nav: CatalogNavigator? = null
+    var catalogFocus = false
+    var browsing = false
+    var catalogPresses = 0
     var menu: String? = null
     var dialog: AlertDialog? = null
     var fields = emptyList<EditText>()
