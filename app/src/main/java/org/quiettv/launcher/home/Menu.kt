@@ -9,9 +9,12 @@ import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import org.quiettv.launcher.BuildConfig
 import org.quiettv.launcher.R
 import org.quiettv.launcher.data.*
 import org.quiettv.launcher.prefs.*
+
+private const val PROJECT_URL = "https://github.com/UzixLS/Svitlycia-TV-Launcher-Android"
 
 enum class Menu(val title: Int, val parent: Menu? = null) {
     QUICK(R.string.quick_menu),
@@ -185,7 +188,13 @@ fun MenuPanel(
                     if (!openNotificationAccess(owner)) fail()
                 })
             }
-            Menu.ABOUT -> add(Choice("back", t(R.string.go_back)) { onMenu(menu.parent, menu.name) })
+            Menu.ABOUT -> {
+                add(Choice("github", PROJECT_URL, next = true) {
+                    val link = Intent(Intent.ACTION_VIEW, PROJECT_URL.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+                    if (!owner.tryOpen(link)) fail()
+                })
+                add(Choice("back", t(R.string.go_back)) { onMenu(menu.parent, menu.name) })
+            }
             Menu.FAVORITES, Menu.APPS -> {
                 val editing = menu == Menu.FAVORITES
                 val installed = model.apps.associateBy { it.id }
@@ -210,7 +219,10 @@ fun MenuPanel(
         Menu.FAVORITES -> t(R.string.manage_favorites)
         Menu.SESSIONS -> t(R.string.access_desc)
         Menu.MEDIA -> t(R.string.media_access_help)
-        Menu.ABOUT -> t(R.string.about_text) + "\n\nGNU GPL v3"
+        Menu.ABOUT -> {
+            val version = context.getString(R.string.action_version, BuildConfig.VERSION_NAME)
+            "$version · GNU GPL v3\n\n${t(R.string.about_text)}"
+        }
         else -> ""
     }
     // A cancelled choice should reopen on its saved value, not the last previewed alternative.
