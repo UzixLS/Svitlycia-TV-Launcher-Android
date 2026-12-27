@@ -16,6 +16,8 @@ class TransportKeysTest {
             LiveChannel(IptvChannel("sample", "TV", "", null, "https://example.org", false), IptvClient())
         } else null)
         val calls = mutableListOf<String>()
+        var heldSteps = 0
+        var finishes = 0
         var press: Press? = null
         val keys = TransportKeys(this, { calls += "exit" }) { press = it }
 
@@ -33,6 +35,13 @@ class TransportKeysTest {
             calls += "seek $step"
         }
 
+        override fun seekHeld(step: Long) {
+            heldSteps++
+            seek(step)
+        }
+
+        override fun finishSeek() { finishes++ }
+
         fun down(key: Int, at: Long = 100, repeat: Int = 0) = keys.down(key, at, 4, repeat)
         fun up(key: Int, at: Long, canceled: Boolean = false) = keys.up(key, at, 4, canceled)
     }
@@ -45,15 +54,16 @@ class TransportKeysTest {
         d.down(KEYCODE_DPAD_RIGHT, repeat = 1)
         d.keys.tick(press, 499)
         assertEquals(listOf("pause", "seek 10000"), d.calls)
-        for (now in listOf(500L, 1600L, 3100L, 5100L)) d.keys.tick(press, now)
-        assertTrue(d.up(KEYCODE_DPAD_RIGHT, 5101))
+        for (now in listOf(500L, 1600L, 3100L, 5700L)) d.keys.tick(press, now)
+        assertTrue(d.up(KEYCODE_DPAD_RIGHT, 5701))
         assertNull(d.press)
-        assertFalse(d.keys.tick(press, 5340))
+        assertFalse(d.keys.tick(press, 5940))
         assertFalse(d.keys.tick(press, 8000))
-        assertEquals(
-            listOf("pause", "seek 10000", "seek 10000", "seek 30000", "seek 60000", "seek 120000"),
-            d.calls,
-        )
+        assertEquals(listOf("pause", "seek 10000", "seek 10000"), d.calls.take(3))
+        val accelerated = d.calls.drop(2).map { it.removePrefix("seek ").toLong() }
+        assertEquals(4, accelerated.size)
+        assertTrue(accelerated.zipWithNext().all { (before, after) -> after > before })
+        assertEquals(120_000L, accelerated.last())
         assertFalse(d.playing)
     }
 
@@ -74,10 +84,10 @@ class TransportKeysTest {
         d.down(KEYCODE_DPAD_LEFT)
         val token = d.press!!
         d.keys.tick(token, 500)
-        d.keys.tick(token, 1700)
+        d.keys.tick(token, 5700)
         assertTrue(d.up(KEYCODE_DPAD_LEFT, 100))
-        assertFalse(d.keys.tick(token, 2100))
-        assertEquals(listOf("seek -10000", "seek -30000"), d.calls)
+        assertFalse(d.keys.tick(token, 5950))
+        assertEquals(listOf("seek -10000", "seek -120000"), d.calls)
         assertEquals(3, d.index)
     }
 
@@ -127,9 +137,127 @@ class TransportKeysTest {
         assertFalse(d.up(KEYCODE_DPAD_RIGHT, 240))
         assertFalse(d.keys.tick(old, 1500))
         assertSame(current, d.press)
-        d.keys.tick(current, 1500)
+        d.keys.tick(current, 1400)
         d.up(KEYCODE_DPAD_RIGHT, 1510)
         assertEquals(listOf("seek 10000"), d.calls)
+    }
+
+    @Test fun lateReleaseOfReplacedPressCannotStopAnotherPressOfSameKey() {
+        val d = Deck(Kind.VIDEO)
+        d.down(KEYCODE_DPAD_RIGHT, 100)
+        d.down(KEYCODE_DPAD_LEFT, 200)
+        d.down(KEYCODE_DPAD_RIGHT, 300)
+        val active = d.press
+        assertFalse(d.keys.up(KEYCODE_DPAD_RIGHT, 360, 4, false, 100))
+        assertSame(active, d.press)
+        assertTrue(d.keys.up(KEYCODE_DPAD_RIGHT, 400, 4, false, 300))
+    }
+
+    @Test fun remoteRepeatsFillInForALateTimerButNeverDoubleItsSteps() {
+        for (code in listOf(KEYCODE_DPAD_LEFT, KEYCODE_DPAD_RIGHT)) {
+            val d = Deck(Kind.AUDIO)
+            d.down(code)
+            val token = d.press!!
+            fun repeated(n: Int, time: Long) = d.keys.down(code, 100, 4, n, time)
+            assertEquals(400L, d.keys.waitForTick(token, 100))
+            repeated(1, 499)
+            assertTrue(d.calls.isEmpty())
+            repeated(2, 500)
+            assertEquals(240L, d.keys.waitForTick(token, 500))
+            assertEquals(listOf(if (code == KEYCODE_DPAD_LEFT) "seek -10000" else "seek 10000"), d.calls)
+            d.keys.tick(token, 500)
+            repeated(3, 560)
+            repeated(4, 739)
+            assertEquals(1, d.calls.size)
+            assertEquals(1L, d.keys.waitForTick(token, 739))
+            d.keys.tick(token, 740)
+            repeated(5, 740)
+            assertEquals(2, d.calls.size)
+            repeated(6, 981)
+            d.keys.tick(token, 982)
+            assertEquals(3, d.calls.size)
+            assertTrue(d.up(code, 990))
+            repeated(7, 1300)
+            assertFalse(d.keys.tick(token, 1400))
+            assertEquals(3, d.calls.size)
+            assertEquals(3, d.heldSteps)
+            assertEquals(1, d.finishes)
+            assertNull(d.keys.waitForTick(token, 1400))
+            assertNull(d.press)
+        }
+    }
+
+    @Test fun tapHasNoPendingSeekAndFocusLossFinishesAHoldOnlyOnce() {
+        val d = Deck(Kind.VIDEO)
+        d.down(KEYCODE_DPAD_RIGHT)
+        d.up(KEYCODE_DPAD_RIGHT, 190)
+        assertEquals(0, d.heldSteps)
+        assertEquals(0, d.finishes)
+        d.down(KEYCODE_DPAD_RIGHT, 200)
+        val token = d.press!!
+        d.keys.tick(token, 600)
+        assertEquals(1, d.heldSteps)
+        assertEquals(0, d.finishes)
+        d.keys.cancel()
+        d.keys.cancel()
+        assertFalse(d.up(KEYCODE_DPAD_RIGHT, 630))
+        assertFalse(d.keys.tick(token, 900))
+        assertEquals(1, d.finishes)
+        assertEquals(3, d.calls.size)
+    }
+
+    @Test fun missingDownTimeStartsAtEventTimeInsteadOfAcceleratingFromBoot() {
+        for (invalid in listOf(0L, -1L)) {
+            val d = Deck(Kind.VIDEO)
+            d.keys.down(KEYCODE_DPAD_RIGHT, invalid, 4, 0, 90_000L)
+            val token = d.press!!
+            assertEquals(90_000L, token.startedAt)
+            d.keys.tick(token, 90_399)
+            assertEquals(listOf("seek 10000"), d.calls)
+            d.keys.tick(token, 90_400)
+            assertTrue(d.up(KEYCODE_DPAD_RIGHT, 90_475))
+            assertEquals(listOf("seek 10000", "seek 10000"), d.calls)
+        }
+    }
+
+    @Test fun oppositeArrowTakesOverImmediatelyAndRestartsAtTheMinimumStep() {
+        val d = Deck(Kind.VIDEO)
+        d.down(KEYCODE_DPAD_RIGHT)
+        val right = d.press!!
+        d.keys.tick(right, 5700)
+        d.keys.down(KEYCODE_DPAD_LEFT, 5800, 5, 0)
+        assertSame(right, d.press)
+        d.down(KEYCODE_DPAD_LEFT, 5900)
+        val left = d.press!!
+        assertNotSame(right, left)
+        assertEquals(1, d.finishes)
+        assertEquals(5900L, left.startedAt)
+        assertFalse(d.keys.tick(right, 6050))
+        d.keys.down(KEYCODE_DPAD_RIGHT, 100, 4, 7, 6120)
+        assertFalse(d.up(KEYCODE_DPAD_RIGHT, 6150))
+        assertSame(left, d.press)
+        d.keys.tick(left, 6299)
+        assertEquals(listOf("seek 10000", "seek 120000", "seek -10000"), d.calls)
+        d.keys.tick(left, 6300)
+        assertTrue(d.up(KEYCODE_DPAD_LEFT, 6350))
+        assertEquals(2, d.finishes)
+        assertFalse(d.keys.tick(left, 6600))
+        assertEquals(listOf("seek 10000", "seek 120000", "seek -10000", "seek -10000"), d.calls)
+    }
+
+    @Test fun repeatsCannotResurrectACancelledGestureOrSeekANewTrack() {
+        for (trackChanged in listOf(true, false)) {
+            val d = Deck(Kind.AUDIO)
+            d.down(KEYCODE_DPAD_LEFT)
+            val token = d.press!!
+            if (trackChanged) d.index++ else d.keys.cancel()
+            d.keys.down(KEYCODE_DPAD_LEFT, 100, 4, 1, 500)
+            assertFalse(d.keys.tick(token, 600))
+            d.keys.down(KEYCODE_DPAD_LEFT, 100, 4, 2, 800)
+            d.up(KEYCODE_DPAD_LEFT, 900)
+            assertNull(d.press)
+            assertTrue(d.calls.isEmpty())
+        }
     }
 
     @Test fun mediaKeysAndOkRespectRepeatAndStopCancelsPendingSeek() {

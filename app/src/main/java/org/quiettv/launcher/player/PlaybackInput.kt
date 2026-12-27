@@ -56,17 +56,17 @@ internal class PlaybackInput(private val session: Playback, private val exit: ()
     }
 
     suspend fun repeatWhileHeld(held: Press) {
-        delay((held.startedAt + HOLD_MS - SystemClock.uptimeMillis()).coerceAtLeast(0))
-        while (transport.tick(held, SystemClock.uptimeMillis())) {
+        while (true) {
+            delay(transport.waitForTick(held, SystemClock.uptimeMillis()) ?: return)
+            if (!transport.tick(held, SystemClock.uptimeMillis())) return
             touch()
-            delay(240)
         }
     }
 
     fun handle(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP) {
-            val handled = transport.up(code, event.eventTime, event.deviceId, event.isCanceled)
+            val handled = transport.up(code, event.eventTime, event.deviceId, event.isCanceled, event.downTime)
             if (handled) touch()
             return handled
         }
@@ -103,7 +103,7 @@ internal class PlaybackInput(private val session: Playback, private val exit: ()
             KeyEvent.KEYCODE_CAPTIONS -> if (event.repeatCount == 0) openTracks(C.TRACK_TYPE_TEXT)
             KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> if (event.repeatCount == 0) openTracks(C.TRACK_TYPE_AUDIO)
             KeyEvent.KEYCODE_DPAD_DOWN -> Unit
-            else -> if (!transport.down(code, event.downTime, event.deviceId, event.repeatCount)) return false
+            else -> if (!transport.down(code, event.downTime, event.deviceId, event.repeatCount, event.eventTime)) return false
         }
         touch()
         return true

@@ -31,6 +31,8 @@ internal interface PlaybackTarget {
     fun toggle()
     fun skip(direction: Int)
     fun seek(step: Long)
+    fun seekHeld(step: Long) = seek(step)
+    fun finishSeek() = Unit
 }
 
 internal fun isConfirm(code: Int): Boolean =
@@ -38,7 +40,7 @@ internal fun isConfirm(code: Int): Boolean =
         code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_BUTTON_A
 
 /**
- * One movement source per gesture. Android's repeat events do not add seeks to the timer.
+ * A timer and Android repeat events can both wake the same deadline, never add two steps.
  * Only primitive values cross this boundary, so virtual time and a fake player can test it on a JVM.
  */
 internal class TransportKeys(
@@ -48,15 +50,24 @@ internal class TransportKeys(
 ) {
     private var held: Press? = null
     private var advanced = false
+    private var nextTick = 0L
 
     fun cancel() {
+        if (held == null) return
         held = null
+        val wasSeeking = advanced
         advanced = false
         onPress(null)
+        if (wasSeeking) player.finishSeek()
     }
 
     private fun begin(code: Int, downTime: Long, deviceId: Int, direction: Int, arrow: Boolean) {
-        if (held != null) return
+        held?.let { previous ->
+            if (previous.deviceId != deviceId || previous.direction == direction || downTime < previous.startedAt) return
+            // Some remotes deliver the opposite DOWN before releasing the previous key.
+            cancel()
+        }
+        nextTick = downTime + HOLD_MS
         val tapSkips = arrow && player.current.kind == Kind.AUDIO
         held = Press(code, direction, downTime, tapSkips, deviceId, player.index)
         advanced = false
@@ -64,7 +75,7 @@ internal class TransportKeys(
         if (!tapSkips) player.seek(direction * 10_000L)
     }
 
-    fun down(code: Int, downTime: Long, deviceId: Int, repeat: Int): Boolean {
+    fun down(code: Int, downTime: Long, deviceId: Int, repeat: Int, eventTime: Long = downTime): Boolean {
         if (player.live) {
             val step = channelStep(code)
             if (step != 0) {
@@ -78,7 +89,11 @@ internal class TransportKeys(
         val arrow = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
         if (arrow || code == KeyEvent.KEYCODE_MEDIA_REWIND || code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
             val left = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_MEDIA_REWIND
-            if (repeat == 0) begin(code, downTime, deviceId, if (left) -1 else 1, arrow)
+            val started = downTime.takeIf { it in 1..eventTime } ?: eventTime
+            if (repeat == 0) begin(code, started, deviceId, if (left) -1 else 1, arrow)
+            else held?.let { token ->
+                if (token.code == code && token.deviceId == deviceId) tick(token, eventTime)
+            }
             return true
         }
         val toggle = isConfirm(code) || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_SPACE
@@ -99,6 +114,9 @@ internal class TransportKeys(
         return true
     }
 
+    fun waitForTick(token: Press, now: Long): Long? =
+        if (held === token) (nextTick - now).coerceAtLeast(0L) else null
+
     /** A callback queued for a prior press must not affect a new press, even for the same key. */
     fun tick(token: Press, now: Long): Boolean {
         if (held !== token) return false
@@ -106,15 +124,17 @@ internal class TransportKeys(
             cancel()
             return false
         }
-        if (token.isHold(now)) {
+        if (now >= nextTick) {
+            nextTick = now + SEEK_REPEAT_MS
             advanced = true
-            player.seek(token.seekStep(now))
+            player.seekHeld(token.seekStep(now))
         }
         return true
     }
 
-    fun up(code: Int, eventTime: Long, deviceId: Int, canceled: Boolean): Boolean {
+    fun up(code: Int, eventTime: Long, deviceId: Int, canceled: Boolean, downTime: Long = 0): Boolean {
         val token = held ?: return false
+        if (downTime in 1 until token.startedAt) return false
         if (token.code != code || token.deviceId != deviceId || eventTime < token.startedAt) return false
         // Some TV drivers report the original down timestamp again on release.
         val skip = !canceled && !advanced && player.index == token.itemIndex && token.skipsOnRelease(eventTime)

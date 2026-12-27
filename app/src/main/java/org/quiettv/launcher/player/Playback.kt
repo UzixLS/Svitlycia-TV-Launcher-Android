@@ -51,6 +51,7 @@ internal class Playback(
     private var vp6Retry: Vp6Retry? = null
     private var videoRetry: SoftwareVideoRetry? = null
     private val stall = VideoStallGuard()
+    private val pendingSeek = PendingSeek()
     private var initialAudio = true
     private var restored = false
     private val restart = RestartGate(fromBeginning && queue[startIndex].kind == Kind.VIDEO) {
@@ -137,6 +138,7 @@ internal class Playback(
         val player = engine ?: return
         if (closed || target !in queue.indices) return
         save()
+        pendingSeek.take()
         prepared = false
         completed = false
         player.stop()
@@ -192,6 +194,11 @@ internal class Playback(
         when (state) {
             Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
             Player.STATE_READY -> {
+                if (pendingSeek.target != null) {
+                    updateTime()
+                    finishSeek()
+                    if (player.playbackState != Player.STATE_READY) return
+                }
                 sources.length?.afterReady()
                 updateTime()
                 if (!prepared) {
@@ -277,7 +284,7 @@ internal class Playback(
     /** Keep the player, source, selected audio/subtitles and playback state. Only the decoder changes. */
     private fun retryVideo(player: ExoPlayer, error: ExoPlaybackException?): Boolean {
         val source = videoSource ?: return false
-        val resume = player.currentPosition.takeIf { it > 0L } ?: position
+        val resume = pendingSeek.target ?: player.currentPosition.takeIf { it > 0L } ?: position
         if (!live && resume > 0 && !player.isCurrentMediaItemSeekable) return false
         val accepted = when {
             error == null -> videoRetry?.requestStall(player.videoFormat ?: return false)
@@ -285,6 +292,7 @@ internal class Playback(
             else -> videoRetry?.request(error)
         }
         if (accepted != true) return false
+        pendingSeek.take()
         // Back or a second failure during buffering must keep the last good position.
         if (prepared && !live && restart.canWrite && resume in 1 until duration) {
             history?.save(current, resume, player.duration.takeIf { it > 0 } ?: duration)
@@ -338,7 +346,9 @@ internal class Playback(
                 ?: pendingSound?.source?.let { sources.sidecars.getOrNull(it - 1) }
             if (failedFile != null) excluded.add(failedFile.id)
             else excluded.addAll(sources.sidecars.map { it.id })
-            val resume = if (player.isCurrentMediaItemSeekable) player.currentPosition.coerceAtLeast(0) else 0
+            if (pendingSeek.target != null) save()
+            val target = pendingSeek.take() ?: player.currentPosition
+            val resume = if (player.isCurrentMediaItemSeekable) target.coerceAtLeast(0) else 0
             val autoplay = player.playWhenReady
             val item = index
             prepared = false
@@ -359,6 +369,7 @@ internal class Playback(
     }
 
     private fun fail() {
+        pendingSeek.take()
         prepared = false
         loading = false
         failed = true
@@ -381,23 +392,42 @@ internal class Playback(
         } else if (current.kind == Kind.AUDIO) open(index + direction)
     }
 
-    override fun seek(step: Long) {
+    override fun seek(step: Long) = seek(step, held = false)
+
+    override fun seekHeld(step: Long) = seek(step, held = true)
+
+    private fun seek(step: Long, held: Boolean) {
         val player = engine ?: return
         if (live || closed || failed || !prepared || duration <= 0 || !player.isCurrentMediaItemSeekable) return
-        position = seekPosition(player.currentPosition, step, duration)
-        player.seekTo(position)
+        // Repeated seekTo calls during a slow network read can starve video output.
+        // Advance the visible clock now, but let the in-flight seek produce a frame.
+        val defer = held && player.playbackState == Player.STATE_BUFFERING
+        position = pendingSeek.move(player.currentPosition, step, duration, defer)
+        if (!defer) player.seekTo(position)
+    }
+
+    override fun finishSeek() {
+        val target = pendingSeek.take() ?: return
+        val player = engine ?: return
+        if (!live && prepared && !closed && !failed && player.isCurrentMediaItemSeekable) {
+            player.seekTo(target)
+        }
     }
 
     fun updateTime() {
         val player = engine ?: return
         if (closed || failed) return
-        if (!live) position = player.currentPosition.coerceAtLeast(0)
         if (!live && player.duration > 0) {
             val ends = sources.length?.ends
             duration = if (ends == null) player.duration else selectedDuration(
                 player.duration, ends, player.currentTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO },
                 player.audioFormat?.id,
             )
+        }
+        if (!live) {
+            // An asynchronous track-length correction can shorten the playable range.
+            pendingSeek.constrain(duration)
+            position = pendingSeek.target ?: player.currentPosition.coerceAtLeast(0)
         }
         val request = pendingSound ?: return
         if (baseline >= 0 && player.isPlaying && renderedAudio() > baseline &&

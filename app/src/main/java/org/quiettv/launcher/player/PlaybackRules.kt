@@ -5,6 +5,7 @@ import org.quiettv.launcher.data.Kind
 internal const val RESUME_TTL_MS = 24 * 60 * 60 * 1000L
 internal const val LONG_AUDIO_MS = 30 * 60 * 1000L
 internal const val HOLD_MS = 400L
+internal const val SEEK_REPEAT_MS = 240L
 
 internal data class Bookmark(
     val position: Long,
@@ -32,11 +33,11 @@ internal data class Press(
     val itemIndex: Int = 0,
 ) {
     fun isHold(now: Long) = now - startedAt >= HOLD_MS
-    fun seekStep(now: Long): Long = direction * when (now - startedAt) {
-        in 0 until 1_500 -> 10_000L
-        in 1_500 until 3_000 -> 30_000L
-        in 3_000 until 5_000 -> 60_000L
-        else -> 120_000L
+    fun seekStep(now: Long): Long {
+        // A 5 s hold travels about as far as the original stepped curve.
+        val ramp = 5_600L - HOLD_MS
+        val elapsed = (now - startedAt - HOLD_MS).coerceIn(0L, ramp)
+        return direction * (10_000L + 110_000L * elapsed * elapsed / (ramp * ramp))
     }
 
     fun skipsOnRelease(now: Long): Boolean = skipOnTap && !isHold(now)
@@ -44,6 +45,24 @@ internal data class Press(
 
 internal fun seekPosition(current: Long, step: Long, duration: Long): Long =
     (current + step).coerceIn(0L, (duration - 1).coerceAtLeast(0L))
+
+/** Keep a single preview position while the decoder is still seeking to an earlier one. */
+internal class PendingSeek {
+    var target: Long? = null
+        private set
+
+    fun move(current: Long, step: Long, duration: Long, defer: Boolean): Long {
+        val next = seekPosition(target ?: current, step, duration)
+        target = next.takeIf { defer }
+        return next
+    }
+
+    fun constrain(duration: Long) {
+        if (duration > 0) target = target?.coerceAtMost(duration - 1)
+    }
+
+    fun take(): Long? = target.also { target = null }
+}
 
 internal fun nextAfterEnd(kind: Kind, current: Int, count: Int): Int? =
     (current + 1).takeIf { kind == Kind.AUDIO && it < count }

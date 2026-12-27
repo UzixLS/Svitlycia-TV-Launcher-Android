@@ -22,8 +22,8 @@ android {
         applicationId = "org.quiettv.launcher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.2.2"
+        versionCode = 28
+        versionName = "0.2.3"
         buildConfigField("boolean", "SILENT_DEVICE_TEST", "false")
     }
 
