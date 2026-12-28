@@ -213,13 +213,41 @@ class Device:
         require(found, "Missing package installation identity")
         return found[0]
 
+    def check_avd(self):
+        require(self.adb[-1] == "emulator-5554" and
+                self.call("emu", "avd", "name").splitlines()[:1] == ["Svitlycia"] and
+                self.shell("getprop", "ro.build.version.sdk") == "34" and
+                any(self.shell("getprop", key) == "1" for key in ("ro.kernel.qemu", "ro.boot.qemu")),
+                "Expected the disposable Svitlycia API 34 emulator")
+
+    def prepare_avd(self):
+        # Only the CI AVD can acknowledge Android's one-time fullscreen tutorial.
+        self.check_avd()
+        self.shell("input", "keyevent", "KEYCODE_WAKEUP")
+        self.shell("wm", "dismiss-keyguard")
+        text = self.call("shell", "am", "instrument", "-w", "-e", "case", "prepare_avd",
+                         PACKAGE + "/" + PACKAGE + ".Runner", timeout=45)
+        states = re.findall(r"^INSTRUMENTATION_RESULT: fullscreen=(.*)$", text, re.M)
+        codes = re.findall(r"^INSTRUMENTATION_CODE: (.*)$", text, re.M)
+        known = ("ready", "confirmed", "wrong_device", "asleep", "locked", "tutorial_click_failed",
+                 "tutorial_open", "no_window", "system_window", "other_window", "unstable_focus", "setup_error")
+        require(len(states) == 1 and states[0] in known, "Missing fullscreen preparation result")
+        state = states[0]
+        require(state in ("ready", "confirmed") and codes == ["-1"] and not re.search(
+            r"^INSTRUMENTATION_(?:FAILED|ABORTED|(?:RESULT|STATUS): (?:shortMsg|longMsg|Error|diagnostic)=)",
+            text, re.M), f"AVD fullscreen preparation failed ({state})")
+        print(f"AVD fullscreen preparation: {state}", flush=True)
+        return state
+
     def run(self, name, *extras):
         require(name in REQUIRED, "Unexpected Android test")
         response = self.call("shell", "am", "instrument", "-w", "-e", "case", name, *extras,
                              PACKAGE + "/" + PACKAGE + ".Runner", timeout=120)
         case = parse(name, response)
         if case["status"] == "failed":
-            annotate(f"instrumentation / {name}: " + case["error"])
+            flags = startup_failure(case)
+            detail = startup_reason(flags, case["metrics"]) if flags else case["error"]
+            annotate(f"instrumentation / {name}: " + detail)
         return case
 
 
@@ -238,7 +266,35 @@ def wire_run(device, project, checkpoint=None):
     return case
 
 
-def run(device, project, report_path, expected, *, device_only=False, progress=None):
+HOME_CHECKS = {
+    "home_window": "window has no focus",
+    "home_nav": "Compose navigator missing",
+    "home_en": "English test profile not initialized",
+    "current_resumed": "activity not resumed",
+}
+
+
+def startup_failure(case):
+    """Only compare the initial Home predicate, never error strings or later waits."""
+    metrics = case["metrics"]
+    if case["status"] != "failed" or metrics.get("startup_timeout") != 1 or metrics.get("launch_gestures") != 0:
+        return None
+    flags = tuple(metrics.get(key) for key in HOME_CHECKS)
+    if not all(type(bit) is int and bit in (0, 1) for bit in flags) or all(flags):
+        return None
+    return flags
+
+
+def startup_reason(flags, metrics):
+    missing = ", ".join(label for label, bit in zip(HOME_CHECKS.values(), flags) if not bit)
+    fields = ("window_focus", "current_focus", "resumed", "same_activity", "attached", "visible",
+              "interactive", "keyguard", "home_window_seen", "home_nav_seen", "home_en_seen", "launch_destroyed")
+    state = " ".join(f"{key}={metrics[key]}" for key in fields
+                     if type(metrics.get(key)) is int and metrics[key] in (0, 1))
+    return f"First Home timed out before input. Unmet checks: {missing}. {state}".rstrip()
+
+
+def run(device, project, report_path, expected, *, device_only=False, progress=None, ci_avd=False):
     project = project.resolve()
     cases = tuple(name for name in REQUIRED if not device_only or name != "smb_wire")
     require(cases, "No test cases")
@@ -282,10 +338,18 @@ def run(device, project, report_path, expected, *, device_only=False, progress=N
         require(not already_installed, f"Test package already installed: {package}")
 
     try:
+        if ci_avd:
+            checkpoint("check_avd")
+            require(not device_only, "CI setup cannot run in device-only mode")
+            device.check_avd()
         for package, path in packages.items():
             checkpoint("install_target" if package == TARGET else "install_launcher")
             require("Success" in device.call("install", str(path), timeout=120), "Package installation failed")
             owned[package] = device.identity(package)
+        if ci_avd:
+            checkpoint("fullscreen")
+            report["fullscreen"] = device.prepare_avd()
+        previous_startup = None
         for name in cases:
             checkpoint("reset", name)
             require(device.identity(PACKAGE) == owned[PACKAGE], "Different test installation")
@@ -296,6 +360,11 @@ def run(device, project, report_path, expected, *, device_only=False, progress=N
             case["elapsed_ms"] = round((time.monotonic() - start) * 1000)
             report["cases"].append(case)
             report.pop("android_result", None)
+            startup = startup_failure(case)
+            if startup is not None and startup == previous_startup:
+                checkpoint("startup", name)
+                raise GateError("Two consecutive startup failures. " + startup_reason(startup, case["metrics"]))
+            previous_startup = startup
             checkpoint("recorded")
             if case["status"] == "passed":
                 print(f"{name} passed in {case['elapsed_ms']} ms", flush=True)
@@ -341,7 +410,7 @@ def execute(args):
     try:
         if args.command == "run":
             run(Device(args.serial), args.project, args.report, args.expected,
-                device_only=args.device_only, progress=progress)
+                device_only=args.device_only, progress=progress, ci_avd=args.ci_avd)
             if args.device_only:
                 return 0
         progress["stage"] = "validation"
@@ -363,11 +432,12 @@ if __name__ == "__main__":
     cli.add_argument("--report", type=Path, required=True)
     cli.add_argument("--project", type=Path)
     cli.add_argument("--serial")
+    cli.add_argument("--ci-avd", action="store_true", help="Prepare the fresh CI emulator for fullscreen")
     cli.add_argument("--device-only", action="store_true", help="Physical device subset, never a release pass")
     args = cli.parse_args()
     if args.command == "run":
         if not args.serial or not args.project:
             cli.error("Pass --serial and --project for a run")
-    elif args.device_only:
-        cli.error("A device-only report cannot be verified for release")
+    elif args.device_only or args.ci_avd:
+        cli.error("Device launch flags do not apply to a report")
     raise SystemExit(execute(args))

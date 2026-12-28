@@ -221,6 +221,7 @@ class ReleaseGateTest(unittest.TestCase):
         e2e = release.split("  e2e:\n")[1].split("  verify:\n")[0]
         self.assertIn("ref: $" + "{{ needs.plan.outputs.commit }}", e2e)
         self.assertIn("bash pipeline/tools/e2e/ci.sh", e2e)
+        self.assertIn('gate.py" run --ci-avd', (ROOT / "tools/e2e/ci.sh").read_text("utf-8"))
         verify = release.split("  verify:\n")[1].split("  sign:\n")[0]
         self.assertIn("needs.e2e.result == 'success' && needs.e2e.outputs.report != ''", verify)
         self.assertIn('gate.py verify --expected "$EXPECTED" --report results/e2e.json', verify)
@@ -245,7 +246,7 @@ class GateDiagnosticsTest(unittest.TestCase):
         apk.parent.mkdir(parents=True)
         apk.write_bytes(b"fixture")
         self.args = SimpleNamespace(command="run", project=project, report=project / "report.json",
-                                    expected=TAG_COMMIT, serial="emulator-5554", device_only=False)
+                                    expected=TAG_COMMIT, serial="emulator-5554", device_only=False, ci_avd=False)
         self.device = DeviceStub()
 
     def fail_run(self, *cases):
@@ -258,6 +259,133 @@ class GateDiagnosticsTest(unittest.TestCase):
         self.assertNotIn("SECRET", output)
         self.assertNotIn("::warning", output)
         return json.loads(self.args.report.read_text()), output
+
+    def simulate_avd(self, state, code="-1", extra="", avd="Svitlycia", sdk="34", qemu="1"):
+        self.device.adb = ["adb", "-s", "emulator-5554"]
+        self.args.ci_avd = True
+        self.actions = []
+        original = self.device.call
+
+        def call(operation, *args, **kw):
+            if operation == "emu":
+                self.assertEqual(args, ("avd", "name"))
+                return avd + "\nOK"
+            if args[:1] == ("getprop",):
+                return sdk if args[-1] == "ro.build.version.sdk" else qemu
+            if args[:1] in (("input",), ("wm",)):
+                self.actions.append(args)
+                return ""
+            if args[:2] == ("am", "instrument") and "prepare_avd" in args:
+                self.actions.append("prepare_avd")
+                return f"INSTRUMENTATION_RESULT: fullscreen={state}\nINSTRUMENTATION_CODE: {code}\n{extra}"
+            return original(operation, *args, **kw)
+        self.device.call = call
+
+    def test_prepared_avd_and_one_time_tutorial_both_require_all_cases(self):
+        for state in ("ready", "confirmed"):
+            self.device = DeviceStub()
+            self.simulate_avd(state)
+            with patch.object(gate, "wire_run", side_effect=lambda device, _, checkpoint: device.run("smb_wire")), \
+                    patch.object(gate.time, "monotonic", side_effect=range(len(gate.REQUIRED) * 2)), redirect_stdout(io.StringIO()):
+                gate.run(self.device, self.args.project, self.args.report, self.args.expected, ci_avd=True)
+            self.assertEqual([("input", "keyevent", "KEYCODE_WAKEUP"), ("wm", "dismiss-keyguard"), "prepare_avd"],
+                             self.actions)
+            report = json.loads(self.args.report.read_text())
+            self.assertEqual(state, report["fullscreen"])
+            self.assertEqual([gate.PACKAGE] * len(gate.REQUIRED), self.device.cleared)
+            gate.verify(report, TAG_COMMIT)
+            self.assertFalse(self.device.installed)
+            self.args.report.unlink()
+
+    def test_avd_preparation_refuses_wrong_devices_before_wake_or_install(self):
+        for mismatch in ({"avd": "SECRET"}, {"sdk": "35"}, {"qemu": "0"}):
+            self.device = DeviceStub()
+            self.simulate_avd("ready", **mismatch)
+            report, _ = self.fail_run("home_list")
+            self.assertEqual("check_avd", report["stage"])
+            self.assertFalse(self.actions)
+            self.assertFalse(self.device.installed)
+            self.args.report.unlink()
+        with patch.object(gate.Device, "call") as call, self.assertRaises(gate.GateError):
+            gate.Device("not-an-emulator").prepare_avd()
+        call.assert_not_called()
+
+    def test_blockers_or_invalid_startup_results_stop_before_first_case(self):
+        for state, code, extra in (("locked", "0", ""), ("system_window", "0", ""), ("asleep", "0", ""),
+                                   ("SECRET", "0", ""), ("ready", "0", ""), ("confirmed", "-1", "INSTRUMENTATION_FAILED: SECRET"),
+                                   ("ready", "-1", "INSTRUMENTATION_RESULT: fullscreen=ready")):
+            self.device = DeviceStub()
+            self.simulate_avd(state, code, extra)
+            report, output = self.fail_run("home_list")
+            self.assertIn("fullscreen:", output)
+            if state == "system_window":
+                self.assertIn("system_window", output)
+            self.assertFalse(report["complete"])
+            self.assertFalse(report["cases"])
+            self.assertFalse(self.device.cleared)
+            self.assertFalse(self.device.installed)
+            self.assertNotIn("SECRET", json.dumps(report))
+            self.args.report.unlink()
+
+    def test_two_matching_home_timeouts_stop_before_third_case_and_uninstall(self):
+        original = self.device.call
+
+        def call(operation, *args, **kw):
+            if args[:2] != ("am", "instrument"):
+                return original(operation, *args, **kw)
+            name = args[args.index("case") + 1]
+            flags = dict(startup_timeout=1, launch_gestures=0, home_window=0, home_nav=1, home_en=1, current_resumed=1,
+                         window_focus=0, current_focus=0, interactive=1, keyguard=1, resumed=0,
+                         visible=12, attached=int(name == "home_list"), unknown=1)
+            return "".join(f"INSTRUMENTATION_RESULT: measure_{k}={v}\n" for k, v in flags.items()) + (
+                f"INSTRUMENTATION_RESULT: result=FAIL {name} 0\nINSTRUMENTATION_CODE: 0")
+
+        self.device.call = call
+        report, output = self.fail_run(*gate.REQUIRED)
+        self.assertEqual(["home_list", "home_tiles"], [row["name"] for row in report["cases"]])
+        self.assertFalse(report["complete"])
+        self.assertEqual("startup", report["failure"]["stage"])
+        self.assertEqual("home_tiles", report["active_case"])
+        self.assertIn("startup / home_tiles: Two consecutive startup failures.", output)
+        self.assertIn("Unmet checks: window has no focus.", output)
+        self.assertIn("window_focus=0", output)
+        self.assertIn("interactive=1 keyguard=1", output)
+        self.assertNotIn("visible=12", output)
+        self.assertNotIn("unknown=", output)
+        self.assertEqual([gate.PACKAGE] * 2, self.device.cleared)
+        self.assertFalse(self.device.installed)
+        with self.assertRaises(ValueError):
+            gate.verify(report, TAG_COMMIT)
+
+    def test_no_shortcut_for_unrelated_incomplete_or_nonconsecutive_failures(self):
+        flags = dict(startup_timeout=1, launch_gestures=0, home_window=1, home_nav=0, home_en=0, current_resumed=1)
+        case = dict(status="failed", metrics=flags)
+        self.assertEqual((1, 0, 0, 1), gate.startup_failure(case))
+        reason = gate.startup_reason(gate.startup_failure(case), flags)
+        self.assertIn("Compose navigator missing", reason)
+        self.assertIn("English test profile not initialized", reason)
+        self.assertIn("activity not resumed", gate.startup_reason((1, 1, 1, 0), {}))
+        for key in flags:
+            missing = flags.copy()
+            del missing[key]
+            self.assertIsNone(gate.startup_failure(dict(case, metrics=missing)))
+        for changes in (dict(startup_timeout=0), dict(launch_gestures=1), dict(home_en=2),
+                        dict(home_window=-1), dict(home_nav=1, home_en=1)):
+            self.assertIsNone(gate.startup_failure(dict(case, metrics=flags | changes)))
+        self.assertIsNone(gate.startup_failure(dict(case, status="passed")))
+
+        def run(name):
+            if name == "home_strip":
+                return gate.parse(name, record(name))
+            values = flags | {"home_window": 0} if name == "home_list" else flags
+            return dict(case, name=name, metrics=values)
+
+        self.device.run = run
+        report, output = self.fail_run("home_list", "home_tiles", "home_strip", "home_compact")
+        self.assertTrue(report["complete"])
+        self.assertEqual(4, len(report["cases"]))
+        self.assertNotIn("Two consecutive startup failures", output)
+        self.assertIn("validation: home_list", output)
 
     def test_android_failure_preserves_case_and_only_known_checkpoint_and_frames(self):
         raw = ("INSTRUMENTATION_STATUS: diagnostic=IllegalStateException SECRET during seek_last_frame "

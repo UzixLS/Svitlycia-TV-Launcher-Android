@@ -1,14 +1,22 @@
 package org.quiettv.launcher.e2e
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Instrumentation
+import android.app.KeyguardManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.KeyEvent.*
+import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.EditText
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.*
@@ -21,8 +29,25 @@ import org.quiettv.launcher.prefs.Preferences
 
 /** Test-only observations of committed compositions. No action callback is invoked here. */
 internal object Scene {
-    lateinit var activity: MainActivity
+    // The test copy binds each new activity in onCreate, before setContent. Never pair
+    // a replacement window with the previous composition's navigator.
+    var current: MainActivity? = null
+        private set
+    var activity: MainActivity
+        get() = checkNotNull(current)
+        set(value) {
+            current = value
+            nav = null
+            browsing = false
+            catalogFocus = false
+            value.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     lateinit var model: HomeModel
+    val english get() = ::model.isInitialized && model.prefs.language == "en"
+    val resumed get() = current?.let {
+        !it.isFinishing && !it.isDestroyed && it.lifecycle.currentState == Lifecycle.State.RESUMED
+    } == true
+    val focused get() = current?.hasWindowFocus() == true
     var nav: CatalogNavigator? = null
     @Volatile var catalogFocus = false
     var browsing = false
@@ -75,6 +100,8 @@ internal class Driver {
         metrics[name] = value
     }
 
+    private fun flag(name: String, value: Boolean) = metric(name, if (value) 1L else 0L)
+
     private var lastMs = -1L
     private var lastRepeats = 0
     private var downHandled = false
@@ -83,7 +110,6 @@ internal class Driver {
 
     // Sample the window before leaving Main. A missing last gesture means no UP completed.
     fun failureMetrics(owner: Activity) {
-        fun flag(name: String, value: Boolean) = metric(name, if (value) 1L else 0L)
         if (lastMs >= 0) {
             metric("last_ms", lastMs)
             metric("last_repeats", lastRepeats.toLong())
@@ -92,18 +118,56 @@ internal class Driver {
         }
         metric("max_tap_ms", maxTapMs)
         flag("tap_long", maxTapMs >= ViewConfiguration.getLongPressTimeout())
+        val decor = Scene.current?.window?.peekDecorView()
+        flag("interactive", owner.getSystemService(PowerManager::class.java)?.isInteractive == true)
+        flag("keyguard", owner.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true)
+        flag("same_activity", owner === Scene.current)
+        flag("launch_destroyed", owner.isDestroyed)
         flag("window_focus", owner.hasWindowFocus())
+        flag("resumed", (owner as? MainActivity)?.lifecycle?.currentState == Lifecycle.State.RESUMED)
+        flag("current_focus", Scene.focused)
+        flag("current_resumed", Scene.resumed)
+        flag("attached", decor?.isAttachedToWindow == true)
+        flag("visible", decor?.isShown == true && decor.windowVisibility == View.VISIBLE)
         flag("catalog_focus", Scene.catalogFocus)
         flag("browsing", Scene.browsing)
-        flag("touch_mode", owner.window.decorView.isInTouchMode)
-        flag("resumed", (owner as? MainActivity)?.lifecycle?.currentState == Lifecycle.State.RESUMED)
+        flag("touch_mode", decor?.isInTouchMode == true)
     }
 
-    suspend fun until(label: String, timeoutMs: Long = 8000, predicate: () -> Boolean) {
+    suspend fun firstHome() {
+        var sawWindow = false
+        var sawNav = false
+        var sawEnglish = false
+        until("first Home composition", 15_000, onTimeout = {
+            metric("startup_timeout", 1)
+            metric("launch_gestures", gestures.toLong())
+            flag("home_window", Scene.focused)
+            flag("home_nav", Scene.nav != null)
+            flag("home_en", Scene.english)
+            flag("home_window_seen", sawWindow)
+            flag("home_nav_seen", sawNav)
+            flag("home_en_seen", sawEnglish)
+        }) {
+            val focused = Scene.focused
+            val composed = Scene.nav != null
+            val english = Scene.english
+            sawWindow = sawWindow || focused
+            sawNav = sawNav || composed
+            sawEnglish = sawEnglish || english
+            focused && composed && english && Scene.resumed
+        }
+    }
+
+    suspend fun until(
+        label: String, timeoutMs: Long = 8000, onTimeout: (() -> Unit)? = null, predicate: () -> Boolean,
+    ) {
         waiting = label
         val limit = SystemClock.uptimeMillis() + timeoutMs
         while (!predicate()) {
-            check(SystemClock.uptimeMillis() < limit) { "Timed out: $label" }
+            check(SystemClock.uptimeMillis() < limit) {
+                onTimeout?.invoke()
+                "Timed out: $label"
+            }
             delay(24)
         }
     }
@@ -178,6 +242,18 @@ private fun homeIntent(context: android.content.Context) = Intent(Intent.ACTION_
     .addCategory(Intent.CATEGORY_HOME).setClass(context, MainActivity::class.java)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+// Only the disposable API 34 emulator runs this separate preparation pass. Do not
+// route a key or click by coordinates: another system window might take focus.
+private fun AccessibilityWindowInfo.tutorialButton(): AccessibilityNodeInfo? {
+    if (!isFocused || type != AccessibilityWindowInfo.TYPE_SYSTEM) return null
+    val tree = root ?: return null
+    if (tree.packageName?.toString() != "android") return null
+    fun node(id: String) = tree.findAccessibilityNodeInfosByViewId("android:id/$id").singleOrNull()
+        ?.takeIf { it.windowId == tree.windowId && it.packageName?.toString() == "android" && it.isVisibleToUser }
+    if (node("immersive_cling_title") == null || node("immersive_cling_description") == null) return null
+    return node("ok")?.takeIf { it.className?.toString() == "android.widget.Button" && it.isEnabled && it.isClickable }
+}
+
 /** One instrumentation process per scenario. The host checks both the name and the final result. */
 class Runner : Instrumentation() {
     private lateinit var scenario: String
@@ -192,7 +268,61 @@ class Runner : Instrumentation() {
         start()
     }
 
+    private fun prepareAvd(): String {
+        if (Build.VERSION.SDK_INT != 34 || Build.SUPPORTED_ABIS.firstOrNull() != "x86_64" ||
+            Build.HARDWARE !in setOf("ranchu", "goldfish")) return "wrong_device"
+        val automation = uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        val original = startActivitySync(homeIntent(targetContext))
+        val until = SystemClock.uptimeMillis() + 15_000
+        var confirmed = false
+        var focusedAt = 0L
+        var status = "no_window"
+        while (SystemClock.uptimeMillis() < until) {
+            var focused = false
+            runOnMainSync { focused = Scene.focused && Scene.resumed }
+            status = when {
+                original.getSystemService(PowerManager::class.java)?.isInteractive != true -> "asleep"
+                original.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true -> "locked"
+                focused -> "home"
+                else -> {
+                    val window = automation.windows.singleOrNull { it.isFocused }
+                    val button = window?.tutorialButton()
+                    if (button != null && !confirmed) {
+                        if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "tutorial_click_failed"
+                        confirmed = true
+                    }
+                    when {
+                        button != null -> "tutorial_open"
+                        window == null -> "no_window"
+                        window.type == AccessibilityWindowInfo.TYPE_SYSTEM -> "system_window"
+                        else -> "other_window"
+                    }
+                }
+            }
+            // Android posts the immersive tutorial after the navigation bar animation.
+            if (status != "home") focusedAt = 0L
+            else if (focusedAt == 0L) focusedAt = SystemClock.uptimeMillis()
+            else if (SystemClock.uptimeMillis() - focusedAt >= 2_000) {
+                return if (confirmed) "confirmed" else "ready"
+            }
+            SystemClock.sleep(120)
+        }
+        return if (status == "home") "unstable_focus" else status
+    }
+
     override fun onStart() {
+        if (scenario == "prepare_avd") {
+            val state = runCatching { prepareAvd() }.getOrDefault("setup_error")
+            val ok = state == "ready" || state == "confirmed"
+            finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
+                putString("fullscreen", state)
+            })
+            return
+        }
         val driver = Driver()
         var success = false
         try {
@@ -201,15 +331,14 @@ class Runner : Instrumentation() {
             val launched = startActivitySync(homeIntent(targetContext))
             runBlocking(Dispatchers.Main) {
                 try {
-                    launched.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     withTimeout(90_000) {
-                        driver.until("first Home composition", 15_000) {
-                            launched.hasWindowFocus() && Scene.nav != null && driver.model.prefs.language == "en"
-                        }
+                        driver.firstHome()
                         delay(250)
                         test(driver)
                         check(driver.gestures > 0)
-                        driver.until("return to launcher") { launched.hasWindowFocus() && driver.model.player == null }
+                        driver.until("return to launcher") {
+                            Scene.focused && Scene.resumed && Scene.nav != null && driver.model.player == null
+                        }
                         success = true
                     }
                 } finally {

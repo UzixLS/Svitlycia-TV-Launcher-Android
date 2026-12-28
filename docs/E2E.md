@@ -6,7 +6,7 @@ Every [release](RELEASES.md) runs the same required scenarios before signing. An
 
 Use a **disposable Android 14 x86_64 emulator** with a working AVC and AAC decoder, an unlocked landscape display and an active screen. Start with a clean checkout, the [Android build tools](BUILD.md), Python 3.12 with venv support, FFmpeg with libx264 and `adb` on your PATH. All clips and pictures are generated locally. No accounts, remote playlists, HOME assignment or storage grants are needed.
 
-Run from the repository root in Bash. Choose your emulator serial from `adb devices`.
+Run from the repository root in Bash. Choose your emulator serial from `adb devices`. On a local emulator, dismiss Android’s first fullscreen tutorial if it appears.
 
 ```bash
 set -e
@@ -63,10 +63,14 @@ For a dedicated physical test device use its serial and append `--device-only` t
 
 The GitHub workflow builds the release APK and runs Android tests in parallel on separate Ubuntu runners. The emulator uses KVM, API 34, software graphics and two virtual CPUs. The suite comes from the default branch and the application comes from the planned commit, including for version tags. The first run may download an SDK image, Gradle dependencies and test tools. The tests themselves need no external media or credentials.
 
+Before testing, `ci.sh` uses `--ci-avd` to prepare its own fresh API 34 emulator. The host checks the AVD name, serial, API and emulator properties before waking the screen and asking Android to dismiss the keyguard. A separate instrumentation process opens the real fullscreen Home activity. It can acknowledge the system tutorial only if the focused Android system window contains the title and description of the immersive prompt and exactly one enabled OK button. No other dialog receives input. The report records `fullscreen: ready` when no action was needed or `fullscreen: confirmed` after the tutorial. The test profile is cleared before the first case. This preparation never counts toward the 32 required cases and does not run on a physical device.
+
 The **verify** job checks the exact commit, complete ordered scenario list, pass statuses, gesture counts and mandatory player and SMB evidence before signing. A missing test, report, emulator or artifact blocks the release. Test code and fixtures live in [tools/e2e](../tools/e2e/) outside production source sets. Source edits that invalidate a required observation point fail during preparation.
 
 Check the Android E2E error annotations in Actions first. Open the `android-e2e-<attempt>` artifact and inspect `e2e.json`.
 
+- If `fullscreen` preparation fails, check for `locked`, `asleep`, a persistent tutorial or another window. Unknown overlays block the run. The job reports categories without dumping screen content.
+- Each case waits up to 15 seconds for the current resumed Home window to have focus, its Compose navigator to be available and the test language to be English. Two consecutive timeouts with the same missing conditions before the first gesture stop the suite with an incomplete report. Check the per-condition measurements and whether Android replaced the first activity.
 - For Android failures, look for a failed entry in `cases`. It can include the last wait, test line, last key duration, DOWN/UP handling and focus state. A completed run can still contain failed cases.
 - If the run stopped early, `stage` and `active_case` identify the interrupted step. Check `failure`, any `cleanup_errors` and, for an interrupted SMB test, `android_result`. Failures before device tests record the setup step and exit code when the shell can still write a report.
 

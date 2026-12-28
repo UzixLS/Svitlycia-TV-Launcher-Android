@@ -85,10 +85,8 @@ pid=$!
 for _ in {1..100}; do
     if ! kill -0 "$pid" 2>/dev/null; then break; fi
     if [[ $(timeout 4 adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then
-        stage=unlock-screen
-        timeout 10 adb -s "$serial" shell wm dismiss-keyguard
         stage=device-tests
-        "$python" -B "$suite/gate.py" run --project "$lab/app" --expected "$EXPECTED" --report "$report" --serial "$serial"
+        "$python" -B "$suite/gate.py" run --ci-avd --project "$lab/app" --expected "$EXPECTED" --report "$report" --serial "$serial"
         exit 0
     fi
     sleep 3

@@ -28,15 +28,15 @@ def observe(main):
     patch(root / "MainActivity.kt", "launchIntent = intent\n        WindowCompat",
           f"launchIntent = intent\n        {SCENE}.activity = this\n        {SCENE}.model = model\n        WindowCompat")
     patch(ui / "QuietHome.kt", "LaunchedEffect(navigator) { navigator.refresh() }",
-          f"SideEffect {{ {SCENE}.nav = navigator; {SCENE}.menu = menu?.name }}\n"
+          f"SideEffect {{ if ({SCENE}.current === owner) {{ {SCENE}.nav = navigator; {SCENE}.menu = menu?.name }} }}\n"
           "        LaunchedEffect(navigator) { navigator.refresh() }")
     patch(ui / "QuietHome.kt", "DisposableEffect(browsing) {",
-          f"SideEffect {{ {SCENE}.observeHome(browsing) }}\n"
+          f"SideEffect {{ if ({SCENE}.current === owner) {SCENE}.observeHome(browsing) }}\n"
           "        DisposableEffect(browsing) {")
     patch(ui / "QuietHome.kt", "hold.begin(event, { onConfirm(pressed, false) }",
           f"{SCENE}.catalogPresses++\n                        hold.begin(event, {{ onConfirm(pressed, false) }}")
     patch(ui / "QuietHome.kt", "if (!it.hasFocus) navigator.stopRepeating()",
-          f"{SCENE}.catalogFocus = it.hasFocus; if (!it.hasFocus) navigator.stopRepeating()")
+          f"if ({SCENE}.current === owner) {SCENE}.catalogFocus = it.hasFocus; if (!it.hasFocus) navigator.stopRepeating()")
     patch(ui / "Options.kt", "val page = (viewport / pixels).coerceAtLeast(1)", f"""
     val page = (viewport / pixels).coerceAtLeast(1)
     val marker = remember {{ Any() }}
