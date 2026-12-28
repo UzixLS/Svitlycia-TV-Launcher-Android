@@ -40,6 +40,10 @@ internal object Scene {
             nav = null
             browsing = false
             catalogFocus = false
+            page?.let(::disposePage)
+            focusedPage = null
+            dialog = null
+            fields = emptyList()
             value.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     lateinit var model: HomeModel
@@ -74,9 +78,37 @@ internal object Scene {
     var choices = emptyList<Choice>()
     var index = -1
     var help = ""
+    private var focusedPage: Any? = null
+    val optionFocus get() = page != null && focusedPage === page
+    var onOptionDown: ((Any, String) -> Unit)? = null
+
+    // Focus can arrive before SideEffect. Late disposal must not clear its successor.
+    fun optionFocusChanged(marker: Any, focused: Boolean) {
+        if (focused) focusedPage = marker
+        else if (focusedPage === marker) focusedPage = null
+    }
+
+    fun disposePage(marker: Any) {
+        optionFocusChanged(marker, false)
+        if (page !== marker) return
+        page = null
+        panel = null
+        choices = emptyList()
+        index = -1
+        help = ""
+    }
 }
 
 private const val TAP_MS = 45L
+
+// Only these public commands have diagnostic codes. Never export arbitrary choice IDs.
+private val safeChoiceIds = listOf(
+    "other", "BACKUP", "export", "import", "pick", "protect", "plain", "savePlain", "retry",
+    "cancel", "consent", "replace", "ok", "downloads", "IPTV", "add", "name", "link",
+    "interval", "0", "hide", "save", "refresh", "edit", "remove", "confirm", "presets", "enable",
+)
+
+private fun choiceCode(id: String?) = safeChoiceIds.indexOf(id.orEmpty()).coerceAtLeast(0).toLong()
 
 // All UI and model reads happen on the application's main thread.
 internal class Driver {
@@ -107,6 +139,9 @@ internal class Driver {
     private var downHandled = false
     private var upHandled = false
     private var maxTapMs = 0L
+    private var expectedOption: String? = null
+    private var receivedOption = 0L
+    private var receivedExpected = false
 
     // Sample the window before leaving Main. A missing last gesture means no UP completed.
     fun failureMetrics(owner: Activity) {
@@ -132,6 +167,17 @@ internal class Driver {
         flag("catalog_focus", Scene.catalogFocus)
         flag("browsing", Scene.browsing)
         flag("touch_mode", decor?.isInTouchMode == true)
+        flag("option_focus", Scene.optionFocus)
+        flag("option_page", Scene.page != null)
+        flag("option_dialog", Scene.dialog?.isShowing == true)
+        expectedOption?.let { expected ->
+            flag("option_expected_present", choices.any { it.id == expected })
+            flag("option_expected_selected", option?.id == expected)
+            flag("option_receiver", receivedExpected)
+            metric("option_expected_id", choiceCode(expected))
+            metric("option_received_id", receivedOption)
+            metric("option_current_id", choiceCode(option?.id))
+        }
     }
 
     suspend fun firstHome() {
@@ -216,25 +262,62 @@ internal class Driver {
         delay(110)
     }
 
+    private val optionsReady get() =
+        Scene.resumed && Scene.focused && Scene.dialog?.isShowing != true && Scene.optionFocus && option != null
+
     suspend fun choose(id: String) {
-        until("option $id") { choices.any { it.id == id } }
+        expectedOption = id
+        receivedOption = 0L
+        receivedExpected = false
+        until("option ready") { optionsReady && choices.any { it.id == id } }
+        val marker = checkNotNull(Scene.page)
         var remaining = choices.size + 1
         while (option?.id != id) {
-            check(remaining-- > 0) { "Could not reach $id" }
+            check(remaining-- > 0) { "option_unreachable" }
             val i = choices.indexOfFirst { it.id == id }
             check(i >= 0)
             val previous = optionIndex
             tap(if (previous < i) KEYCODE_DPAD_DOWN else KEYCODE_DPAD_UP)
-            until("selection moving to $id") { optionIndex != previous }
+            until("selection moving") {
+                check(Scene.page === marker) { "option_page_changed" }
+                optionsReady && optionIndex != previous
+            }
         }
-        tap(KEYCODE_DPAD_CENTER)
+        // The real handler can replace the whole page on DOWN, before UP is sent.
+        var deliveries = 0
+        Scene.onOptionDown = { page, actual ->
+            receivedOption = choiceCode(actual)
+            receivedExpected = ++deliveries == 1 && page === marker && Scene.page === marker && actual == id
+        }
+        try {
+            tap(KEYCODE_DPAD_CENTER)
+        } finally {
+            Scene.onOptionDown = null
+        }
+        waiting = "option confirmation"
+        check(downHandled && receivedExpected) { "option_receiver_mismatch" }
     }
 
     suspend fun type(vararg values: String) {
-        until("native text input") { Scene.dialog?.isShowing == true && Scene.fields.size == values.size }
+        until("native text input") {
+            val dialog = Scene.dialog ?: return@until false
+            val decor = dialog.window?.peekDecorView() ?: return@until false
+            fun ready(view: View) = view.rootView === decor && view.isShown && view.isLaidOut && view.isEnabled
+            val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE) ?: return@until false
+            Scene.resumed && dialog.isShowing && decor.isAttachedToWindow && decor.hasWindowFocus() &&
+                decor.windowVisibility == View.VISIBLE && ready(button) && button.isClickable &&
+                Scene.fields.size == values.size && Scene.fields.all(::ready)
+        }
+        val dialog = checkNotNull(Scene.dialog)
         Scene.fields.zip(values).forEach { (field, value) -> field.setText(value) }
-        checkNotNull(Scene.dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-        until("dialog dismissed") { Scene.dialog?.isShowing != true }
+        check(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+        until("dialog dismissed") {
+            !dialog.isShowing && Scene.dialog?.isShowing != true && Scene.focused && Scene.resumed
+        }
+        if (Scene.dialog === dialog) {
+            Scene.dialog = null
+            Scene.fields = emptyList()
+        }
     }
 }
 

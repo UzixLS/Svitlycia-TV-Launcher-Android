@@ -60,7 +60,7 @@ def android_error(text):
         parts = [kind if kind in ("IllegalStateException", "IllegalArgumentException", "AssertionError",
                                  "TimeoutCancellationException", "NullPointerException") else "Android failure"]
         suite = Path(__file__).parent
-        checkpoints = {"startup", "decoder_manual", "decoder_fallback"}
+        checkpoints = {"startup", "decoder_manual", "decoder_fallback", "option confirmation"}
         assertions = set()
         for path in suite.glob("*.kt"):
             source = path.read_text("utf-8")
@@ -85,6 +85,28 @@ def android_error(text):
     return "Missing or unsuccessful Android result"
 
 
+# Match the test APK's fixed codes. No label, path, playlist ID or user input
+# crosses the instrumentation boundary, even if an arbitrary choice has focus.
+CHOICE_IDS = (
+    "other", "BACKUP", "export", "import", "pick", "protect", "plain", "savePlain", "retry",
+    "cancel", "consent", "replace", "ok", "downloads", "IPTV", "add", "name", "link",
+    "interval", "0", "hide", "save", "refresh", "edit", "remove", "confirm", "presets", "enable",
+)
+
+
+def menu_state(metrics):
+    parts = []
+    for field in ("expected", "received", "current"):
+        code = metrics.get(f"option_{field}_id")
+        if type(code) is int and 0 <= code < len(CHOICE_IDS):
+            parts.append(f"{field}={CHOICE_IDS[code]}")
+    for field in ("focus", "page", "dialog", "expected_present", "expected_selected", "receiver"):
+        flag = metrics.get("option_" + field)
+        if type(flag) is int and flag in (0, 1):
+            parts.append(f"{field}={flag}")
+    return " [menu: " + " ".join(parts) + "]" if parts else ""
+
+
 def parse(name, text):
     results = re.findall(r"^INSTRUMENTATION_RESULT: result=(.*)$", text, re.M)
     codes = re.findall(r"^INSTRUMENTATION_CODE: (.*)$", text, re.M)
@@ -99,7 +121,7 @@ def parse(name, text):
     if passed and passed[1] == name and codes == ["-1"] and not wrong and len(metrics) == count:
         record.update(status="passed", gestures=int(passed[2]))
     else:
-        record["error"] = android_error(text)
+        record["error"] = android_error(text) + menu_state(record["metrics"])
     return record
 
 

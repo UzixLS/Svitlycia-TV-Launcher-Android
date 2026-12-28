@@ -387,6 +387,31 @@ class GateDiagnosticsTest(unittest.TestCase):
         self.assertNotIn("Two consecutive startup failures", output)
         self.assertIn("validation: home_list", output)
 
+    def test_menu_diagnostics_only_identify_public_commands(self):
+        import re
+        driver = (ROOT / "tools/e2e/Driver.kt").read_text("utf-8")
+        codes = driver.split("val safeChoiceIds = listOf(", 1)[1].split(")", 1)[0]
+        self.assertEqual(list(gate.CHOICE_IDS), re.findall(r'"([^"]+)"', codes))
+
+        def diagnose(target, selected, receiver):
+            metrics = {"option_expected_id": gate.CHOICE_IDS.index(target),
+                       "option_current_id": gate.CHOICE_IDS.index(selected), "option_received_id": receiver,
+                       "option_expected_present": 0, "option_focus": 1, "option_page": 2, "option_dialog": 0,
+                       "option_receiver": 0, "option_private": 999999}
+            raw = "".join(f"INSTRUMENTATION_RESULT: measure_{k}={v}\n" for k, v in metrics.items())
+            return gate.parse("iptv_checks", raw + "INSTRUMENTATION_STATUS: diagnostic=IllegalStateException "
+                              "SECRET during option ready at Driver.kt:123\nINSTRUMENTATION_CODE: 0")["error"]
+
+        message = diagnose("refresh", "add", 0)
+        self.assertIn("during option ready", message)
+        self.assertIn("expected=refresh received=other current=add", message)
+        self.assertIn("focus=1 dialog=0 expected_present=0 receiver=0", message)
+        for hidden in ("SECRET", "private", "999999", "page=2"):
+            self.assertNotIn(hidden, message)
+        self.assertIn("received=retry", diagnose("cancel", "cancel", gate.CHOICE_IDS.index("retry")))
+        for code in (-1, len(gate.CHOICE_IDS), 123456789):
+            self.assertNotIn("received=", diagnose("cancel", "replace", code))
+
     def test_android_failure_preserves_case_and_only_known_checkpoint_and_frames(self):
         raw = ("INSTRUMENTATION_STATUS: diagnostic=IllegalStateException SECRET during seek_last_frame "
                "at Driver.kt:78 SECRET.kt:23 PlayerCases.kt:131\n"

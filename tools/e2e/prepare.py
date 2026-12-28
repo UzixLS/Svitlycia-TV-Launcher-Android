@@ -37,11 +37,14 @@ def observe(main):
           f"{SCENE}.catalogPresses++\n                        hold.begin(event, {{ onConfirm(pressed, false) }}")
     patch(ui / "QuietHome.kt", "if (!it.hasFocus) navigator.stopRepeating()",
           f"if ({SCENE}.current === owner) {SCENE}.catalogFocus = it.hasFocus; if (!it.hasFocus) navigator.stopRepeating()")
+    patch(ui / "Options.kt", "import androidx.compose.ui.focus.focusRequester",
+          "import androidx.compose.ui.focus.focusRequester\nimport androidx.compose.ui.focus.onFocusChanged")
     patch(ui / "Options.kt", "val page = (viewport / pixels).coerceAtLeast(1)", f"""
     val page = (viewport / pixels).coerceAtLeast(1)
-    val marker = remember {{ Any() }}
+    val screen = androidx.activity.compose.LocalActivity.current
+    val marker = remember(screen) {{ Any() }}
     SideEffect {{
-        {SCENE}.apply {{
+        if (screen != null && {SCENE}.current === screen) {SCENE}.apply {{
             this.page = marker
             panel = title
             choices = options
@@ -50,16 +53,21 @@ def observe(main):
         }}
     }}
     DisposableEffect(marker) {{
-        onDispose {{
-            if ({SCENE}.page === marker) {{
-                {SCENE}.panel = null
-                {SCENE}.choices = emptyList()
-                {SCENE}.index = -1
-                {SCENE}.help = ""
-            }}
-        }}
+        onDispose {{ {SCENE}.disposePage(marker) }}
     }}
 """)
+    patch(ui / "Options.kt", ".focusRequester(requester).onPreviewKeyEvent", f""".focusRequester(requester)
+                .onFocusChanged {{
+                    if ({SCENE}.current === screen) {SCENE}.optionFocusChanged(marker, it.hasFocus)
+                }}.onPreviewKeyEvent""")
+    confirm = "if (confirmDown != null && (item.app != null || item.holdable)) confirmDown(key, item)"
+    patch(ui / "Options.kt", confirm, f"""if (key.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {{
+                    {SCENE}.onOptionDown?.invoke(marker, item.id)
+                }}
+                {confirm}""")
+    ref = "val ref = sources.firstOrNull { it.id == selected }"
+    patch(ui / "IptvPanel.kt", ref, ref + "\n    SideEffect { org.quiettv.launcher.e2e.Stations.detail = "
+          "ref?.takeIf { page == IptvPage.DETAIL } }")
     # Use the actual Android text fields and listeners without showing a user's keyboard.
     for name, dialog, fields in [
         ("NetworkFoldersPanel", "dialog", "listOf(input)"),

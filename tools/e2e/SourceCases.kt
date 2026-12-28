@@ -8,8 +8,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.delay
+import org.quiettv.launcher.R
 import org.quiettv.launcher.data.VolumeStatus
 import org.quiettv.launcher.iptv.ChannelCheck
+import org.quiettv.launcher.iptv.IptvRef
 import org.quiettv.launcher.iptv.IptvStore
 import org.quiettv.launcher.network.NetworkStore
 import org.quiettv.launcher.smb.SmbCatalog
@@ -140,6 +142,8 @@ private suspend fun Driver.reconnect() {
 
 /** Real HTTP on the device loopback only. No DNS, server account or public streams. */
 internal object Stations {
+    // The test copy publishes the ref actually composed on DETAIL, on Main.
+    var detail: IptvRef? = null
     @Volatile var port = -1
     @Volatile var outage = false
     @Volatile var recover = false
@@ -196,23 +200,48 @@ part.ts
 
 private suspend fun Driver.playlists(play: Boolean) {
     val channels = model.iptv.playlists
+    val strings = activity.createConfigurationContext(
+        android.content.res.Configuration(activity.resources.configuration).apply { setLocale(java.util.Locale.ENGLISH) }
+    )
+    fun page(title: String, selected: String) = menu == "IPTV" && panel == title &&
+        Scene.optionFocus && option?.id == selected
+    fun editor(selected: String) = page(strings.getString(R.string.iptv_add), selected) &&
+        choices.map { it.id } == listOf("name", "link", "interval", "hide", "save")
+    fun details(ref: IptvRef) = page(ref.label, "refresh") &&
+        choices.map { it.id } == listOf("refresh", "edit", "remove") &&
+        Stations.detail == ref && channels.value.singleOrNull() == ref &&
+        Scene.help.contains(strings.getString(R.string.iptv_counts, ref.loaded, ref.hiddenCount))
+
     Stations.serve(activity.assets.open("live.ts").use { it.readBytes() }).use {
         settings("IPTV")
+        until("playlist list") { page(strings.getString(R.string.iptv_title), "add") }
         check(channels.value.isEmpty() && Stations.visits.isEmpty())
         choose("add")
+        until("playlist editor") { editor("name") }
         choose("name")
         type("Local")
+        until("playlist name committed") { editor("name") && option?.value == "Local" }
         choose("link")
         type("http://192.168.9.9:${Stations.port}/list.m3u")
+        until("playlist link masked") { editor("link") && option?.value == "••••••" }
         choose("interval")
+        until("playlist schedule") {
+            page(strings.getString(R.string.iptv_interval), "24") && option?.tick == true &&
+                choices.any { it.id == "0" }
+        }
         choose("0")
+        until("manual schedule selected") {
+            editor("interval") && option?.value == strings.getString(R.string.iptv_manual)
+        }
         choose("hide")
+        until("channel filter enabled") { editor("hide") && option?.value == strings.getString(R.string.enabled) }
         choose("save")
         until("two-pass availability", 20_000) {
             channels.value.singleOrNull()?.let { ref -> !ref.busy && ref.check == ChannelCheck.VERIFIED } == true
         }
         val ref = channels.value.single()
-        check(ref.loaded == 3 && ref.hiddenCount == 1 && ref.intervalHours == 0)
+        check(ref.label == "Local" && ref.loaded == 3 && ref.hiddenCount == 1 && ref.intervalHours == 0)
+        until("saved playlist details") { details(ref) }
         check(Stations.visits == listOf("/list.m3u", "/live.m3u8", "/part.ts", "/retry.ts", "/missing.ts",
             "/retry.ts", "/missing.ts"))
         fun names() = model.volumes.singleOrNull()?.entries?.singleOrNull()?.children?.map { it.title }
@@ -222,15 +251,31 @@ private suspend fun Driver.playlists(play: Boolean) {
             Stations.outage = true
             choose("refresh")
             until("failed refresh") { channels.value.single().let { !it.busy && it.error != null } }
+            val failed = channels.value.single()
+            check(failed.id == ref.id && failed.hiddenCount == 1 && failed.lastSuccessMs == ref.lastSuccessMs)
+            until("failed playlist details") {
+                details(failed) && Scene.help.contains(strings.getString(R.string.iptv_network))
+            }
             check(names() == available)
             Stations.outage = false
             Stations.recover = true
             choose("refresh")
             until("restored channel") { names() == available + "Offline" && !channels.value.single().busy }
+            val restored = channels.value.single()
+            check(restored.id == ref.id && restored.error == null && restored.check == ChannelCheck.VERIFIED &&
+                restored.loaded == 3 && restored.hiddenCount == 0)
+            until("restored playlist details") { details(restored) }
             check(IptvStore(activity).load(strict = true).single().hidden.isEmpty())
             choose("remove")
+            until("playlist removal confirmation") {
+                page(strings.getString(R.string.iptv_remove_title), "cancel") &&
+                    choices.map { it.id } == listOf("cancel", "confirm") && Scene.help == ref.label
+            }
             choose("confirm")
             until("cleared IPTV") { channels.value.isEmpty() && model.volumes.isEmpty() }
+            until("playlist list after removal") {
+                page(strings.getString(R.string.iptv_title), "add") && choices.none { it.id == ref.id }
+            }
             home()
             return
         }
