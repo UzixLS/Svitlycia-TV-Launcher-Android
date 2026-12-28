@@ -8,7 +8,9 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.KeyEvent.*
+import android.view.ViewConfiguration
 import android.widget.EditText
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.*
 import org.quiettv.launcher.MainActivity
 import org.quiettv.launcher.data.Volume
@@ -49,6 +51,8 @@ internal object Scene {
     var help = ""
 }
 
+private const val TAP_MS = 45L
+
 // All UI and model reads happen on the application's main thread.
 internal class Driver {
     val activity get() = Scene.activity
@@ -69,6 +73,30 @@ internal class Driver {
     fun metric(name: String, value: Long) {
         require(name.matches(Regex("[a-z_]+")))
         metrics[name] = value
+    }
+
+    private var lastMs = -1L
+    private var lastRepeats = 0
+    private var downHandled = false
+    private var upHandled = false
+    private var maxTapMs = 0L
+
+    // Sample the window before leaving Main. A missing last gesture means no UP completed.
+    fun failureMetrics(owner: Activity) {
+        fun flag(name: String, value: Boolean) = metric(name, if (value) 1L else 0L)
+        if (lastMs >= 0) {
+            metric("last_ms", lastMs)
+            metric("last_repeats", lastRepeats.toLong())
+            flag("down_handled", downHandled)
+            flag("up_handled", upHandled)
+        }
+        metric("max_tap_ms", maxTapMs)
+        flag("tap_long", maxTapMs >= ViewConfiguration.getLongPressTimeout())
+        flag("window_focus", owner.hasWindowFocus())
+        flag("catalog_focus", Scene.catalogFocus)
+        flag("browsing", Scene.browsing)
+        flag("touch_mode", owner.window.decorView.isInTouchMode)
+        flag("resumed", (owner as? MainActivity)?.lifecycle?.currentState == Lifecycle.State.RESUMED)
     }
 
     suspend fun until(label: String, timeoutMs: Long = 8000, predicate: () -> Boolean) {
@@ -95,27 +123,32 @@ internal class Driver {
         delay(140)
     }
 
-    suspend fun tap(code: Int) = hold(code, 45, false)
+    suspend fun tap(code: Int) = hold(code, TAP_MS, false)
 
     suspend fun hold(code: Int, ms: Long, repeats: Boolean = true, beforeUp: () -> Unit = {}) {
         until("focus before key $code") { activity.hasWindowFocus() }
         val start = SystemClock.uptimeMillis()
-        fun dispatch(action: Int, repeat: Int = 0) {
-            activity.dispatchKeyEvent(KeyEvent(start, SystemClock.uptimeMillis(), action, code, repeat))
-        }
+        fun event(action: Int, repeat: Int = 0) =
+            KeyEvent(start, SystemClock.uptimeMillis(), action, code, repeat)
         gestures++
-        dispatch(ACTION_DOWN)
+        val down = event(ACTION_DOWN)
+        val handled = activity.dispatchKeyEvent(down)
+        var repeat = 0
         if (repeats && ms > 400) {
             delay(400)
-            var repeat = 0
             while (SystemClock.uptimeMillis() < start + ms - 45) {
-                dispatch(ACTION_DOWN, ++repeat)
+                activity.dispatchKeyEvent(event(ACTION_DOWN, ++repeat))
                 delay(48)
             }
         }
         delay((start + ms - SystemClock.uptimeMillis()).coerceAtLeast(0))
         beforeUp()
-        dispatch(ACTION_UP)
+        val up = event(ACTION_UP)
+        upHandled = activity.dispatchKeyEvent(up)
+        downHandled = handled
+        lastRepeats = repeat
+        lastMs = up.eventTime - down.eventTime
+        if (!repeats && ms == TAP_MS) maxTapMs = maxOf(maxTapMs, lastMs)
         delay(110)
     }
 
@@ -167,16 +200,20 @@ class Runner : Instrumentation() {
             val test = cases.single { scenario in it }.getValue(scenario)
             val launched = startActivitySync(homeIntent(targetContext))
             runBlocking(Dispatchers.Main) {
-                launched.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                withTimeout(90_000) {
-                    driver.until("first Home composition", 15_000) {
-                        launched.hasWindowFocus() && Scene.nav != null && driver.model.prefs.language == "en"
+                try {
+                    launched.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    withTimeout(90_000) {
+                        driver.until("first Home composition", 15_000) {
+                            launched.hasWindowFocus() && Scene.nav != null && driver.model.prefs.language == "en"
+                        }
+                        delay(250)
+                        test(driver)
+                        check(driver.gestures > 0)
+                        driver.until("return to launcher") { launched.hasWindowFocus() && driver.model.player == null }
+                        success = true
                     }
-                    delay(250)
-                    test(driver)
-                    check(driver.gestures > 0)
-                    driver.until("return to launcher") { launched.hasWindowFocus() && driver.model.player == null }
-                    success = true
+                } finally {
+                    if (!success) driver.failureMetrics(launched)
                 }
             }
         } catch (failure: Throwable) {

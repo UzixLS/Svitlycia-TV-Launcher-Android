@@ -1,9 +1,13 @@
 """Fail-closed contract for Android releases. No emulator, GitHub or credentials needed."""
 
+from contextlib import contextmanager, redirect_stdout
 from copy import deepcopy
+import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -57,9 +61,10 @@ class DeviceStub(gate.Device):
         elif args[:2] == ("pm", "clear"):
             self.cleared.append(args[-1])
         elif args[:2] == ("am", "instrument"):
-            if args[-2] == self.failure:
+            name = args[args.index("case") + 1]
+            if name == self.failure:
                 raise TimeoutError
-            return record(args[-2])
+            return record(name)
         else:
             raise AssertionError((operation, args))
         return "Success"
@@ -183,7 +188,7 @@ class ReleaseGateTest(unittest.TestCase):
                 output = folder / "result.json"
                 device = test()
                 with patch("builtins.print"), patch.object(gate, "wire_run",
-                        side_effect=lambda device, _: device.run("smb_wire")), patch.object(
+                        side_effect=lambda device, _, checkpoint: device.run("smb_wire")), patch.object(
                         gate.time, "monotonic", side_effect=range(len(gate.REQUIRED) * 2)):
                     gate.run(device, folder, output, TAG_COMMIT)
                 self.assertFalse(device.installed)
@@ -228,3 +233,148 @@ class ReleaseGateTest(unittest.TestCase):
         for word in ("secrets.", "GH_TOKEN:", "environment:", "contents: write"):
             self.assertNotIn(word, e2e + verify)
         self.assertIn("releases.yml", (workflows / "version-tag.yml").read_text("utf-8"))
+
+
+class GateDiagnosticsTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        project = Path(work.name)
+        (project / "revision").write_text(TAG_COMMIT)
+        apk = project / "app/build/outputs/apk/local/app-local.apk"
+        apk.parent.mkdir(parents=True)
+        apk.write_bytes(b"fixture")
+        self.args = SimpleNamespace(command="run", project=project, report=project / "report.json",
+                                    expected=TAG_COMMIT, serial="emulator-5554", device_only=False)
+        self.device = DeviceStub()
+
+    def fail_run(self, *cases):
+        stdout = io.StringIO()
+        with patch.object(gate, "Device", return_value=self.device), patch.object(gate, "REQUIRED", cases), \
+                patch.object(gate.time, "monotonic", side_effect=range(len(cases) * 2)), redirect_stdout(stdout):
+            self.assertEqual(1, gate.execute(self.args))
+        output = stdout.getvalue()
+        self.assertIn("::error::Android E2E", output)
+        self.assertNotIn("SECRET", output)
+        self.assertNotIn("::warning", output)
+        return json.loads(self.args.report.read_text()), output
+
+    def test_android_failure_preserves_case_and_only_known_checkpoint_and_frames(self):
+        raw = ("INSTRUMENTATION_STATUS: diagnostic=IllegalStateException SECRET during seek_last_frame "
+               "at Driver.kt:78 SECRET.kt:23 PlayerCases.kt:131\n"
+               "INSTRUMENTATION_RESULT: shortMsg=SECRET%0A::warning::Injected\n"
+               "INSTRUMENTATION_RESULT: measure_left_steps=3\n"
+               "INSTRUMENTATION_RESULT: result=FAIL player_seek 4\nINSTRUMENTATION_CODE: 0")
+        original = self.device.call
+
+        def call(operation, *args, **kw):
+            return raw if args[:2] == ("am", "instrument") else original(operation, *args, **kw)
+
+        self.device.call = call
+        report, output = self.fail_run("player_seek")
+        self.assertTrue(report["complete"])
+        self.assertIn("instrumentation / player_seek: IllegalStateException during seek_last_frame", output)
+        self.assertIn("Driver.kt:78 PlayerCases.kt:131", output)
+        self.assertNotIn("SECRET", json.dumps(report))
+        self.assertEqual("failed", report["cases"][0]["status"])
+        self.assertEqual({"left_steps": 3}, report["cases"][0]["metrics"])
+        explicit = raw.replace("SECRET during", "seek_intermediate_frame during")
+        self.assertIn("seek_intermediate_frame", gate.parse("player_seek", explicit)["error"])
+        bad = raw.replace("seek_last_frame", "option SECRET").replace("IllegalStateException", "SECRET")
+        self.assertEqual("Android failure during option at Driver.kt:78 PlayerCases.kt:131",
+                         gate.parse("player_seek", bad)["error"])
+
+    def test_timeout_and_cleanup_error_keep_first_unfinished_case(self):
+        original = self.device.call
+
+        def call(operation, *args, **kw):
+            if args[:2] == ("am", "instrument") and args[-2] == "home_tiles":
+                saved = json.loads(self.args.report.read_text())
+                self.assertEqual("home_tiles", saved["active_case"])
+                self.assertEqual("instrumentation", saved["stage"])
+                raise subprocess.TimeoutExpired(["SECRET"], 120, stderr=b"SECRET")
+            if operation == "uninstall" and args[0] == gate.PACKAGE:
+                raise subprocess.CalledProcessError(7, "SECRET", output=b"SECRET")
+            return original(operation, *args, **kw)
+
+        self.device.call = call
+        report, output = self.fail_run("home_list", "home_tiles")
+        self.assertIn("instrumentation / home_tiles: timeout", output)
+        self.assertFalse(report["complete"])
+        self.assertEqual("home_tiles", report["active_case"])
+        self.assertEqual(["home_list"], [row["name"] for row in report["cases"]])
+        self.assertEqual("timeout", report["failure"]["reason"])
+        self.assertEqual([{"stage": "cleanup_launcher", "reason": "ADB exit 7"}], report["cleanup_errors"])
+        self.assertEqual({gate.PACKAGE}, self.device.installed)
+        self.assertNotIn("SECRET", json.dumps(report))
+
+    def test_install_failure_before_first_case(self):
+        with patch.object(self.device, "call", side_effect=subprocess.CalledProcessError(2, "SECRET")):
+            report, output = self.fail_run("home_list")
+        self.assertIn("install_target: ADB exit 2", output)
+        self.assertIsNone(report["active_case"])
+        self.assertFalse(report["complete"])
+        self.assertEqual([], report["cases"])
+
+    def test_nonzero_adb_exit_does_not_promote_partial_android_pass(self):
+        original = self.device.call
+
+        def call(operation, *args, **kw):
+            if args[:2] == ("am", "instrument"):
+                partial = record("home_list") + "INSTRUMENTATION_ABORTED: SECRET"
+                raise subprocess.CalledProcessError(1, "SECRET", output=partial.encode())
+            return original(operation, *args, **kw)
+
+        self.device.call = call
+        report, output = self.fail_run("home_list")
+        self.assertIn("instrumentation / home_list: ADB exit 1", output)
+        self.assertNotIn("SECRET", json.dumps(report))
+        self.assertFalse(report["complete"])
+        self.assertEqual([], report["cases"])
+        self.assertEqual("failed", report["android_result"]["status"])
+        self.assertIn("aborted", report["android_result"]["error"])
+
+    def test_cleanup_can_fail_after_every_android_case_passed(self):
+        original = self.device.call
+
+        def call(operation, *args, **kw):
+            if operation == "uninstall":
+                raise OSError("SECRET")
+            return original(operation, *args, **kw)
+
+        self.device.call = call
+        report, output = self.fail_run("home_list")
+        self.assertIn("cleanup_launcher: I/O failed", output)
+        self.assertFalse(report["complete"])
+        self.assertEqual("passed", report["cases"][0]["status"])
+        self.assertEqual(2, len(report["cleanup_errors"]))
+
+    def test_smb_server_crash_keeps_android_result(self):
+        @contextmanager
+        def share(_):
+            yield 12345, {}
+            raise EOFError("SECRET")
+
+        self.device.adb = ["adb", "-s", self.args.serial]
+        with patch.dict("sys.modules", wire=SimpleNamespace(share=share)), \
+                patch.object(self.device, "shell", side_effect=["Success", "1"]):
+            report, output = self.fail_run("smb_wire")
+        self.assertIn("smb_shutdown / smb_wire: host connection closed", output)
+        self.assertEqual("smb_wire", report["active_case"])
+        self.assertEqual("passed", report["android_result"]["status"])
+        self.assertFalse(report["complete"])
+        self.assertEqual([], report["cases"])
+
+    def test_verify_annotates_metric_rule_and_rejects_untrusted_names(self):
+        self.args.command = "verify"
+        row = dict(gate.parse("home_list", record("home_list")), elapsed_ms=1200)
+        row["metrics"]["hold_steps"] = 1
+        report = {"commit": TAG_COMMIT, "complete": True, "apk_sha256": "c" * 64, "cases": [row],
+                  "stage": "SECRET", "active_case": "SECRET", "failure": {"reason": "SECRET"}}
+        self.args.report.write_text(json.dumps(report))
+        _, output = self.fail_run("home_list")
+        self.assertIn("validation: home_list: expected catalog_items=2000 and hold_steps >= 3", output)
+        row["name"] = "SECRET\n::warning::forged"
+        self.args.report.write_text(json.dumps(report))
+        _, output = self.fail_run("home_list")
+        self.assertIn("unexpected scenario list", output)

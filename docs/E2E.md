@@ -65,6 +65,11 @@ The GitHub workflow builds the release APK and runs Android tests in parallel on
 
 The **verify** job checks the exact commit, complete ordered scenario list, pass statuses, gesture counts and mandatory player and SMB evidence before signing. A missing test, report, emulator or artifact blocks the release. Test code and fixtures live in [tools/e2e](../tools/e2e/) outside production source sets. Source edits that invalidate a required observation point fail during preparation.
 
-Open the workflow artifact `android-e2e-<attempt>` and inspect `e2e.json` for the failed case, last wait, source line and measurements. A partial report ends at the last completed case. If the run failed before installation, inspect the SDK, Gradle and boot logs. Reproduce in a fresh workspace. After fixing the issue, run the full suite again.
+Check the Android E2E error annotations in Actions first. Open the `android-e2e-<attempt>` artifact and inspect `e2e.json`.
+
+- For Android failures, look for a failed entry in `cases`. It can include the last wait, test line, last key duration, DOWN/UP handling and focus state. A completed run can still contain failed cases.
+- If the run stopped early, `stage` and `active_case` identify the interrupted step. Check `failure`, any `cleanup_errors` and, for an interrupted SMB test, `android_result`. Failures before device tests record the setup step and exit code when the shell can still write a report.
+
+Reproduce in a fresh workspace. After fixing the issue, run the full suite again.
 
 For offline checks of failure handling and the release workflow, run `python3 -B -m unittest discover -s tools/e2e` and `python3 -B -m unittest discover -s tools/release`.
